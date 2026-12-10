@@ -27,7 +27,8 @@ dotnet run --project src/Molly.Smoke/Molly.Smoke.csproj -p:Platform=x64 -- "C:\p
 ```
 
 The smoke check opens the supplied stock PAK read-only and tests applying and
-removing a generated PAK in a temporary game directory. An isolated copy of
-Windows Steam build `27284476` displayed a localization replacement from
-Molly's generated PAK. Blueprint startup in a Steam session and Mint-style native
-behavior remain release checks.
+removing a generated PAK in a temporary game directory. Steam launched Windows
+build `27284476` with a disposable game user directory. The game displayed a
+title-screen localization replacement from a Molly-built PAK in that directory.
+Blueprint startup in a Steam session and Mint-style native behavior remain
+release checks.
