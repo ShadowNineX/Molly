@@ -8,5 +8,6 @@
   <ItemGroup>
     <PackageReference Include="UAssetAPI" Version="1.1.0" />
     <PackageReference Include="CUE4Parse" Version="1.2.2.202612" />
+    <InternalsVisibleTo Include="Molly.Core.Tests" />
   </ItemGroup>
 </Project>

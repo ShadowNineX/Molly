@@ -161,6 +161,12 @@ public sealed class MainPageViewModel : INotifyPropertyChanged
         return await client.GetFilesAsync(modId);
     }
 
+    public async Task<(ModIoMod Mod, IReadOnlyList<ModIoFile> Files)> GetRemoteVersionsAsync(long modId)
+    {
+        using var client = await OpenModIoClientAsync();
+        return (await client.GetModAsync(modId), await client.GetFilesAsync(modId));
+    }
+
     public Task AddRemoteAsync(long modId, long? fileId = null) => RunAsync(async () =>
     {
         using var client = await OpenModIoClientAsync();
@@ -347,6 +353,7 @@ public sealed class MainPageViewModel : INotifyPropertyChanged
     private async Task AddSelectionAsync(ModIoClient client, ModIoResolvedMod selection, bool savePendingDownload)
     {
         var mods = CurrentProfile.Mods.ToList();
+        var enableSelection = mods.FirstOrDefault(mod => mod.ModIoId == selection.Mod.Id)?.Enabled ?? true;
         var scheduled = new HashSet<long> { selection.Mod.Id };
         var pending = new Queue<ModIoResolvedMod>();
         pending.Enqueue(selection);
@@ -357,7 +364,9 @@ public sealed class MainPageViewModel : INotifyPropertyChanged
             Status = $"Preparing {resolved.Mod.Name}…";
             var extension = ArchiveExtension(resolved.File.Name);
             var path = Path.Combine(CacheDirectory, $"modio-{resolved.Mod.Id}-{resolved.File.Id}{extension}");
-            var entry = new ProfileMod(index < 0 ? Guid.NewGuid() : mods[index].Id, resolved.Mod.Name, path, true,
+            var existing = index < 0 ? null : mods[index];
+            var enabled = enableSelection || existing?.Enabled == true;
+            var entry = new ProfileMod(existing?.Id ?? Guid.NewGuid(), resolved.Mod.Name, path, enabled,
                 resolved.Mod.Id, resolved.File.Id, resolved.File.Version, resolved.Mod.ProfileUrl,
                 resolved.DependencyIds.ToArray());
             if (index < 0) mods.Add(entry);
@@ -370,7 +379,7 @@ public sealed class MainPageViewModel : INotifyPropertyChanged
             catch (ModIoException ex) when (savePendingDownload && !HasOAuthToken &&
                 ex.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
             {
-                await SaveProfileAsync(CurrentProfile with { Mods = mods });
+                await SaveSelectionAsync();
                 Status = "Selection saved. Add a read-only OAuth token in Settings, then apply the profile.";
                 return;
             }
@@ -378,20 +387,29 @@ public sealed class MainPageViewModel : INotifyPropertyChanged
             foreach (var id in resolved.DependencyIds)
             {
                 if (!scheduled.Add(id)) continue;
-                var existing = mods.FindIndex(mod => mod.ModIoId == id);
-                if (existing >= 0 && File.Exists(mods[existing].ArchivePath))
+                var dependency = mods.FindIndex(mod => mod.ModIoId == id);
+                if (dependency < 0 || !File.Exists(mods[dependency].ArchivePath))
                 {
-                    mods[existing] = mods[existing] with { Enabled = true };
-                }
-                else
-                {
-                    pending.Enqueue(await client.ResolveAsync(id, existing < 0 ? null : mods[existing].ModIoFileId));
+                    pending.Enqueue(await client.ResolveAsync(id, dependency < 0 ? null : mods[dependency].ModIoFileId));
                 }
             }
         }
 
-        await SaveProfileAsync(CurrentProfile with { Mods = mods });
-        Status = $"{selection.Mod.Name} is in the profile.";
+        await SaveSelectionAsync();
+        Status = string.IsNullOrWhiteSpace(selection.File.Version)
+            ? $"{selection.Mod.Name} is in the profile."
+            : $"{selection.Mod.Name} {selection.File.Version} is in the profile.";
+
+        Task SaveSelectionAsync()
+        {
+            foreach (var mod in mods.ToArray())
+            {
+                if (mod.Enabled && mod.ModIoId is long id && scheduled.Contains(id))
+                    EnableKnownDependencies(mods, mod);
+            }
+
+            return SaveProfileAsync(CurrentProfile with { Mods = mods });
+        }
     }
 
     private async Task CompletePendingDownloadsAsync()

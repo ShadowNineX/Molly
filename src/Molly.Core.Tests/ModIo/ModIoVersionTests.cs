@@ -1,0 +1,82 @@
+using System.Net;
+using System.Text;
+using Molly.Core.ModIo;
+
+namespace Molly.Core.Tests.ModIo;
+
+public sealed class ModIoVersionTests
+{
+    [Theory]
+    [InlineData(ModIoCredentialKind.ApiKey)]
+    [InlineData(ModIoCredentialKind.OAuthToken)]
+    public async Task PinnedWindowsFileRemainsSelectableAfterNewRelease(ModIoCredentialKind credentialKind)
+    {
+        using var handler = new VersionHandler(credentialKind);
+        using var client = new ModIoClient(new ModIoCredential(credentialKind, "fixture-value"), null, handler);
+        var cancellation = TestContext.Current.CancellationToken;
+
+        var mod = await client.GetModAsync(42, cancellation);
+        var files = await client.GetFilesAsync(mod.Id, cancellation);
+        var pinned = await client.ResolveAsync(mod.Id, 81, cancellation);
+
+        Assert.Equal(82, mod.LatestFileId);
+        Assert.Equal([82L, 81L], files.Select(file => file.Id));
+        Assert.Equal(81, pinned.File.Id);
+        Assert.Equal("1.0", pinned.File.Version);
+        Assert.Equal([60L], pinned.DependencyIds);
+    }
+
+    [Fact]
+    public async Task WrongModMetadataIsRejectedBeforeListingVersions()
+    {
+        using var handler = new VersionHandler(ModIoCredentialKind.OAuthToken, responseModId: 95);
+        using var client = new ModIoClient(new ModIoCredential(ModIoCredentialKind.OAuthToken, "fixture-value"), null, handler);
+
+        var error = await Assert.ThrowsAsync<ModIoException>(() => client.GetModAsync(42, TestContext.Current.CancellationToken));
+
+        Assert.Contains("metadata", error.Message, StringComparison.Ordinal);
+    }
+
+    private sealed class VersionHandler(ModIoCredentialKind credentialKind, long responseModId = 42) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var uri = Assert.IsType<Uri>(request.RequestUri, exactMatch: false);
+            Assert.Equal(HttpMethod.Get, request.Method);
+            Assert.Equal("api.mod.io", uri.Host);
+            Assert.Equal("windows", Assert.Single(request.Headers.GetValues("X-Modio-Platform")));
+            if (credentialKind == ModIoCredentialKind.ApiKey)
+            {
+                Assert.Contains("api_key=fixture-value", uri.Query, StringComparison.Ordinal);
+                Assert.Null(request.Headers.Authorization);
+            }
+            else
+            {
+                Assert.DoesNotContain("api_key", uri.Query, StringComparison.Ordinal);
+                Assert.Equal("Bearer", request.Headers.Authorization?.Scheme);
+                Assert.Equal("fixture-value", request.Headers.Authorization?.Parameter);
+            }
+
+            const string modPath = "/v1/games/2475/mods/42";
+            string json = uri.AbsolutePath switch
+            {
+                modPath => $$$"""{"id":{{{responseModId}}},"name":"Test archive","name_id":"test-archive","modfile":{"id":82,"version":"2.0"}}""",
+                modPath + "/files" => """
+                    {"result_total":3,"data":[
+                      {"id":90,"mod_id":42,"version":"Console","platforms":[{"platform":"xboxone","status":1}]},
+                      {"id":82,"mod_id":42,"version":"2.0","platforms":[{"platform":"windows","status":1}]},
+                      {"id":81,"mod_id":42,"version":"1.0"}
+                    ]}
+                    """,
+                modPath + "/files/81" => """{"id":81,"mod_id":42,"version":"1.0","filename":"test.zip"}""",
+                modPath + "/dependencies" => """{"result_total":1,"data":[{"mod_id":60}]}""",
+                _ => throw new InvalidOperationException("Unexpected mod.io request path."),
+            };
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json"),
+            });
+        }
+    }
+}

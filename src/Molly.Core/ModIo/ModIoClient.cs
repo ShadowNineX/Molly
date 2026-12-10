@@ -99,6 +99,18 @@ public sealed partial class ModIoClient : IDisposable
             throw new ArgumentOutOfRangeException(nameof(fileId));
         }
 
+        var mod = await GetModResponseAsync(modId, cancellationToken).ConfigureAwait(false);
+        return await ResolveAsync(mod, fileId, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<ModIoMod> GetModAsync(long modId, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(modId);
+        return ToMod(await GetModResponseAsync(modId, cancellationToken).ConfigureAwait(false));
+    }
+
+    private async Task<ModIoModResponse> GetModResponseAsync(long modId, CancellationToken cancellationToken)
+    {
         var mod = await GetAsync<ModIoModResponse>(ModPath(modId), _credential, cancellationToken)
             .ConfigureAwait(false);
         if (mod.Id != modId || !IsValidMod(mod))
@@ -106,7 +118,7 @@ public sealed partial class ModIoClient : IDisposable
             throw InvalidMetadata();
         }
 
-        return await ResolveAsync(mod, fileId, cancellationToken).ConfigureAwait(false);
+        return mod;
     }
 
     public async Task<IReadOnlyList<ModIoFile>> GetFilesAsync(long modId, CancellationToken cancellationToken = default)

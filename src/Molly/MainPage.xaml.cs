@@ -180,7 +180,7 @@ public sealed partial class MainPage : Page
                     return;
                 }
 
-                long? fileId = await ChooseCatalogFileAsync(mod, files);
+                long? fileId = await ChooseRemoteFileAsync(mod, files, "Add selected file");
                 if (fileId is long selectedFileId)
                 {
                     await ViewModel.AddRemoteAsync(mod.Id, selectedFileId);
@@ -189,7 +189,33 @@ public sealed partial class MainPage : Page
         }
     }
 
-    private async Task<long?> ChooseCatalogFileAsync(ModIoMod mod, IReadOnlyList<ModIoFile> files)
+    private async void ChangeModVersion(object sender, RoutedEventArgs e)
+    {
+        if (ProfileList.SelectedItem is not ProfileMod { ModIoId: long modId } current)
+        {
+            return;
+        }
+
+        await RunAsync(async () =>
+        {
+            var (mod, files) = await ViewModel.GetRemoteVersionsAsync(modId);
+            if (files.Count == 0)
+            {
+                _viewError = "This mod has no available Windows files.";
+                return;
+            }
+
+            long? fileId = await ChooseRemoteFileAsync(mod, files, "Change version", current.ModIoFileId);
+            if (fileId is long selectedFileId)
+            {
+                await ViewModel.AddRemoteAsync(modId, selectedFileId);
+                ProfileList.SelectedItem = ViewModel.ProfileMods.FirstOrDefault(entry => entry.Id == current.Id);
+            }
+        }, "Molly could not change this mod’s version. Check your connection and mod.io credentials.");
+    }
+
+    private async Task<long?> ChooseRemoteFileAsync(ModIoMod mod, IReadOnlyList<ModIoFile> files,
+        string primaryButtonText, long? pinnedFileId = null)
     {
         var choices = new ComboBox
         {
@@ -197,13 +223,19 @@ public sealed partial class MainPage : Page
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
         int defaultIndex = 0;
+        int pinnedIndex = -1;
         for (int index = 0; index < files.Count; index++)
         {
             ModIoFile file = files[index];
-            bool isCurrent = file.Id == mod.LatestFileId;
-            if (isCurrent)
+            bool isLatest = file.Id == mod.LatestFileId;
+            if (isLatest)
             {
                 defaultIndex = index;
+            }
+
+            if (file.Id == pinnedFileId)
+            {
+                pinnedIndex = index;
             }
 
             var label = new List<string>();
@@ -218,24 +250,32 @@ public sealed partial class MainPage : Page
                 label.Add(FormatFileSize(size));
             }
 
-            if (isCurrent)
+            if (file.Id == pinnedFileId)
             {
-                label.Add("Current");
+                label.Add("In profile");
+            }
+
+            if (isLatest)
+            {
+                label.Add("Latest release");
             }
 
             choices.Items.Add(new ComboBoxItem { Content = string.Join(" · ", label), Tag = file.Id });
         }
 
-        choices.SelectedIndex = defaultIndex;
+        choices.SelectedIndex = pinnedIndex >= 0 ? pinnedIndex : defaultIndex;
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
             Title = mod.Name,
             Content = choices,
-            PrimaryButtonText = "Add selected file",
+            PrimaryButtonText = primaryButtonText,
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Primary,
+            IsPrimaryButtonEnabled = pinnedIndex < 0,
         };
+        choices.SelectionChanged += (_, _) => dialog.IsPrimaryButtonEnabled =
+            choices.SelectedItem is ComboBoxItem { Tag: long fileId } && fileId != pinnedFileId;
 
         ContentDialogResult result = await dialog.ShowAsync();
         return result == ContentDialogResult.Primary && choices.SelectedItem is ComboBoxItem { Tag: long fileId }
@@ -622,6 +662,7 @@ public sealed partial class MainPage : Page
         ProfileList.IsEnabled = !busy;
         CatalogList.IsEnabled = !busy;
         RemoveModButton.IsEnabled = !busy && selectedIndex >= 0;
+        ModVersionButton.IsEnabled = !busy && hasCredentials && ProfileList.SelectedItem is ProfileMod { ModIoId: not null };
         MoveUpButton.IsEnabled = !busy && selectedIndex > 0;
         MoveDownButton.IsEnabled = !busy && selectedIndex >= 0 && selectedIndex < ViewModel.ProfileMods.Count - 1;
         TransferModButton.IsEnabled = !busy && selectedIndex >= 0 && ViewModel.Profiles.Count > 1;

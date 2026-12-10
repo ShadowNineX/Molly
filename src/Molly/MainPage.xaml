@@ -293,6 +293,14 @@
                                 <FontIcon FontSize="14" Glyph="&#xE74B;" />
                             </Button>
                             <Button
+                                x:Name="ModVersionButton"
+                                AutomationProperties.Name="Change selected mod version"
+                                Click="ChangeModVersion"
+                                IsEnabled="False"
+                                ToolTipService.ToolTip="Change selected mod version">
+                                <FontIcon FontSize="14" Glyph="&#xE81C;" />
+                            </Button>
+                            <Button
                                 x:Name="RemoveModButton"
                                 AutomationProperties.Name="Remove selected mod from profile"
                                 Click="RemoveMod"
