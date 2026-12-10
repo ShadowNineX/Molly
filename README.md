@@ -7,6 +7,11 @@ with their required dependencies. Select a mod.io entry and use **Change selecte
 mod version** to choose a different Windows release. Use **Apply mods** to install
 the selected loadout. **Launch DRG** checks the applied archive and turns off
 DRG's built-in modding for that Steam launch while Molly mods are installed.
+When Molly mods are applied, DRG advertises the **Game Server Name** with a
+`[MODDED]` prefix. The in-game field shows just the editable name and preserves
+the prefix when you rename the server. Disabling Molly’s PAK removes its
+prefix and keeps your latest server name. These are game settings, separate
+from player saves.
 The in-game **Modding** tab shows the applied profile in DRG's original
 scrollable row style, with thumbnails, source labels, and available versions.
 Molly caches artwork when you add a mod.io mod or pick a version. Local

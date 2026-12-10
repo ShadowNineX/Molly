@@ -18,6 +18,21 @@ internal static class BlueprintProbe
     private const string ProbeFolder = "MollyProbe";
     private const string ControllerExports = "FSD/Content/Game/BP_PlayerControllerBase.uexp";
 
+    public static void VerifyServerNameEditor(ModArchive stock, ModArchive built)
+    {
+        const string editor = "FSD/Content/UI/Menu_Options/Options_GameServerName";
+        const string serverRow = "FSD/Content/UI/Menu_ServerList/ITM_ServerList_Entry";
+        var knownCalls = ReadAsset(stock.Read(serverRow + ".uasset"), stock.Read(serverRow + ".uexp"));
+        var editorAsset = ReadAsset(built.Read(editor + ".uasset"), built.Read(editor + ".uexp"));
+        var nativeSelect = knownCalls.Imports.Single(import => import.ObjectName.ToString() == "SelectString");
+        var patchedSelect = editorAsset.Imports.Single(import => import.ObjectName.ToString() == "SelectString");
+        if (nativeSelect.OuterIndex.ToImport(knownCalls)?.ObjectName.ToString() !=
+            patchedSelect.OuterIndex.ToImport(editorAsset)?.ObjectName.ToString())
+        {
+            throw new InvalidDataException("Molly’s server-name editor could not resolve the stock string selection function.");
+        }
+    }
+
     public static string BuildAndVerify(ModArchive stock, string stockPath, string workDirectory)
     {
         var sourcePak = Path.Combine(workDirectory, "blueprint-probe-input.pak");
@@ -53,12 +68,7 @@ internal static class BlueprintProbe
 
     private static void WriteInitializer(PakWriter writer, byte[] header, byte[] exports, string initializer, string slot)
     {
-        using var joined = new MemoryStream();
-        joined.Write(header);
-        joined.Write(exports);
-        joined.Position = 0;
-        using var reader = new AssetBinaryReader(joined);
-        var asset = new UAsset(reader, EngineVersion.VER_UE4_27, useSeparateBulkDataFiles: true);
+        var asset = ReadAsset(header, exports);
         var names = asset.GetNameMapIndexList();
         for (var index = 0; index < names.Count; index++)
         {
@@ -93,6 +103,16 @@ internal static class BlueprintProbe
             writer.WriteFile(target + ".uasset", markerHeader.ToArray());
             writer.WriteFile(target + ".uexp", markerExports.ToArray());
         }
+    }
+
+    private static UAsset ReadAsset(byte[] header, byte[] exports)
+    {
+        using var joined = new MemoryStream();
+        joined.Write(header);
+        joined.Write(exports);
+        joined.Position = 0;
+        using var reader = new AssetBinaryReader(joined);
+        return new UAsset(reader, EngineVersion.VER_UE4_27, useSeparateBulkDataFiles: true);
     }
 
     private static FPackageIndex ImportType(UAsset asset, string package, string type) =>

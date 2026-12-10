@@ -134,6 +134,14 @@ public sealed class DrgPackageBuilder
             throw new InvalidDataException("The selected archives contain no DRG mod files.");
         }
 
+        var nameHeader = files.GetValueOrDefault(DrgLobbyNamePatch.HeaderPath, stock);
+        var nameExports = files.GetValueOrDefault(DrgLobbyNamePatch.ExportsPath, stock);
+        if (!ReferenceEquals(nameHeader, nameExports))
+            throw new InvalidDataException("A mod replaces only part of DRG’s server-name editor.");
+        var lobbyName = DrgLobbyNamePatch.Apply(nameHeader.Read(DrgLobbyNamePatch.HeaderPath), nameExports.Read(DrgLobbyNamePatch.ExportsPath));
+        files.Remove(DrgLobbyNamePatch.HeaderPath);
+        files.Remove(DrgLobbyNamePatch.ExportsPath);
+
         IReadOnlyDictionary<string, byte[]>? profileScreen = null;
         if (DrgProfileScreen.Paths.Any(files.ContainsKey))
         {
@@ -151,7 +159,10 @@ public sealed class DrgPackageBuilder
             }
         }
 
-        var expectedPaths = new HashSet<string>(files.Keys, StringComparer.OrdinalIgnoreCase) { RegistryPath, "Molly/Manifest.json" };
+        var expectedPaths = new HashSet<string>(files.Keys, StringComparer.OrdinalIgnoreCase)
+        {
+            RegistryPath, "Molly/Manifest.json", DrgLobbyNamePatch.HeaderPath, DrgLobbyNamePatch.ExportsPath
+        };
         var outputDirectory = Path.GetDirectoryName(Path.GetFullPath(outputPath))!;
         Directory.CreateDirectory(outputDirectory);
         var temporaryPath = Path.Combine(outputDirectory, $".molly-build-{Guid.NewGuid():N}.pak");
@@ -186,6 +197,8 @@ public sealed class DrgPackageBuilder
                     }
                 }
 
+                writer.WriteFile(DrgLobbyNamePatch.HeaderPath, lobbyName.Header);
+                writer.WriteFile(DrgLobbyNamePatch.ExportsPath, lobbyName.Exports);
                 writer.WriteFile(RegistryPath, registry.Build());
                 var manifest = new BundleManifest(profileName, mods.Select(mod => new BundleMod(mod.Name, mod.Version, mod.ModIoId)).ToArray());
                 writer.WriteFile("Molly/Manifest.json", JsonSerializer.SerializeToUtf8Bytes(manifest, BundleJsonContext.Default.BundleManifest));

@@ -40,10 +40,12 @@ using (var outputArchive = ModArchive.Open(output))
     Require(outputArchive.Read(registryPath).SequenceEqual(originalBytes), "Stock registry bytes changed on the no-append path.");
     Require(outputArchive.Read(controller + ".uasset").SequenceEqual(stock.Read(controller + ".uasset")), "Stock replacement header did not survive the PAK merge.");
     Require(outputArchive.Read(controller + ".uexp").SequenceEqual(stock.Read(controller + ".uexp")), "Stock replacement exports did not survive the PAK merge.");
+    Molly.Smoke.BlueprintProbe.VerifyServerNameEditor(stock, outputArchive);
 }
 Require(result.ModCount == 2 && result.Warnings.Count > 0, "Build diagnostics were incomplete.");
 
-var game = Path.Combine(work, "SimulatedSteamInstall");
+var installRoot = Path.Combine(work, "SimulatedSteamInstall", "FSD");
+var game = Path.Combine(installRoot, "Content", "Paks");
 Directory.CreateDirectory(game);
 var pretendStock = Path.Combine(game, SteamInstallation.GamePakName);
 File.WriteAllText(pretendStock, "protected stock sentinel");
@@ -51,8 +53,13 @@ var install = new SteamInstallation(pretendStock, null, null);
 var deploy = new ModDeployment(Path.Combine(work, "Ownership"));
 await deploy.ApplyAsync(install, output);
 Require(deploy.IsApplied(install), "A verified Molly archive did not deploy.");
+var settings = Path.Combine(installRoot, "Saved", "Config", "WindowsNoEditor", "GameUserSettings.ini");
+Require(File.ReadAllText(settings).Contains("LocalGameServerName=[MODDED]", StringComparison.Ordinal),
+    "The deployed profile was missing its Game Server Name tag.");
+Require(deploy.PrepareLaunch(install), "The launch did not detect the deployed archive.");
 await deploy.DisableAsync(install);
 Require(!File.Exists(Path.Combine(game, DrgPackageBuilder.OutputFileName)), "The owned PAK was not removed.");
+Require(!File.Exists(settings), "Molly did not restore the game's previous Game Server Name settings.");
 Require(File.ReadAllText(pretendStock) == "protected stock sentinel", "The protected stock file changed.");
 Console.WriteLine($"PASS: stock index, PAK and ZIP, file precedence, split replacement, CUE4Parse verification, and apply/disable in {work}.");
 if (args.Length == 2)

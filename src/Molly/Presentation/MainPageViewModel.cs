@@ -285,7 +285,7 @@ public sealed class MainPageViewModel : INotifyPropertyChanged
                 return;
             }
 
-            await RefreshAppliedAsync();
+            _isApplied = await Task.Run(() => _deployment.PrepareLaunch(installation));
             installation.Launch(disableBuiltInModding: _isApplied);
             Status = _isApplied
                 ? "Launch requested in Steam with Molly mods. Built-in modding is off for this launch."

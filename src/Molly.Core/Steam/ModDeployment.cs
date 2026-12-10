@@ -29,6 +29,16 @@ public sealed class ModDeployment(string dataDirectory)
         return backupHash == state.CurrentHash;
     }
 
+    public bool PrepareLaunch(SteamInstallation installation)
+    {
+        var deployment = GetPaths(installation);
+        SteamInstallation.EnsureGameClosed();
+        using var deploymentLock = AcquireLock(deployment);
+        var applied = IsApplied(installation);
+        SynchronizeLobbyName(deployment, applied);
+        return applied;
+    }
+
     public async Task ApplyAsync(SteamInstallation installation, string stagedPakPath,
         CancellationToken cancellationToken = default)
     {
@@ -50,7 +60,10 @@ public sealed class ModDeployment(string dataDirectory)
             var nextHash = await HashFileAsync(staging, cancellationToken)
                 ?? throw new IOException("The staged PAK disappeared before deployment.");
             if (nextHash == previousHash)
+            {
+                SynchronizeLobbyName(deployment, applied: true);
                 return;
+            }
 
             var pending = new DeploymentState(previousHash, nextHash, transactionId);
             await WriteStateAsync(deployment.Journal, pending, cancellationToken);
@@ -63,6 +76,7 @@ public sealed class ModDeployment(string dataDirectory)
                 File.Replace(staging, deployment.Target, deployment.Backup(transactionId));
 
             await RecoverAsync(deployment, pending, CancellationToken.None);
+            SynchronizeLobbyName(deployment, applied: true);
         }
         finally
         {
@@ -81,6 +95,7 @@ public sealed class ModDeployment(string dataDirectory)
         {
             if (state.CurrentHash is not null)
                 await WriteStateAsync(deployment.Journal, new DeploymentState(), cancellationToken);
+            SynchronizeLobbyName(deployment, applied: false);
             return;
         }
 
@@ -91,6 +106,20 @@ public sealed class ModDeployment(string dataDirectory)
         SteamInstallation.EnsureGameClosed();
         File.Move(deployment.Target, deployment.Backup(transactionId));
         await RecoverAsync(deployment, pending, CancellationToken.None);
+        SynchronizeLobbyName(deployment, applied: false);
+    }
+
+    private static void SynchronizeLobbyName(DeploymentPaths deployment, bool applied)
+    {
+        var paks = new DirectoryInfo(deployment.Directory);
+        if (!paks.Name.Equals("Paks", StringComparison.OrdinalIgnoreCase) ||
+            paks.Parent is not { Parent: { } game } content ||
+            !content.Name.Equals("Content", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        SteamInstallation.EnsureGameClosed();
+        var config = Path.Combine(game.FullName, "Saved", "Config", "WindowsNoEditor", "GameUserSettings.ini");
+        DrgLobbyName.Synchronize(config, deployment.Journal + ".lobby.json", applied);
     }
 
     private static async Task<DeploymentState> RecoverAsync(DeploymentPaths deployment, DeploymentState state,
@@ -310,4 +339,5 @@ public sealed class ModDeployment(string dataDirectory)
 internal sealed record DeploymentState(string? CurrentHash = null, string? PendingHash = null, string? TransactionId = null);
 
 [JsonSerializable(typeof(DeploymentState))]
+[JsonSerializable(typeof(LobbyNameReceipt))]
 internal sealed partial class DeploymentJsonContext : JsonSerializerContext;
