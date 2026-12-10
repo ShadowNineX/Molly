@@ -21,6 +21,8 @@ internal sealed class ModIoModResponse
     public ModIoTag?[]? Tags { get; init; }
     public ModIoFileResponse? Modfile { get; init; }
     public ModIoLogo? Logo { get; init; }
+    public ModIoMedia? Media { get; init; }
+    public ModIoLivePlatform?[]? Platforms { get; init; }
 }
 
 internal sealed class ModIoTag
@@ -36,10 +38,29 @@ internal sealed class ModIoUser
 internal sealed class ModIoStats
 {
     public long? DownloadsTotal { get; init; }
+    public int? PopularityRankPosition { get; init; }
+    public int? RatingsTotal { get; init; }
+    public int? RatingsPercentagePositive { get; init; }
 }
 
 internal sealed class ModIoLogo
 {
+    [JsonPropertyName("thumb_320x180")]
+    public string? Thumbnail { get; init; }
+}
+
+internal sealed class ModIoMedia
+{
+    public ModIoMediaImage?[]? Images { get; init; }
+    public string?[]? Youtube { get; init; }
+    public string?[]? Sketchfab { get; init; }
+}
+
+internal sealed class ModIoMediaImage
+{
+    public string? Original { get; init; }
+    [JsonPropertyName("thumb_1280x720")]
+    public string? Preview { get; init; }
     [JsonPropertyName("thumb_320x180")]
     public string? Thumbnail { get; init; }
 }
@@ -70,6 +91,12 @@ internal sealed class ModIoPlatform
 {
     public string Platform { get; init; } = "";
     public int Status { get; init; }
+}
+
+internal sealed class ModIoLivePlatform
+{
+    public string? Platform { get; init; }
+    public long ModfileLive { get; init; }
 }
 
 internal sealed class ModIoDependencyResponse

@@ -165,6 +165,29 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         await AddSelectionAsync(client, await client.ResolveAsync(modId, fileId), savePendingDownload: true);
     });
 
+    public Task RetryModDownloadAsync(Guid modId) => RunAsync(async () =>
+    {
+        var mod = CurrentProfile.Mods.Single(item => item.Id == modId);
+        if (mod.ModIoId is not long remoteId || mod.ModIoFileId is not long fileId) return;
+
+        using var client = await OpenModIoClientAsync();
+        Status = $"Downloading {mod.Name} again…";
+        var selection = await client.ResolveAsync(remoteId, fileId);
+        var path = RemoteCachePath(selection);
+        await client.DownloadArchiveAsync(selection, path);
+        await client.CacheThumbnailAsync(selection.Mod, path);
+        if (!string.Equals(path, mod.ArchivePath, StringComparison.OrdinalIgnoreCase))
+        {
+            var profile = CurrentProfile;
+            await SaveProfileAsync(profile with
+            {
+                Mods = profile.Mods.Select(item => item.Id == modId ? item with { ArchivePath = path } : item).ToArray()
+            });
+        }
+
+        Status = $"Downloaded {mod.Name} again. Apply mods when you’re ready.";
+    });
+
     public Task SetEnabledAsync(Guid modId, bool enabled) => EditModsAsync(mods =>
     {
         var index = mods.FindIndex(mod => mod.Id == modId);
@@ -366,14 +389,17 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         _isApplied = installation is not null && await Task.Run(() => _deployment.IsApplied(installation));
     }
 
-    private async Task<ModIoClient> OpenModIoClientAsync()
+    private async Task<ModIoClient> OpenModIoClientAsync(IProgress<TimeSpan>? rateLimitProgress = null)
     {
         var oauth = await _credentials.ReadAsync(ModIoCredentialKind.OAuthToken);
         var apiKey = await _credentials.ReadAsync(ModIoCredentialKind.ApiKey);
-        if (apiKey is not null) return new ModIoClient(apiKey, oauth);
-        if (oauth is not null) return new ModIoClient(oauth);
-
-        throw new InvalidOperationException("Add a mod.io OAuth token or API key in Settings first.");
+        var client = apiKey is not null ? new ModIoClient(apiKey, oauth) : oauth is not null ? new ModIoClient(oauth)
+            : throw new InvalidOperationException("Add a mod.io OAuth token or API key in Settings first.");
+        client.RateLimitProgress = rateLimitProgress ?? new Progress<TimeSpan>(wait =>
+        {
+            if (IsBusy) Status = $"mod.io request limit reached. Retrying in {Math.Ceiling(wait.TotalSeconds):N0} s…";
+        });
+        return client;
     }
 
     private async Task AddSelectionAsync(ModIoClient client, ModIoResolvedMod selection, bool savePendingDownload)
@@ -387,20 +413,25 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
     }
 
     private async Task<bool> PrepareSelectionAsync(ModIoClient client, ModIoResolvedMod selection,
-        List<ProfileMod> mods, bool savePendingDownload, bool preserveDisabledDependencies = false)
+        List<ProfileMod> mods, bool savePendingDownload)
+    {
+        var downloads = new Dictionary<string, ModIoResolvedMod>(StringComparer.OrdinalIgnoreCase);
+        await PlanSelectionAsync(client, selection, mods, downloads);
+        return await CacheSelectionsAsync(client, downloads, savePendingDownload);
+    }
+
+    private async Task PlanSelectionAsync(ModIoClient client, ModIoResolvedMod selection, List<ProfileMod> mods,
+        Dictionary<string, ModIoResolvedMod> downloads, bool preserveDisabledDependencies = false)
     {
         var enableSelection = mods.FirstOrDefault(mod => mod.ModIoId == selection.Mod.Id)?.Enabled ?? true;
         var scheduled = new HashSet<long> { selection.Mod.Id };
         var pending = new Queue<ModIoResolvedMod>();
         pending.Enqueue(selection);
-        Directory.CreateDirectory(CacheDirectory);
-        var downloaded = true;
         while (pending.TryDequeue(out var resolved))
         {
             var index = mods.FindIndex(mod => mod.ModIoId == resolved.Mod.Id);
             Status = $"Preparing {resolved.Mod.Name}…";
-            var extension = ArchiveExtension(resolved.File.Name);
-            var path = Path.Combine(CacheDirectory, $"modio-{resolved.Mod.Id}-{resolved.File.Id}{extension}");
+            var path = RemoteCachePath(resolved);
             var existing = index < 0 ? null : mods[index];
             var enabled = preserveDisabledDependencies && existing is not null
                 ? existing.Enabled
@@ -411,26 +442,14 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
             if (index < 0) mods.Add(entry);
             else mods[index] = entry;
 
-            if (downloaded || File.Exists(path))
-            {
-                try
-                {
-                    await CacheRemoteArchiveAsync(client, resolved, path);
-                    await client.CacheThumbnailAsync(resolved.Mod, path);
-                }
-                catch (ModIoException ex) when (savePendingDownload && !HasOAuthToken &&
-                    ex.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-                {
-                    downloaded = false;
-                }
-            }
+            downloads.TryAdd(path, resolved);
 
             foreach (var id in resolved.DependencyIds)
             {
                 if (!scheduled.Add(id)) continue;
                 var dependency = mods.FindIndex(mod => mod.ModIoId == id);
                 if (dependency < 0 || ((!preserveDisabledDependencies || mods[dependency].Enabled) &&
-                    !File.Exists(mods[dependency].ArchivePath)))
+                    !downloads.ContainsKey(mods[dependency].ArchivePath) && !File.Exists(mods[dependency].ArchivePath)))
                 {
                     pending.Enqueue(await client.ResolveAsync(id, dependency < 0 ? null : mods[dependency].ModIoFileId));
                 }
@@ -445,33 +464,37 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
                     EnableKnownDependencies(mods, mod);
             }
         }
-
-        return downloaded;
     }
 
     private async Task CompletePendingDownloadsAsync()
     {
         var profile = CurrentProfile;
-        var missing = profile.Mods.Where(mod => mod.Enabled && !File.Exists(mod.ArchivePath)).ToArray();
+        profile.EnsureEnabledDependencies(allowUnlisted: true);
+        Status = "Checking the enabled mod archives…";
+        var missing = await Task.Run(() => profile.Mods
+            .Where(mod => mod.Enabled && !ModIoArchiveCache.IsUsable(mod.ArchivePath)).ToArray());
         var local = missing.FirstOrDefault(mod => mod.ModIoId is null);
         if (local is not null)
         {
-            throw new FileNotFoundException($"The cached archive for {local.Name} is missing. Import it again.");
+            throw new InvalidDataException($"The cached archive for {local.Name} is missing or damaged. Import it again.");
         }
 
-        profile.EnsureEnabledDependencies(allowUnlisted: true);
         if (missing.Length == 0 && profile.GetUnlistedDependencyIds().Count == 0) return;
+        if (!HasApiKey && !HasOAuthToken)
+        {
+            throw new ModIoException("Connect to mod.io in Settings to download the missing or damaged profile files.");
+        }
 
         using var client = await OpenModIoClientAsync();
         var mods = profile.Mods.ToList();
+        var downloads = new Dictionary<string, ModIoResolvedMod>(StringComparer.OrdinalIgnoreCase);
         foreach (var mod in missing)
         {
             var current = mods.First(item => item.Id == mod.Id);
-            if (File.Exists(current.ArchivePath)) continue;
+            if (downloads.ContainsKey(current.ArchivePath)) continue;
 
             var selection = await client.ResolveAsync(current.ModIoId!.Value, current.ModIoFileId);
-            await PrepareSelectionAsync(client, selection, mods, savePendingDownload: false,
-                preserveDisabledDependencies: true);
+            await PlanSelectionAsync(client, selection, mods, downloads, preserveDisabledDependencies: true);
         }
 
         foreach (var id in (profile with { Mods = mods }).GetUnlistedDependencyIds())
@@ -479,35 +502,50 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
             if (mods.Any(mod => mod.ModIoId == id)) continue;
 
             var selection = await client.ResolveAsync(id);
-            await PrepareSelectionAsync(client, selection, mods, savePendingDownload: false,
-                preserveDisabledDependencies: true);
+            await PlanSelectionAsync(client, selection, mods, downloads, preserveDisabledDependencies: true);
         }
 
         var prepared = profile with { Mods = mods };
         prepared.EnsureEnabledDependencies();
+        await CacheSelectionsAsync(client, downloads, savePendingDownload: false);
         await SaveProfileAsync(prepared);
     }
 
-    private static async Task CacheRemoteArchiveAsync(ModIoClient client, ModIoResolvedMod resolved, string path)
+    private async Task<bool> CacheSelectionsAsync(ModIoClient client, Dictionary<string, ModIoResolvedMod> downloads,
+        bool savePendingDownload)
     {
-        if (File.Exists(path))
-        {
-            await Task.Run(() => ValidateArchive(path));
-            return;
-        }
+        if (downloads.Count == 0) return true;
 
-        var staged = Path.Combine(CacheDirectory, $"modio-{Guid.NewGuid():N}{Path.GetExtension(path)}");
-        try
+        Status = $"Checking downloads for {downloads.Count} {(downloads.Count == 1 ? "mod" : "mods")}…";
+        bool canDefer = savePendingDownload && !HasOAuthToken;
+        int deferred = 0;
+        var options = new ParallelOptions { MaxDegreeOfParallelism = ModIoClient.MaximumParallelDownloads };
+        await Parallel.ForEachAsync(downloads, options, async (job, token) =>
         {
-            await client.DownloadAsync(resolved, staged);
-            await Task.Run(() => ValidateArchive(staged));
-            File.Move(staged, path, overwrite: false);
-        }
-        finally
-        {
-            File.Delete(staged);
-        }
+            try
+            {
+                if (!ModIoArchiveCache.IsUsable(job.Key, token))
+                {
+                    await client.DownloadArchiveAsync(job.Value, job.Key, token);
+                }
+
+                await client.CacheThumbnailAsync(job.Value.Mod, job.Key, token);
+            }
+            catch (ModIoException exception) when (canDefer &&
+                exception.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+            {
+                Interlocked.Increment(ref deferred);
+            }
+            catch (ModIoException exception) when (exception.StatusCode is not HttpStatusCode.TooManyRequests)
+            {
+                throw new ModIoException($"{job.Value.Mod.Name}. {exception.Message}", exception.StatusCode);
+            }
+        });
+        return deferred == 0;
     }
+
+    private static string RemoteCachePath(ModIoResolvedMod selection) =>
+        Path.Combine(CacheDirectory, $"modio-{selection.Mod.Id}-{selection.File.Id}{ArchiveExtension(selection.File.Name)}");
 
     private static string CacheLocalArchive(string path)
     {
@@ -524,7 +562,7 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
             }
 
             var destination = Path.Combine(CacheDirectory, $"local-{hash}{extension}");
-            if (!File.Exists(destination)) File.Move(temporaryPath, destination);
+            File.Move(temporaryPath, destination, overwrite: true);
             return destination;
         }
         finally

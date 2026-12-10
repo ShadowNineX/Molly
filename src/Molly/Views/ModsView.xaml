@@ -189,10 +189,19 @@
                     </Button>
                     <Button
                         x:Name="ModVersionButton"
-                        AutomationProperties.Name="Change selected mod version"
-                        Click="ChangeModVersion"
+                        AutomationProperties.Name="Selected mod download options"
                         IsEnabled="False"
-                        ToolTipService.ToolTip="Change selected mod version">
+                        ToolTipService.ToolTip="Change version or retry download">
+                        <Button.Flyout>
+                            <MenuFlyout>
+                                <MenuFlyoutItem Click="ChangeModVersion" Text="Change version…">
+                                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE81C;" /></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutItem x:Name="RetryDownloadOption" Click="RetryModDownload" Text="Retry download">
+                                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE72C;" /></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                            </MenuFlyout>
+                        </Button.Flyout>
                         <FontIcon FontSize="14" Glyph="&#xE81C;" />
                     </Button>
                     <Button

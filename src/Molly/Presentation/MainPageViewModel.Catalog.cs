@@ -5,9 +5,10 @@ namespace Molly.Presentation;
 public sealed partial class MainPageViewModel
 {
     public async Task<ModIoCatalogPage> FetchCatalogPageAsync(string query, ModIoCatalogSort sort,
-        ModIoApprovalCategory category, int offset, CancellationToken cancellationToken)
+        ModIoApprovalCategory category, int offset, CancellationToken cancellationToken,
+        IProgress<TimeSpan>? rateLimitProgress = null)
     {
-        using var client = await OpenModIoClientAsync();
+        using var client = await OpenModIoClientAsync(rateLimitProgress);
         return await client.BrowseAsync(query, sort, category, offset, cancellationToken);
     }
 

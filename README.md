@@ -7,8 +7,8 @@ with their required dependencies. Search the installed list or sort it by name
 or enabled state. The **Load order** view is where you change which mod wins an
 asset conflict.
 
-New mod.io installs default to the current Windows release. Use **Change selected
-mod version** to pin another release, including a downgrade, or **Mod updates**
+New mod.io installs default to the current Windows release. Select a mod and use
+**Change version** in its download options to pin another release, including a downgrade, or use **Mod updates**
 to review available versions and select which ones to download. Use **Apply mods**
 to install the selected loadout. **Launch DRG** checks the applied archive and turns off
 DRG's built-in modding for that Steam launch while Molly mods are installed.
@@ -54,11 +54,19 @@ Browse prompts for an API key before loading the live mod.io catalog. Molly
 validates the key and resumes the search that opened the prompt. You can also
 use a read-only OAuth token from Settings. The grid fits the window, starts
 with the most downloaded mods, and supports other sorts and DRG approval
-filters. Select a mod to see its description, author, and available file details.
+filters. More results load as you scroll. Cards show the author, download count,
+popularity rank, and percentage of positive ratings when mod.io supplies them.
+Select a card to read the description and browse its screenshots and media links,
+or select **Download** to add the latest Windows version directly to your profile.
 
 If a download requires OAuth, Molly saves the mod selection and the versions
 it has resolved. Add the token and select **Apply mods** to finish downloading
 the loadout and its missing dependencies.
+
+Molly downloads up to three mods at once and retries interrupted or corrupt
+transfers. It waits and retries when mod.io rate-limits a request. Apply checks
+cached archives and fetches damaged mod.io files again. To refresh a pinned
+version manually, use **Retry download** in the selected mod’s download options.
 
 ## App updates
 

@@ -138,6 +138,14 @@ public sealed partial class ModsView : UserControl
         }, "Molly could not change this mod’s version. Check your connection and mod.io credentials.");
     }
 
+    private async void RetryModDownload(object sender, RoutedEventArgs e)
+    {
+        if (ProfileList.SelectedItem is not ProfileMod { ModIoFileId: not null } mod) return;
+
+        await _owner!.RunAsync(() => ViewModel.RetryModDownloadAsync(mod.Id),
+            $"Molly could not download {mod.Name} again.");
+    }
+
     private async void OnModToggled(object sender, RoutedEventArgs e)
     {
         if (_owner is null || _refreshingList
@@ -323,7 +331,17 @@ public sealed partial class ModsView : UserControl
     }
 
     private async void ApplyProfile(object sender, RoutedEventArgs e) =>
-        await _owner!.RunAsync(ViewModel.ApplyAsync, "Molly could not apply the profile. Check that DRG is closed and the Steam folder is writable.");
+        await _owner!.RunAsync(async () =>
+        {
+            try
+            {
+                await ViewModel.ApplyAsync();
+            }
+            catch (InvalidDataException exception)
+            {
+                _owner.ViewError = exception.Message;
+            }
+        }, "Molly could not apply the profile. Check that DRG is closed and the Steam folder is writable.");
 
     private async void DisableProfile(object sender, RoutedEventArgs e) =>
         await _owner!.RunAsync(ViewModel.DisableAsync, "Molly could not restore the Steam installation. Check that DRG is closed and try again.");
@@ -403,6 +421,7 @@ public sealed partial class ModsView : UserControl
         ProfileList.IsEnabled = !busy;
         RemoveModButton.IsEnabled = !busy && selectedIndex >= 0;
         ModVersionButton.IsEnabled = !busy && hasCredentials && ProfileList.SelectedItem is ProfileMod { ModIoId: not null };
+        RetryDownloadOption.IsEnabled = ProfileList.SelectedItem is ProfileMod { ModIoFileId: not null };
         MoveUpButton.IsEnabled = !busy && CanReorder && selectedIndex > 0;
         MoveDownButton.IsEnabled = !busy && CanReorder && selectedIndex >= 0 && selectedIndex < mods.Count - 1;
         TransferModButton.IsEnabled = !busy && selectedIndex >= 0 && ViewModel.Profiles.Count > 1;

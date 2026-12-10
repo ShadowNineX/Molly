@@ -1,9 +1,11 @@
+using System.Collections.ObjectModel;
 using System.Net;
 using System.Text.Json;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Molly.Core.ModIo;
 using Molly.Presentation;
 using VirtualKey = Windows.System.VirtualKey;
@@ -19,18 +21,34 @@ public sealed partial class CatalogView : UserControl
     private bool _catalogLoaded;
     private bool _catalogFailed;
     private bool _catalogAuthRejected;
+    private bool _nextPageFailed;
+    private bool _loadingNextPage;
+    private bool _paginationQueued;
+    private bool _busy;
+    private string? _rateLimitMessage;
     private CancellationTokenSource? _catalogRequest;
+    private ScrollViewer? _catalogScroller;
     private int? _nextCatalogOffset;
     private ModIoApprovalCategory _approvalCategory;
     private string _lastTypedQuery = string.Empty;
-    private IReadOnlyList<CatalogEntry> _liveEntries = Array.Empty<CatalogEntry>();
+    private readonly ObservableCollection<CatalogEntry> _liveEntries = new();
     private (ModIoCatalogSort Sort, ModIoApprovalCategory Category, IReadOnlyList<CatalogEntry> Entries, int? NextOffset)? _defaultCatalog;
 
     public CatalogView()
     {
         InitializeComponent();
-        Unloaded += (_, _) => CancelCatalogRequest();
-        CatalogList.Loaded += (_, _) => UpdateCardSize(CatalogList.ActualWidth);
+        Unloaded += (_, _) =>
+        {
+            CancelCatalogRequest();
+            if (_catalogScroller is not null) _catalogScroller.ViewChanged -= OnCatalogScrolled;
+            _catalogScroller = null;
+        };
+        CatalogList.Loaded += (_, _) =>
+        {
+            UpdateCardSize(CatalogList.ActualWidth);
+            AttachCatalogScroller();
+            QueueNextPage();
+        };
         var focusSearch = new KeyboardAccelerator { Key = VirtualKey.F, Modifiers = VirtualKeyModifiers.Control };
         focusSearch.Invoked += (_, args) =>
         {
@@ -61,26 +79,24 @@ public sealed partial class CatalogView : UserControl
             _catalogLoaded = false;
             _catalogFailed = false;
             _catalogAuthRejected = false;
-            _liveEntries = Array.Empty<CatalogEntry>();
+            _nextPageFailed = false;
+            _liveEntries.Clear();
             _defaultCatalog = null;
             _nextCatalogOffset = null;
         }
         _hasCredentials = hasCredentials;
+        _busy = busy;
 
         var entries = _liveEntries;
-        if (!ReferenceEquals(CatalogList.ItemsSource, entries))
-        {
-            CatalogList.ItemsSource = entries;
-            UpdateCardSize(CatalogList.ActualWidth);
-        }
-
         var searching = _catalogRequest is not null;
         var needsKey = !hasCredentials || _catalogAuthRejected;
         CatalogSectionTitle.Text = $"{entries.Count} {(entries.Count == 1 ? "mod" : "mods")}";
         CatalogSectionTitle.Visibility = ShowWhen(_catalogLoaded && entries.Count > 0);
         CatalogCredentialsButton.Visibility = ShowWhen(needsKey);
         CatalogCredentialsButton.IsEnabled = !busy;
-        CatalogFeedback.Text = searching ? "Loading mods…" : _catalogFailed && !needsKey ? "Could not load mod.io. Try Search again." : string.Empty;
+        CatalogFeedback.Text = searching ? _rateLimitMessage ?? (_loadingNextPage ? "Loading more mods…" : "Loading mods…")
+            : _nextPageFailed && !needsKey ? "Could not load the next mods."
+            : _catalogFailed && !needsKey ? "Could not load mod.io. Try Search again." : string.Empty;
         CatalogFeedback.Visibility = ShowWhen(CatalogFeedback.Text.Length > 0);
         CatalogEmptyState.Visibility = ShowWhen(!searching && (needsKey || entries.Count == 0));
         CatalogEmptyTitle.Text = needsKey ? "Connect to mod.io" : _catalogFailed ? "Mods could not load" : "No matching mods";
@@ -90,8 +106,8 @@ public sealed partial class CatalogView : UserControl
             : _catalogFailed ? "Check your connection, then try Search again." : "Try another search or choose a different category.";
         ClearCatalogButton.Visibility = ShowWhen(!needsKey && !_catalogFailed);
         ClearCatalogButton.Content = CatalogSearchInput.Text.Length > 0 ? "Clear search" : "Show all mods";
-        LoadMoreModsButton.Visibility = ShowWhen(!needsKey && _nextCatalogOffset.HasValue);
-        LoadMoreModsButton.IsEnabled = !busy && !searching;
+        RetryCatalogPageButton.Visibility = ShowWhen(!needsKey && _nextPageFailed);
+        RetryCatalogPageButton.IsEnabled = !busy && !searching;
         SearchButton.IsEnabled = !busy;
         CatalogSearchInput.IsEnabled = !busy;
         CatalogSortSelector.IsEnabled = !busy && !needsKey;
@@ -106,6 +122,7 @@ public sealed partial class CatalogView : UserControl
         {
             _requestedLiveCatalog = DispatcherQueue.TryEnqueue(StartInitialBrowse);
         }
+        QueueNextPage();
     }
 
     internal void UpdateViewport(double width, double gutter, bool shortViewport)
@@ -122,7 +139,12 @@ public sealed partial class CatalogView : UserControl
 
     internal void FocusSearch() => CatalogSearchInput.Focus(FocusState.Programmatic);
 
-    private void OnCatalogGridSizeChanged(object sender, SizeChangedEventArgs e) => UpdateCardSize(e.NewSize.Width);
+    private void OnCatalogGridSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        UpdateCardSize(e.NewSize.Width);
+        if (CatalogList.IsLoaded) AttachCatalogScroller();
+        QueueNextPage();
+    }
 
     private void UpdateCardSize(double width)
     {
@@ -133,7 +155,7 @@ public sealed partial class CatalogView : UserControl
         var columns = Math.Max(1, (int)Math.Floor(available / minimumCardWidth));
         var cardWidth = Math.Floor(available / columns);
         panel.ItemWidth = cardWidth;
-        panel.ItemHeight = Math.Ceiling(84 + Math.Max(0, cardWidth - 22) * 9 / 16);
+        panel.ItemHeight = Math.Ceiling(142 + Math.Max(0, cardWidth - 22) * 9 / 16);
     }
 
     private async void StartInitialBrowse()
@@ -182,7 +204,49 @@ public sealed partial class CatalogView : UserControl
         if (_hasCredentials) await SearchAsync();
     }
 
-    private async void LoadMoreMods(object sender, RoutedEventArgs e) => await SearchAsync(loadMore: true);
+    private async void RetryCatalogPage(object sender, RoutedEventArgs e) => await SearchAsync(loadMore: true);
+
+    private void OnCatalogScrolled(object? sender, ScrollViewerViewChangedEventArgs e) => QueueNextPage();
+
+    private void AttachCatalogScroller()
+    {
+        if (_catalogScroller is not null) return;
+
+        CatalogList.ApplyTemplate();
+        _catalogScroller = FindCatalogScroller(CatalogList);
+        if (_catalogScroller is not null) _catalogScroller.ViewChanged += OnCatalogScrolled;
+    }
+
+    private void QueueNextPage()
+    {
+        if (_paginationQueued || !CanLoadNextPage()) return;
+
+        _paginationQueued = DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, LoadNextPage);
+    }
+
+    private bool CanLoadNextPage() =>
+        !_busy && !_catalogAuthRejected && !_nextPageFailed && _hasCredentials && Visibility == Visibility.Visible &&
+        _catalogRequest is null && _nextCatalogOffset.HasValue &&
+        _catalogScroller is { ViewportHeight: > 0 } scroll &&
+        scroll.ScrollableHeight - scroll.VerticalOffset <= Math.Min(400, scroll.ViewportHeight / 2);
+
+    private async void LoadNextPage()
+    {
+        _paginationQueued = false;
+        if (CanLoadNextPage()) await SearchAsync(loadMore: true);
+    }
+
+    private static ScrollViewer? FindCatalogScroller(DependencyObject parent)
+    {
+        for (int index = 0; index < VisualTreeHelper.GetChildrenCount(parent); index++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, index);
+            if (child is ScrollViewer scroll) return scroll;
+            if (FindCatalogScroller(child) is { } nested) return nested;
+        }
+
+        return null;
+    }
 
     private async void ClearCatalogSearch(object sender, RoutedEventArgs e)
     {
@@ -262,13 +326,16 @@ public sealed partial class CatalogView : UserControl
             _nextCatalogOffset = null;
             if (query.Length == 0 && _defaultCatalog is { } cached && cached.Sort == sort && cached.Category == category)
             {
-                _liveEntries = cached.Entries;
+                ReplaceCatalogEntries(cached.Entries);
                 _nextCatalogOffset = cached.NextOffset;
             }
         }
 
         CancelCatalogRequest();
         _catalogFailed = false;
+        _nextPageFailed = false;
+        _loadingNextPage = loadMore;
+        _rateLimitMessage = null;
         _requestedLiveCatalog = true;
         using var request = new CancellationTokenSource();
         _catalogRequest = request;
@@ -277,7 +344,13 @@ public sealed partial class CatalogView : UserControl
         {
             if (debounce) await Task.Delay(TimeSpan.FromMilliseconds(400), request.Token);
 
-            var page = await owner.ViewModel.FetchCatalogPageAsync(query, sort, category, offset, request.Token);
+            var progress = new Progress<TimeSpan>(wait =>
+            {
+                if (!ReferenceEquals(_catalogRequest, request)) return;
+                _rateLimitMessage = $"mod.io request limit reached. Retrying in {Math.Ceiling(wait.TotalSeconds):N0} s…";
+                owner.RefreshControls();
+            });
+            var page = await owner.ViewModel.FetchCatalogPageAsync(query, sort, category, offset, request.Token, progress);
             request.Token.ThrowIfCancellationRequested();
             ApplyCatalogPage(page, query, sort, category, loadMore);
         }
@@ -287,7 +360,8 @@ public sealed partial class CatalogView : UserControl
         {
             if (!request.IsCancellationRequested)
             {
-                _catalogFailed = true;
+                _catalogFailed = !loadMore;
+                _nextPageFailed = loadMore;
                 _catalogAuthRejected = exception is ModIoException { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden };
             }
         }
@@ -296,6 +370,7 @@ public sealed partial class CatalogView : UserControl
             if (ReferenceEquals(_catalogRequest, request))
             {
                 _catalogRequest = null;
+                _rateLimitMessage = null;
                 owner.RefreshControls();
             }
         }
@@ -304,13 +379,29 @@ public sealed partial class CatalogView : UserControl
     private void ApplyCatalogPage(ModIoCatalogPage page, string query, ModIoCatalogSort sort,
         ModIoApprovalCategory category, bool append)
     {
-        var entries = page.Mods.Select(mod => new CatalogEntry(mod));
-        _liveEntries = (append ? _liveEntries.Concat(entries) : entries).DistinctBy(entry => entry.Remote.Id).ToArray();
+        var entries = page.Mods.Select(mod => new CatalogEntry(mod)).DistinctBy(entry => entry.Remote.Id);
+        if (append)
+        {
+            var ids = _liveEntries.Select(entry => entry.Remote.Id).ToHashSet();
+            foreach (var entry in entries)
+            {
+                if (ids.Add(entry.Remote.Id)) _liveEntries.Add(entry);
+            }
+        }
+        else ReplaceCatalogEntries(entries);
+
         _nextCatalogOffset = page.NextOffset;
         _catalogLoaded = true;
         _catalogFailed = false;
         _catalogAuthRejected = false;
-        if (query.Length == 0) _defaultCatalog = (sort, category, _liveEntries, _nextCatalogOffset);
+        if (query.Length == 0) _defaultCatalog = (sort, category, _liveEntries.ToArray(), _nextCatalogOffset);
+    }
+
+    private void ReplaceCatalogEntries(IEnumerable<CatalogEntry> entries)
+    {
+        _catalogScroller?.ChangeView(null, 0, null, disableAnimation: true);
+        _liveEntries.Clear();
+        foreach (var entry in entries) _liveEntries.Add(entry);
     }
 
     private void CancelCatalogRequest()
@@ -318,6 +409,14 @@ public sealed partial class CatalogView : UserControl
         var previous = _catalogRequest;
         _catalogRequest = null;
         previous?.Cancel();
+    }
+
+    private async void DownloadCatalogMod(object sender, RoutedEventArgs e)
+    {
+        if (_owner is not { } owner || sender is not Button { DataContext: CatalogEntry entry }) return;
+
+        await owner.RunAsync(() => owner.ViewModel.AddRemoteAsync(entry.Remote.Id),
+            $"Molly could not download {entry.Name}. Try Download again.");
     }
 
     private async void OnCatalogEntryClicked(object sender, ItemClickEventArgs e)
@@ -340,19 +439,7 @@ public sealed partial class CatalogView : UserControl
                 return;
             }
 
-            if (action != ContentDialogResult.Primary) return;
-            var (remote, files) = await owner.ViewModel.GetRemoteVersionsAsync(entry.Remote.Id);
-            if (files.Count == 0)
-            {
-                owner.ViewError = "This mod has no available Windows files.";
-                return;
-            }
-
-            long? fileId = await owner.ChooseRemoteFileAsync(remote, files, "Add selected file");
-            if (fileId is long selectedFileId)
-            {
-                await owner.ViewModel.AddRemoteAsync(entry.Remote.Id, selectedFileId);
-            }
+            if (action == ContentDialogResult.Primary) await owner.ViewModel.AddRemoteAsync(entry.Remote.Id);
         }, "Molly could not open the mod or load its files. Check your connection and mod.io credentials.");
     }
 

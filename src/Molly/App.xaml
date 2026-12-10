@@ -65,6 +65,7 @@
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
             <CornerRadius x:Key="ControlCornerRadius">6</CornerRadius>
+            <CornerRadius x:Key="OverlayCornerRadius">12</CornerRadius>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

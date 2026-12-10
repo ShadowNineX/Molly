@@ -22,8 +22,8 @@ public sealed partial class ModIoClient
         var temporaryPath = $"{cachePath}.{Guid.NewGuid():N}.tmp";
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-            using var response = await SendAsync(request, timeout.Token).ConfigureAwait(false);
+            using var response = await SendAsync(() => new HttpRequestMessage(HttpMethod.Get, uri),
+                timeout.Token, retryRateLimit: false).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode) return;
 
             var image = await ModIoThumbnail.ReadAsync(response.Content, timeout.Token).ConfigureAwait(false);
@@ -43,36 +43,59 @@ public sealed partial class ModIoClient
         }
     }
 
-    public async Task DownloadAsync(
+    public Task DownloadAsync(
         ModIoResolvedMod mod,
         string destinationPath,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        DownloadWithRetriesAsync(mod, destinationPath, validateArchive: false, cancellationToken);
+
+    public Task DownloadArchiveAsync(ModIoResolvedMod mod, string destinationPath, CancellationToken cancellationToken = default) =>
+        DownloadWithRetriesAsync(mod, destinationPath, validateArchive: true, cancellationToken);
+
+    private async Task DownloadWithRetriesAsync(ModIoResolvedMod mod, string destinationPath, bool validateArchive,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(mod);
         ArgumentException.ThrowIfNullOrWhiteSpace(destinationPath);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(mod.Mod.Id);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(mod.File.Id);
 
+        await _limits.Downloads.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await DownloadAsync(mod, destinationPath, _credential, cancellationToken).ConfigureAwait(false);
-        }
-        catch (ModIoException exception) when (_credential.Kind == ModIoCredentialKind.ApiKey
-            && exception.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-        {
-            if (_oauthFallback is null)
+            var credential = _credential;
+            for (int attempt = 1; ; attempt++)
             {
-                throw ResponseError(exception.StatusCode.Value, downloading: true);
+                try
+                {
+                    await DownloadOnceAsync(mod, destinationPath, credential, validateArchive, cancellationToken)
+                        .ConfigureAwait(false);
+                    return;
+                }
+                catch (ModIoException exception) when (credential.Kind == ModIoCredentialKind.ApiKey &&
+                    exception.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+                {
+                    credential = _oauthFallback ?? throw ResponseError(exception.StatusCode.Value, downloading: true);
+                    attempt--;
+                }
+                catch (ModIoException exception) when (attempt < 3 && exception.Retryable)
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(250 * attempt), _limits.Clock, cancellationToken)
+                        .ConfigureAwait(false);
+                }
             }
-
-            await DownloadAsync(mod, destinationPath, _oauthFallback, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _limits.Downloads.Release();
         }
     }
 
-    private async Task DownloadAsync(
+    private async Task DownloadOnceAsync(
         ModIoResolvedMod mod,
         string destinationPath,
         ModIoCredential credential,
+        bool validateArchive,
         CancellationToken cancellationToken)
     {
         // Request the selected file again because the returned download URI can expire.
@@ -88,10 +111,11 @@ public sealed partial class ModIoClient
             .ConfigureAwait(false);
         if (metadata.Filesize is > 0 && response.Content.Headers.ContentLength is long length && length != metadata.Filesize)
         {
-            throw new ModIoException("The mod.io download length does not match the selected file.");
+            throw TransferError("The mod.io download length does not match the selected file.");
         }
 
-        await SaveDownloadAsync(response, metadata, destinationPath, cancellationToken).ConfigureAwait(false);
+        await SaveDownloadAsync(response, metadata, destinationPath, validateArchive, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     private async Task<HttpResponseMessage> OpenDownloadAsync(
@@ -110,16 +134,20 @@ public sealed partial class ModIoClient
                 throw new ModIoException("mod.io returned a download location outside its trusted HTTPS hosts.");
             }
 
-            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-            if (credential.Kind == ModIoCredentialKind.OAuthToken
-                && uri.IdnHost is ("api.mod.io" or "g-2475.modapi.io")
-                && (uri.AbsolutePath == apiDownloadPath
-                    || uri.AbsolutePath.StartsWith(apiDownloadPath + "/", StringComparison.Ordinal)))
+            var response = await SendAsync(CreateDownloadRequest, cancellationToken).ConfigureAwait(false);
+            HttpRequestMessage CreateDownloadRequest()
             {
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential.Value);
-            }
+                var request = new HttpRequestMessage(HttpMethod.Get, uri);
+                if (credential.Kind == ModIoCredentialKind.OAuthToken
+                    && uri.IdnHost is ("api.mod.io" or "g-2475.modapi.io")
+                    && (uri.AbsolutePath == apiDownloadPath
+                        || uri.AbsolutePath.StartsWith(apiDownloadPath + "/", StringComparison.Ordinal)))
+                {
+                    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential.Value);
+                }
 
-            var response = await SendAsync(request, cancellationToken).ConfigureAwait(false);
+                return request;
+            }
             if (response.IsSuccessStatusCode)
             {
                 return response;
@@ -144,10 +172,11 @@ public sealed partial class ModIoClient
         throw new ModIoException("mod.io returned too many download redirects.");
     }
 
-    private static async Task SaveDownloadAsync(
+    private async Task SaveDownloadAsync(
         HttpResponseMessage response,
         ModIoFileResponse metadata,
         string destinationPath,
+        bool validateArchive,
         CancellationToken cancellationToken)
     {
         var expectedSize = metadata.Filesize is > 0 ? metadata.Filesize : response.Content.Headers.ContentLength;
@@ -159,7 +188,8 @@ public sealed partial class ModIoClient
             ?? throw new ArgumentException("Choose a destination file for the download.", nameof(destinationPath));
         Directory.CreateDirectory(directory);
 
-        var temporary = Path.Combine(directory, $".molly-{Guid.NewGuid():N}.part");
+        var temporary = Path.Combine(directory, $".molly-{Guid.NewGuid():N}.part" +
+            (validateArchive ? Path.GetExtension(destination) : ""));
         var ownsTemporary = false;
         try
         {
@@ -169,11 +199,26 @@ public sealed partial class ModIoClient
             {
                 ownsTemporary = true;
                 await using var input = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-                var buffer = new byte[81920];
+                byte[] buffer = new byte[81920];
+                using var readTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 long total = 0;
                 while (true)
                 {
-                    var read = await input.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
+                    int read;
+                    try
+                    {
+                        readTimeout.CancelAfter(TimeSpan.FromSeconds(45));
+                        read = await input.ReadAsync(buffer.AsMemory(), readTimeout.Token).ConfigureAwait(false);
+                        readTimeout.CancelAfter(Timeout.InfiniteTimeSpan);
+                    }
+                    catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                    {
+                        throw TransferError("The mod.io download stopped responding.");
+                    }
+                    catch (IOException)
+                    {
+                        throw TransferError("The connection to the mod.io download was interrupted.");
+                    }
                     if (read == 0)
                     {
                         break;
@@ -182,7 +227,7 @@ public sealed partial class ModIoClient
                     total += read;
                     if (total > expectedSize)
                     {
-                        throw new ModIoException("The mod.io download is larger than the selected file.");
+                        throw TransferError("The mod.io download is larger than the selected file.");
                     }
 
                     digest?.AppendData(buffer, 0, read);
@@ -191,13 +236,25 @@ public sealed partial class ModIoClient
 
                 if (total == 0 || (expectedSize is long size && total != size))
                 {
-                    throw new ModIoException("The mod.io download is empty or incomplete.");
+                    throw TransferError("The mod.io download is empty or incomplete.");
                 }
             }
 
             if (digest is not null && !CryptographicOperations.FixedTimeEquals(digest.GetHashAndReset(), expectedHash))
             {
-                throw new ModIoException("The mod.io download did not match the published checksum.");
+                throw TransferError("The mod.io download did not match the published checksum.");
+            }
+
+            if (validateArchive)
+            {
+                if (!await Task.Run(() => ModIoArchiveCache.IsReadableArchive(temporary, cancellationToken),
+                    cancellationToken).ConfigureAwait(false))
+                {
+                    throw TransferError("The downloaded file does not contain a readable DRG mod PAK.");
+                }
+
+                await ModIoArchiveCache.PublishAsync(temporary, destination, cancellationToken).ConfigureAwait(false);
+                return;
             }
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -206,11 +263,11 @@ public sealed partial class ModIoClient
         }
         catch (HttpRequestException exception) when (exception is not ModIoException)
         {
-            throw new ModIoException("The connection to the mod.io download was interrupted.");
+            throw TransferError("The connection to the mod.io download was interrupted.");
         }
         catch (HttpIOException)
         {
-            throw new ModIoException("The connection to the mod.io download was interrupted.");
+            throw TransferError("The connection to the mod.io download was interrupted.");
         }
         finally
         {
@@ -220,6 +277,8 @@ public sealed partial class ModIoClient
             }
         }
     }
+
+    private static ModIoException TransferError(string message) => new(message) { Retryable = true };
 
     private static byte[]? ParseExpectedHash(string? value)
     {

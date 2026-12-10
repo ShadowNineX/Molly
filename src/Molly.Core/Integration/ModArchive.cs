@@ -15,7 +15,16 @@ public sealed class ModArchive : IDisposable
     {
         _pakStream = pakStream;
         using var builder = NativePakSupport.CreateBuilder();
-        _reader = builder.Reader(_pakStream);
+        try
+        {
+            _reader = builder.Reader(_pakStream);
+        }
+        catch (Exception exception) when (exception.GetType() == typeof(Exception) &&
+            exception.Message == "Failed to create PakReader")
+        {
+            // UAssetAPI 1.1 signals a rejected PAK with this plain exception.
+            throw new InvalidDataException("The PAK has an unreadable index or footer.", exception);
+        }
         try
         {
             _paths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);

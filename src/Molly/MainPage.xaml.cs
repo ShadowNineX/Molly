@@ -234,6 +234,10 @@ public sealed partial class MainPage : Page
         {
             ViewError = "Action canceled.";
         }
+        catch (ModIoException exception)
+        {
+            ViewError = exception.Message;
+        }
         catch (Exception)
         {
             ViewError = error;

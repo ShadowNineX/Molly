@@ -9,6 +9,7 @@ namespace Molly.Core.ModIo;
 public sealed partial class ModIoClient : IDisposable
 {
     public const long DeepRockGalacticGameId = 2475;
+    public const int MaximumParallelDownloads = 3;
 
     private const int PageSize = 100;
     private static readonly Uri ApiBase = new("https://api.mod.io/v1/");
@@ -24,17 +25,22 @@ public sealed partial class ModIoClient : IDisposable
         UseCookies = false,
         PooledConnectionLifetime = TimeSpan.FromMinutes(5)
     };
+    private static readonly ModIoRequestLimiter SharedLimits = new(TimeProvider.System);
 
     private readonly ModIoCredential _credential;
     private readonly ModIoCredential? _oauthFallback;
     private readonly HttpClient _http;
+    private readonly ModIoRequestLimiter _limits;
+
+    public IProgress<TimeSpan>? RateLimitProgress { get; set; }
 
     public ModIoClient(ModIoCredential credential, ModIoCredential? oauthFallback = null)
-        : this(credential, oauthFallback, SharedHandler)
+        : this(credential, oauthFallback, SharedHandler, SharedLimits)
     {
     }
 
-    internal ModIoClient(ModIoCredential credential, ModIoCredential? oauthFallback, HttpMessageHandler handler)
+    internal ModIoClient(ModIoCredential credential, ModIoCredential? oauthFallback, HttpMessageHandler handler,
+        ModIoRequestLimiter? limits = null)
     {
         ArgumentNullException.ThrowIfNull(credential);
         if (oauthFallback is not null && oauthFallback.Kind != ModIoCredentialKind.OAuthToken)
@@ -44,6 +50,7 @@ public sealed partial class ModIoClient : IDisposable
 
         _credential = credential;
         _oauthFallback = oauthFallback;
+        _limits = limits ?? new(TimeProvider.System);
         _http = new HttpClient(handler, disposeHandler: false)
         {
             Timeout = TimeSpan.FromSeconds(45)
@@ -202,14 +209,9 @@ public sealed partial class ModIoClient : IDisposable
         long? fileId,
         CancellationToken cancellationToken)
     {
-        var selectedFileId = fileId ?? mod.Modfile?.Id;
-        if (selectedFileId is null or <= 0)
-        {
-            throw new ModIoException("This mod does not have a published Windows file.");
-        }
-
-        var file = await GetFileAsync(mod.Id, selectedFileId.Value, _credential, cancellationToken)
-            .ConfigureAwait(false);
+        var file = fileId is long selectedFileId
+            ? ToFile(await GetFileAsync(mod.Id, selectedFileId, _credential, cancellationToken).ConfigureAwait(false))
+            : await GetLatestWindowsFileAsync(mod, cancellationToken).ConfigureAwait(false);
         var dependencies = new List<long>();
         var seen = new HashSet<long> { mod.Id };
         await foreach (var dependency in ReadPagesAsync<ModIoDependencyResponse>(
@@ -221,14 +223,37 @@ public sealed partial class ModIoClient : IDisposable
             }
         }
 
-        return new(ToMod(mod), ToFile(file), dependencies);
+        return new(ToMod(mod), file, dependencies);
+    }
+
+    private async Task<ModIoFile> GetLatestWindowsFileAsync(ModIoModResponse mod, CancellationToken cancellationToken)
+    {
+        var windows = mod.Platforms?.FirstOrDefault(platform => platform is { ModfileLive: > 0 } &&
+            string.Equals(platform.Platform, "windows", StringComparison.OrdinalIgnoreCase));
+        if ((windows?.ModfileLive ?? mod.Modfile?.Id) is long latest && latest > 0)
+        {
+            try
+            {
+                var file = await GetFileAsync(mod.Id, latest, _credential, cancellationToken, requireWindows: false)
+                    .ConfigureAwait(false);
+                if (IsWindowsFile(file)) return ToFile(file);
+            }
+            catch (ModIoException exception) when (exception.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
+            {
+                // The live file may change between the mod and file lookups.
+            }
+        }
+
+        var files = await GetFilesAsync(mod.Id, cancellationToken).ConfigureAwait(false);
+        return files.FirstOrDefault() ?? throw new ModIoException("This mod does not have a published Windows file.");
     }
 
     private async Task<ModIoFileResponse> GetFileAsync(
         long modId,
         long fileId,
         ModIoCredential credential,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool requireWindows = true)
     {
         var file = await GetAsync<ModIoFileResponse>(FilePath(modId, fileId), credential, cancellationToken)
             .ConfigureAwait(false);
@@ -237,7 +262,7 @@ public sealed partial class ModIoClient : IDisposable
             throw InvalidMetadata();
         }
 
-        if (!IsWindowsFile(file))
+        if (requireWindows && !IsWindowsFile(file))
         {
             throw new ModIoException("This version is not available for Windows on mod.io.");
         }
@@ -278,8 +303,8 @@ public sealed partial class ModIoClient : IDisposable
         CancellationToken cancellationToken)
     {
         var uri = new Uri(ApiBase, relativeUrl);
-        using var request = CreateApiRequest(uri, credential);
-        using var response = await SendAsync(request, cancellationToken).ConfigureAwait(false);
+        using var response = await SendAsync(() => CreateApiRequest(uri, credential), cancellationToken)
+            .ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
             throw ResponseError(response.StatusCode, downloading: false);
@@ -297,24 +322,64 @@ public sealed partial class ModIoClient : IDisposable
         }
         catch (IOException)
         {
-            throw new ModIoException("The connection to mod.io was interrupted.");
+            throw new ModIoException("The connection to mod.io was interrupted.") { Retryable = true };
         }
     }
 
-    private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    private async Task<HttpResponseMessage> SendAsync(Func<HttpRequestMessage> createRequest,
+        CancellationToken cancellationToken, bool retryRateLimit = true)
     {
         try
         {
-            return await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
-                .ConfigureAwait(false);
+            for (int attempt = 1; ; attempt++)
+            {
+                using var request = createRequest();
+                var response = await SendOnceAsync(request, cancellationToken).ConfigureAwait(false);
+                if (response.StatusCode != HttpStatusCode.TooManyRequests || !retryRateLimit || attempt >= 3)
+                {
+                    return response;
+                }
+
+                response.Dispose();
+            }
         }
         catch (HttpRequestException)
         {
-            throw new ModIoException("Could not reach mod.io. Check your connection and try again.");
+            throw new ModIoException("Could not reach mod.io. Check your connection and try again.") { Retryable = true };
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new ModIoException("mod.io did not respond in time.");
+            throw new ModIoException("mod.io did not respond in time.") { Retryable = true };
+        }
+    }
+
+    private async Task<HttpResponseMessage> SendOnceAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var isApi = request.RequestUri?.IdnHost is "api.mod.io" or "g-2475.modapi.io";
+        var oauth = request.Headers.Authorization?.Scheme == "Bearer";
+        for (;;)
+        {
+            TimeSpan wait;
+            if (isApi) await _limits.ApiRequests.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                if (_limits.TryStart(isApi, oauth, out wait))
+                {
+                    var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (response.StatusCode == HttpStatusCode.TooManyRequests) _limits.Pause(response);
+                    return response;
+                }
+            }
+            finally
+            {
+                if (isApi) _limits.ApiRequests.Release();
+            }
+
+            RateLimitProgress?.Report(wait);
+            // Task.Delay has a finite maximum; recheck the limit before each request.
+            await Task.Delay(TimeSpan.FromTicks(Math.Min(wait.Ticks, TimeSpan.FromHours(1).Ticks)),
+                _limits.Clock, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -348,11 +413,15 @@ public sealed partial class ModIoClient : IDisposable
             HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden =>
                 "mod.io rejected the credential or denied access. Check your mod.io settings.",
             HttpStatusCode.NotFound => "The requested mod or file is no longer available on mod.io.",
-            HttpStatusCode.TooManyRequests => "mod.io is rate limiting requests. Wait a moment and try again.",
+            HttpStatusCode.TooManyRequests => "mod.io is still rate limiting requests. Try again after the cooldown.",
             _ => $"mod.io returned HTTP {(int)status}."
         };
 
-        return new ModIoException(message, status);
+        return new ModIoException(message, status)
+        {
+            Retryable = status is HttpStatusCode.RequestTimeout or HttpStatusCode.InternalServerError or
+                HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout,
+        };
     }
 
     private static bool IsValidMod(ModIoModResponse? mod) =>
@@ -368,8 +437,35 @@ public sealed partial class ModIoClient : IDisposable
             UpdatedAt = mod.DateUpdated is long unixSeconds && unixSeconds is > 0 and <= 253_402_300_799
                 ? DateTimeOffset.FromUnixTimeSeconds(unixSeconds) : null,
             DownloadCount = mod.Stats?.DownloadsTotal is >= 0 ? mod.Stats.DownloadsTotal : null,
+            PopularityRank = mod.Stats?.PopularityRankPosition is > 0 ? mod.Stats.PopularityRankPosition : null,
+            PositiveRatingPercent = mod.Stats is { RatingsTotal: not 0, RatingsPercentagePositive: >= 0 and <= 100 }
+                ? mod.Stats.RatingsPercentagePositive : null,
+            RatingCount = mod.Stats?.RatingsTotal is >= 0 ? mod.Stats.RatingsTotal : null,
+            Screenshots = ReadScreenshots(mod.Media),
+            MediaLinks = ReadMediaLinks(mod.Media),
             ApprovalCategory = ReadApprovalCategory(mod.Tags),
         };
+
+    private static ModIoScreenshot[] ReadScreenshots(ModIoMedia? media)
+    {
+        var images = new List<ModIoScreenshot>();
+        foreach (var image in media?.Images ?? [])
+        {
+            var original = ModIoMod.TrustedMediaUri(image?.Original);
+            var preview = ModIoMod.TrustedMediaUri(image?.Preview) ??
+                ModIoMod.TrustedMediaUri(image?.Thumbnail) ?? original;
+            if (preview is not null) images.Add(new(preview, original ?? preview));
+        }
+
+        return images.DistinctBy(image => image.Original).ToArray();
+    }
+
+    private static Uri[] ReadMediaLinks(ModIoMedia? media) =>
+        (media?.Youtube ?? []).Concat(media?.Sketchfab ?? []).Select(address =>
+            Uri.TryCreate(address, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps &&
+            uri.IsDefaultPort && uri.UserInfo.Length == 0 &&
+            uri.IdnHost is ("www.youtube.com" or "youtube.com" or "youtu.be" or "sketchfab.com" or "www.sketchfab.com")
+                ? uri : null).OfType<Uri>().Distinct().ToArray();
 
     private static ModIoApprovalCategory? ReadApprovalCategory(ModIoTag?[]? tags)
     {

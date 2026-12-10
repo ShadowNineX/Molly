@@ -41,7 +41,6 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
-                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
             <Grid ColumnSpacing="8" RowSpacing="8">
                 <Grid.ColumnDefinitions>
@@ -164,7 +163,7 @@
                     </GridView.Resources>
                     <GridView.ItemsPanel>
                         <ItemsPanelTemplate>
-                            <ItemsWrapGrid ItemHeight="198" ItemWidth="225" Orientation="Horizontal" />
+                            <ItemsWrapGrid ItemHeight="256" ItemWidth="225" Orientation="Horizontal" />
                         </ItemsPanelTemplate>
                     </GridView.ItemsPanel>
                     <GridView.ItemTemplate>
@@ -172,11 +171,12 @@
                             <Grid Padding="6">
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="*" />
-                                    <RowDefinition Height="62" />
+                                    <RowDefinition Height="120" />
                                 </Grid.RowDefinitions>
                                 <Grid>
                                     <Border Background="{ThemeResource MollyPanelBrush}" CornerRadius="6">
-                                        <FontIcon FontSize="26" Foreground="{ThemeResource MollySecondaryBrush}" Glyph="&#xE8B9;" />
+                                        <FontIcon FontSize="26" Foreground="{ThemeResource MollySecondaryBrush}"
+                                            Glyph="&#xE8B9;" Visibility="{x:Bind ThumbnailFallbackVisibility}" />
                                     </Border>
                                     <Border CornerRadius="6">
                                         <Border.Background>
@@ -226,6 +226,38 @@
                                         Style="{StaticResource SecondaryTextStyle}"
                                         Text="{x:Bind Summary}"
                                         TextTrimming="CharacterEllipsis" />
+                                    <StackPanel Margin="0,3,0,2" Orientation="Horizontal" Spacing="8">
+                                        <StackPanel Orientation="Horizontal" Spacing="4"
+                                            AutomationProperties.Name="{x:Bind DownloadHint}"
+                                            ToolTipService.ToolTip="{x:Bind DownloadHint}" Visibility="{x:Bind DownloadsVisibility}">
+                                            <FontIcon FontSize="12" Glyph="&#xE896;" />
+                                            <TextBlock FontSize="12" Text="{x:Bind Downloads}" Style="{StaticResource SecondaryTextStyle}" />
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Spacing="4"
+                                            AutomationProperties.Name="{x:Bind RatingHint}"
+                                            ToolTipService.ToolTip="{x:Bind RatingHint}" Visibility="{x:Bind RatingVisibility}">
+                                            <FontIcon FontSize="12" Glyph="&#xE734;" />
+                                            <TextBlock FontSize="12" Text="{x:Bind PositiveRating}" Style="{StaticResource SecondaryTextStyle}" />
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Spacing="4"
+                                            AutomationProperties.Name="{x:Bind RankHint}"
+                                            ToolTipService.ToolTip="{x:Bind RankHint}" Visibility="{x:Bind RankVisibility}">
+                                            <FontIcon FontSize="12" Glyph="&#xE724;" />
+                                            <TextBlock FontSize="12" Text="{x:Bind Rank}" Style="{StaticResource SecondaryTextStyle}" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                    <Button
+                                        Margin="0,3,0,0"
+                                        Padding="8,4"
+                                        AutomationProperties.Name="{x:Bind DownloadLabel}"
+                                        Click="DownloadCatalogMod"
+                                        Style="{StaticResource MollyButtonStyle}"
+                                        ToolTipService.ToolTip="Download the latest Windows version">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <FontIcon FontSize="12" Glyph="&#xE896;" />
+                                            <TextBlock FontSize="12" Text="Download" />
+                                        </StackPanel>
+                                    </Button>
                                 </StackPanel>
                             </Grid>
                         </DataTemplate>
@@ -259,13 +291,9 @@
                     </StackPanel>
                 </StackPanel>
             </Grid>
-            <Button
-                x:Name="LoadMoreModsButton"
-                Grid.Row="3"
-                HorizontalAlignment="Center"
-                Click="LoadMoreMods"
-                Content="Load more mods"
-                Visibility="Collapsed" />
+            <Button x:Name="RetryCatalogPageButton" Grid.Row="2" Margin="0,0,14,12"
+                VerticalAlignment="Bottom" HorizontalAlignment="Right"
+                Click="RetryCatalogPage" Content="Retry loading mods" Visibility="Collapsed" />
         </Grid>
     </Grid>
 </UserControl>

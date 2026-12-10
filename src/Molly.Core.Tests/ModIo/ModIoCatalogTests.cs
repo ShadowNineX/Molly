@@ -181,7 +181,16 @@ public sealed class ModIoCatalogTests
                 "submitted_by":{"username":"  Bosco Pilot  "},
                 "logo":{"thumb_320x180":"https://assets.modcdn.io/turret.png"},
                 "date_updated":1704067200,
-                "stats":{"downloads_total":428},
+                "stats":{"downloads_total":428,"ratings_total":21,"ratings_percentage_positive":95,"popularity_rank_position":13},
+                "media":{
+                    "images":[
+                        {"original":"https://assets.modcdn.io/turret-one.png","thumb_1280x720":"https://assets.modcdn.io/turret-one-small.png"},
+                        {"original":"https://assets.modcdn.io/turret-two.png"},
+                        {"original":"https://example.com/not-mod-art.png"}
+                    ],
+                    "youtube":["https://youtu.be/example","http://youtube.com/insecure"],
+                    "sketchfab":["https://sketchfab.com/models/example"]
+                },
                 "modfile":{"id":123,"version":"2.0"}
             }]}
             """);
@@ -195,6 +204,14 @@ public sealed class ModIoCatalogTests
         Assert.Equal("Bosco Pilot", mod.Author);
         Assert.Equal(new DateTimeOffset(2024, 1, 1, 0, 0, 0, TimeSpan.Zero), mod.UpdatedAt);
         Assert.Equal(428L, mod.DownloadCount);
+        Assert.Equal(21, mod.RatingCount);
+        Assert.Equal(95, mod.PositiveRatingPercent);
+        Assert.Equal(13, mod.PopularityRank);
+        Assert.Collection(mod.Screenshots,
+            first => Assert.Equal(new ModIoScreenshot(new("https://assets.modcdn.io/turret-one-small.png"),
+                new("https://assets.modcdn.io/turret-one.png")), first),
+            second => Assert.Equal(new Uri("https://assets.modcdn.io/turret-two.png"), second.Preview));
+        Assert.Equal([new Uri("https://youtu.be/example"), new Uri("https://sketchfab.com/models/example")], mod.MediaLinks);
         Assert.Equal(123L, mod.LatestFileId);
     }
 

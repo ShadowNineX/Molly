@@ -31,8 +31,10 @@ public sealed record ModIoMod(
     long? LatestFileId,
     string? Version)
 {
-    public Uri? ThumbnailUri =>
-        ThumbnailUrl is { Length: <= 4096 } && Uri.TryCreate(ThumbnailUrl, UriKind.Absolute, out var uri) &&
+    public Uri? ThumbnailUri => TrustedMediaUri(ThumbnailUrl);
+
+    internal static Uri? TrustedMediaUri(string? address) =>
+        address is { Length: <= 4096 } && Uri.TryCreate(address, UriKind.Absolute, out var uri) &&
         uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort && uri.UserInfo.Length == 0 &&
         uri.IdnHost.EndsWith(".modcdn.io", StringComparison.OrdinalIgnoreCase) ? uri : null;
 
@@ -40,10 +42,17 @@ public sealed record ModIoMod(
     public string? Author { get; init; }
     public DateTimeOffset? UpdatedAt { get; init; }
     public long? DownloadCount { get; init; }
+    public int? PopularityRank { get; init; }
+    public int? PositiveRatingPercent { get; init; }
+    public int? RatingCount { get; init; }
+    public IReadOnlyList<ModIoScreenshot> Screenshots { get; init; } = [];
+    public IReadOnlyList<Uri> MediaLinks { get; init; } = [];
     public ModIoApprovalCategory? ApprovalCategory { get; init; }
 
     internal string? ThumbnailUrl { get; init; }
 }
+
+public sealed record ModIoScreenshot(Uri Preview, Uri Original);
 
 public sealed record ModIoFile(long Id, string Name, string? Version, long? Size);
 
@@ -52,4 +61,5 @@ public sealed record ModIoResolvedMod(ModIoMod Mod, ModIoFile File, IReadOnlyLis
 public sealed class ModIoException(string message, HttpStatusCode? statusCode = null)
     : HttpRequestException(message, null, statusCode)
 {
+    internal bool Retryable { get; init; }
 }

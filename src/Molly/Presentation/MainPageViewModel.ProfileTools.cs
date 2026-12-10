@@ -143,7 +143,7 @@ public sealed partial class MainPageViewModel
         var originals = mods.Select(mod => mod.Id).ToHashSet();
         var listed = new HashSet<Guid>();
         var importOrder = new List<Guid>();
-        var pendingDownloads = false;
+        var downloads = new Dictionary<string, ModIoResolvedMod>(StringComparer.OrdinalIgnoreCase);
         Directory.CreateDirectory(CacheDirectory);
         using var client = entries.Any(entry => entry.ArchiveFileName is null) ? await OpenModIoClientAsync() : null;
 
@@ -182,7 +182,7 @@ public sealed partial class MainPageViewModel
 
             if (existing?.ModIoFileId != selection.File.Id)
             {
-                pendingDownloads |= !await PrepareSelectionAsync(client!, selection, mods, savePendingDownload: true);
+                await PlanSelectionAsync(client!, selection, mods, downloads);
             }
 
             var selected = mods.Single(mod => mod.ModIoId == selection.Mod.Id);
@@ -201,6 +201,7 @@ public sealed partial class MainPageViewModel
         ordered.AddRange(mods.Take(profile.Mods.Count));
         ordered.AddRange(importOrder.Select(id => byId[id]));
         ordered.AddRange(mods.Skip(profile.Mods.Count).Where(mod => !listed.Contains(mod.Id)));
+        var pendingDownloads = client is not null && !await CacheSelectionsAsync(client, downloads, savePendingDownload: true);
         await SaveProfileAsync(profile with { Mods = ordered });
         Status = pendingDownloads ? "Mod list saved. Add a read-only OAuth token to download the remaining mods."
             : $"Added {importOrder.Count} {(importOrder.Count == 1 ? "mod" : "mods")} to {ActiveProfileName}.";

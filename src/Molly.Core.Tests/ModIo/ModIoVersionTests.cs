@@ -40,7 +40,24 @@ public sealed class ModIoVersionTests
         Assert.Contains("metadata", error.Message, StringComparison.Ordinal);
     }
 
-    private sealed class VersionHandler(ModIoCredentialKind credentialKind, long responseModId = 42) : HttpMessageHandler
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DefaultDownloadSelectsLatestWindowsVersionWhenNewestFileIsConsoleOnly(bool hasWindowsReleaseId)
+    {
+        using var handler = new VersionHandler(ModIoCredentialKind.OAuthToken, latestConsoleOnly: true,
+            hasWindowsReleaseId: hasWindowsReleaseId);
+        using var client = new ModIoClient(new(ModIoCredentialKind.OAuthToken, "fixture-value"), null, handler);
+
+        var selected = await client.ResolveAsync(42, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(82, selected.File.Id);
+        Assert.Equal("2.0", selected.File.Version);
+        Assert.Equal([60L], selected.DependencyIds);
+    }
+
+    private sealed class VersionHandler(ModIoCredentialKind credentialKind, long responseModId = 42,
+        bool latestConsoleOnly = false, bool hasWindowsReleaseId = false) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -63,8 +80,12 @@ public sealed class ModIoVersionTests
             const string modPath = "/v1/games/2475/mods/42";
             string json = uri.AbsolutePath switch
             {
-                modPath => $$$"""{"id":{{{responseModId}}},"name":"Test archive","name_id":"test-archive","modfile":{"id":82,"version":"2.0"}}""",
-                modPath + "/files" => """
+                modPath when hasWindowsReleaseId => """
+                    {"id":42,"name":"Test archive","name_id":"test-archive","modfile":{"id":90},
+                     "platforms":[{"platform":"windows","modfile_live":82}]}
+                    """,
+                modPath => $$$"""{"id":{{{responseModId}}},"name":"Test archive","name_id":"test-archive","modfile":{"id":{{{(latestConsoleOnly ? 90 : 82)}}}}}""",
+                modPath + "/files" when !hasWindowsReleaseId => """
                     {"result_total":3,"data":[
                       {"id":90,"mod_id":42,"version":"Console","platforms":[{"platform":"xboxone","status":1}]},
                       {"id":82,"mod_id":42,"version":"2.0","platforms":[{"platform":"windows","status":1}]},
@@ -73,6 +94,8 @@ public sealed class ModIoVersionTests
                     """,
                 modPath + "/files/81" => """{"id":81,"mod_id":42,"version":"1.0","filename":"test.zip"}""",
                 modPath + "/files/82" => """{"id":82,"mod_id":42,"version":"2.0","filename":"test.zip"}""",
+                modPath + "/files/90" when !hasWindowsReleaseId =>
+                    """{"id":90,"mod_id":42,"version":"Console","platforms":[{"platform":"xboxone","status":1}]}""",
                 modPath + "/dependencies" => """{"result_total":1,"data":[{"mod_id":60}]}""",
                 _ => throw new InvalidOperationException("Unexpected mod.io request path."),
             };
