@@ -12,6 +12,9 @@ When Molly mods are applied, DRG advertises the **Game Server Name** with a
 the prefix when you rename the server. Disabling Molly’s PAK removes its
 prefix and keeps your latest server name. These are game settings, separate
 from player saves.
+Keep Molly open while hosting to report the applied profile’s mod.io entries
+through Steam. DRG’s existing server-browser tooltip resolves those mod.io IDs.
+Local archives have no mod.io ID for the stock tooltip to look up.
 The in-game **Modding** tab shows the applied profile in DRG's original
 scrollable row style, with thumbnails, source labels, and available versions.
 Molly caches artwork when you add a mod.io mod or pick a version. Local

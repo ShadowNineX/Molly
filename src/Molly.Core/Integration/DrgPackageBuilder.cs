@@ -13,6 +13,7 @@ namespace Molly.Core.Integration;
 public sealed class DrgPackageBuilder
 {
     public const string OutputFileName = "mods_P.pak";
+    internal const string ManifestPath = "Molly/Manifest.json";
     private const string RegistryPath = "FSD/AssetRegistry.bin";
     private const string PlayerController = "FSD/Content/Game/BP_PlayerControllerBase";
 
@@ -161,7 +162,7 @@ public sealed class DrgPackageBuilder
 
         var expectedPaths = new HashSet<string>(files.Keys, StringComparer.OrdinalIgnoreCase)
         {
-            RegistryPath, "Molly/Manifest.json", DrgLobbyNamePatch.HeaderPath, DrgLobbyNamePatch.ExportsPath
+            RegistryPath, ManifestPath, DrgLobbyNamePatch.HeaderPath, DrgLobbyNamePatch.ExportsPath
         };
         var outputDirectory = Path.GetDirectoryName(Path.GetFullPath(outputPath))!;
         Directory.CreateDirectory(outputDirectory);
@@ -201,7 +202,7 @@ public sealed class DrgPackageBuilder
                 writer.WriteFile(DrgLobbyNamePatch.ExportsPath, lobbyName.Exports);
                 writer.WriteFile(RegistryPath, registry.Build());
                 var manifest = new BundleManifest(profileName, mods.Select(mod => new BundleMod(mod.Name, mod.Version, mod.ModIoId)).ToArray());
-                writer.WriteFile("Molly/Manifest.json", JsonSerializer.SerializeToUtf8Bytes(manifest, BundleJsonContext.Default.BundleManifest));
+                writer.WriteFile(ManifestPath, JsonSerializer.SerializeToUtf8Bytes(manifest, BundleJsonContext.Default.BundleManifest));
                 writer.WriteIndex();
             }
 
@@ -243,7 +244,7 @@ public sealed class DrgPackageBuilder
     private static bool IsEligible(string path) =>
         !Path.GetFileName(path).Equals("AssetRegistry.bin", StringComparison.OrdinalIgnoreCase) &&
         !path.EndsWith(".ushaderbytecode", StringComparison.OrdinalIgnoreCase) &&
-        !path.Equals("Molly/Manifest.json", StringComparison.OrdinalIgnoreCase);
+        !path.Equals(ManifestPath, StringComparison.OrdinalIgnoreCase);
 
     private static bool IsAssetHeader(string path) => Path.GetExtension(path).ToLowerInvariant() is ".uasset" or ".umap";
 

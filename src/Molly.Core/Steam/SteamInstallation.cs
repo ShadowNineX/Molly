@@ -9,6 +9,7 @@ namespace Molly.Core.Steam;
 public sealed partial record SteamInstallation(string GamePakPath, string? SteamExecutablePath, string? BuildId)
 {
     public const string AppId = "548430";
+    internal const uint AppIdNumber = 548430;
     public const string GamePakName = "FSD-WindowsNoEditor.pak";
     private const string GameProcessName = "FSD-Win64-Shipping";
     private const string DisableModdingArgument = "-disablemodding";

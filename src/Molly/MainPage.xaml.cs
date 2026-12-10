@@ -75,6 +75,7 @@ public sealed partial class MainPage : Page
 
         _pageLoaded = false;
         _gameStateTimer?.Stop();
+        ViewModel.StopLobbyReporting();
         ViewModel.PropertyChanged -= OnViewModelChanged;
         ViewModel.ProfileMods.CollectionChanged -= OnCollectionChanged;
         ViewModel.Profiles.CollectionChanged -= OnCollectionChanged;

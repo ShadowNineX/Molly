@@ -18,6 +18,7 @@ public sealed class MainPageViewModel : INotifyPropertyChanged
     private readonly CredentialStore _credentials = new(Path.Combine(DataDirectory, "Credentials"));
     private readonly ProfileStore _profiles = new(DataDirectory);
     private readonly ModDeployment _deployment = new(DataDirectory);
+    private (SteamInstallation Installation, CancellationTokenSource Cancellation, Task Worker)? _lobbyReporting;
     private ModProfileCollection _collection = ModProfileCollection.CreateDefault();
     private SteamInstallation? _installation;
     private bool _initialized;
@@ -317,6 +318,7 @@ public sealed class MainPageViewModel : INotifyPropertyChanged
             Notify(nameof(IsGameRunning));
         }
 
+        RefreshLobbyReporting();
         if (!_isGameActionPending) return;
 
         var reachedTarget = running == _pendingGameState;
@@ -332,6 +334,37 @@ public sealed class MainPageViewModel : INotifyPropertyChanged
                 (false, false) => "Deep Rock Galactic is taking longer to close. Check the game window."
             };
         }
+    }
+
+    public void StopLobbyReporting()
+    {
+        if (_lobbyReporting is not { } reporting) return;
+        _lobbyReporting = null;
+        reporting.Cancellation.Cancel();
+        _ = FinishLobbyReportingAsync(reporting.Worker, reporting.Cancellation);
+    }
+
+    private void RefreshLobbyReporting()
+    {
+        if (!_isGameRunning || !_isApplied || _installation is not { } installation)
+        {
+            StopLobbyReporting();
+            return;
+        }
+
+        if (_lobbyReporting?.Installation == installation) return;
+        StopLobbyReporting();
+        var cancellation = new CancellationTokenSource();
+        var token = cancellation.Token;
+        var worker = Task.Run(() => SteamModListReporter.WatchAsync(installation, _deployment, token));
+        _lobbyReporting = (installation, cancellation, worker);
+    }
+
+    private static async Task FinishLobbyReportingAsync(Task worker, CancellationTokenSource cancellation)
+    {
+        try { await worker.ConfigureAwait(false); }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        finally { cancellation.Dispose(); }
     }
 
     private SteamInstallation RequireInstallation() =>
