@@ -3,9 +3,14 @@
 Molly is a .NET 11 WinUI mod manager for Deep Rock Galactic on Windows Steam.
 It brings mod.io search, pasted mod links, and local PAK or ZIP imports into
 ordered profiles. You can switch profiles or copy and move mods between them
-with their required dependencies. Select a mod.io entry and use **Change selected
-mod version** to choose a different Windows release. Use **Apply mods** to install
-the selected loadout. **Launch DRG** checks the applied archive and turns off
+with their required dependencies. Search the installed list or sort it by name
+or enabled state. The **Load order** view is where you change which mod wins an
+asset conflict.
+
+New mod.io installs default to the current Windows release. Use **Change selected
+mod version** to pin another release, including a downgrade, or **Mod updates**
+to review available versions and select which ones to download. Use **Apply mods**
+to install the selected loadout. **Launch DRG** checks the applied archive and turns off
 DRG's built-in modding for that Steam launch while Molly mods are installed.
 When Molly mods are applied, DRG advertises the **Game Server Name** with a
 `[MODDED]` prefix. The in-game field shows just the editable name and preserves
@@ -28,9 +33,37 @@ Molly builds its own priority PAK with
 UAssetAPI and verifies the result with CUE4Parse. It works with cooked assets
 supplied by the game and the selected mods.
 
+## Share mods and profiles
+
+Open **Profile files** next to **New profile**.
+
+- **Profile** exports a JSON snapshot with the profile name, saved load order,
+  enabled state, pinned mod.io releases, and dependency references. Importing it
+  creates a new profile.
+- **Mod list** exports ordered text references. Importing appends new entries to
+  the current profile and keeps the existing entries and their order. Plain DRG
+  mod.io links use the current release. Mint links with an explicit file pin
+  preserve that selection.
+
+Both formats refer to local PAK and ZIP files by filename and, when available, a
+content hash. Molly reuses matching local cache entries or asks for the archive.
+
+## App updates
+
+Signed installations check [Molly’s GitHub Releases](https://github.com/ShadowNineX/Molly/releases)
+at startup. You can also check from **Settings → Molly updates**. **Update now**
+downloads and verifies the MSIX, stages it through Windows, and requests a Molly
+restart. Windows can finish registration when Molly reopens.
+
+For a release, match a GitHub tag such as `v1.1.0` to the MSIX manifest version
+`1.1.0.0`. Publish `Molly-win-x64.msix` as a stable release asset with GitHub’s
+SHA-256 digest. The asset must be a signed, self-contained MSIX with the same
+package name and signing publisher as the installed release. Sign with a
+certificate already trusted by the target Windows installation.
+
 ## Project layout
 
-- `src/Molly` contains the WinUI app, profile actions, and Windows credential storage.
+- `src/Molly` contains the WinUI navigation shell, separate Mods, Browse, and Settings views, and Windows credential storage.
 - `src/Molly.Core` contains mod.io access, Steam discovery, PAK integration, and deployment.
 - `src/Molly.Core.Tests` contains the xUnit v3 profile and dependency tests.
 - `src/Molly.Smoke` contains the read-only stock-archive and disposable deployment check.

@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Molly.Views.SettingsView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Unloaded="OnUnloaded">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <TextBlock
+            x:Name="Title"
+            Margin="30,25,30,22"
+            AutomationProperties.HeadingLevel="Level1"
+            FontSize="33"
+            FontWeight="SemiBold"
+            Foreground="{ThemeResource MollyTextBrush}"
+            Text="Settings" />
+
+        <ScrollViewer
+            x:Name="ContentScroller"
+            Grid.Row="1"
+            Margin="30,0,30,14"
+            HorizontalScrollBarVisibility="Disabled"
+            VerticalScrollBarVisibility="Auto">
+            <StackPanel MaxWidth="680" HorizontalAlignment="Left" Spacing="16">
+                <StackPanel Spacing="8">
+                    <TextBlock
+                        AutomationProperties.HeadingLevel="Level2"
+                        Style="{StaticResource SectionHeadingStyle}"
+                        Text="Steam installation" />
+                    <TextBlock
+                        x:Name="SettingsInstallationPath"
+                        Style="{StaticResource SecondaryTextStyle}"
+                        Text="Select FSD-WindowsNoEditor.pak from the game’s Content\Paks folder."
+                        TextWrapping="Wrap" />
+                    <Button x:Name="ChoosePakButton" Click="ChooseGamePak" Content="Select game PAK" />
+                </StackPanel>
+
+                <Border Height="1" Background="{ThemeResource MollyRuleBrush}" />
+
+                <StackPanel Spacing="10">
+                    <TextBlock
+                        AutomationProperties.HeadingLevel="Level2"
+                        Style="{StaticResource SectionHeadingStyle}"
+                        Text="mod.io credentials" />
+                    <TextBlock
+                        Style="{StaticResource SecondaryTextStyle}"
+                        Text="An API key can search and browse. A read-only OAuth token is needed when a download requires it."
+                        TextWrapping="Wrap" />
+                    <HyperlinkButton
+                        Content="Open mod.io access settings"
+                        NavigateUri="https://mod.io/me/access"
+                        Padding="0,2" />
+                    <PasswordBox
+                        x:Name="OAuthInput"
+                        Header="Read-only OAuth token"
+                        PasswordChanged="OnCredentialChanged"
+                        PasswordRevealMode="Hidden"
+                        PlaceholderText="Enter a token from mod.io" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button x:Name="SaveOAuthButton" Click="SaveOAuth" Content="Save token" IsEnabled="False" />
+                        <Button x:Name="RemoveOAuthButton" Click="RemoveOAuth" Content="Remove token" IsEnabled="False" />
+                        <TextBlock
+                            x:Name="OAuthState"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource SecondaryTextStyle}"
+                            Text="No token saved" />
+                    </StackPanel>
+                    <PasswordBox
+                        x:Name="ApiKeyInput"
+                        Margin="0,8,0,0"
+                        Header="API key"
+                        PasswordChanged="OnCredentialChanged"
+                        PasswordRevealMode="Hidden"
+                        PlaceholderText="Enter an API key from mod.io" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button x:Name="SaveApiKeyButton" Click="SaveApiKey" Content="Save key" IsEnabled="False" />
+                        <Button x:Name="RemoveApiKeyButton" Click="RemoveApiKey" Content="Remove key" IsEnabled="False" />
+                        <TextBlock
+                            x:Name="ApiKeyState"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource SecondaryTextStyle}"
+                            Text="No API key saved" />
+                    </StackPanel>
+                </StackPanel>
+
+                <Border Height="1" Background="{ThemeResource MollyRuleBrush}" />
+
+                <StackPanel Spacing="8">
+                    <TextBlock
+                        AutomationProperties.HeadingLevel="Level2"
+                        Style="{StaticResource SectionHeadingStyle}"
+                        Text="Molly updates" />
+                    <TextBlock
+                        x:Name="AppUpdateVersion"
+                        Style="{StaticResource SecondaryTextStyle}"
+                        TextWrapping="Wrap" />
+                    <TextBlock
+                        x:Name="AppUpdateStatus"
+                        AutomationProperties.LiveSetting="Polite"
+                        Style="{StaticResource SecondaryTextStyle}"
+                        TextWrapping="Wrap"
+                        Visibility="Collapsed" />
+                    <Button x:Name="CheckAppUpdateButton" Click="CheckAppUpdate" Content="Check for app updates" IsEnabled="False" />
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

@@ -1,0 +1,126 @@
+using System.Net;
+using Molly.Core.Profiles;
+
+namespace Molly.Core.ModIo;
+
+public sealed record ModIoUpdateCandidate(ProfileMod Mod, ModIoFile File);
+
+public sealed record ModIoUpdateIssue(ProfileMod Mod, string Message);
+
+public sealed record ModIoUpdateReviewResult(
+    IReadOnlyList<ModIoUpdateCandidate> Updates,
+    IReadOnlyList<ModIoUpdateIssue> Issues);
+
+public static class ModIoUpdateReview
+{
+    public static async Task<ModIoUpdateReviewResult> CheckAsync(
+        IEnumerable<ProfileMod> mods,
+        Func<long, CancellationToken, Task<ModIoMod>> getModAsync,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(mods);
+        ArgumentNullException.ThrowIfNull(getModAsync);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var updates = new List<ModIoUpdateCandidate>();
+        var issues = new List<ModIoUpdateIssue>();
+        var reviewed = new Dictionary<long, (ModIoFile? File, string? Issue)>();
+        string? globalIssue = null;
+        foreach (var mod in mods.ToArray())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (mod.ModIoId is not > 0)
+            {
+                continue;
+            }
+
+            if (mod.ModIoFileId is not > 0)
+            {
+                issues.Add(new(mod, "Molly has no installed mod.io file ID to compare for this mod."));
+                continue;
+            }
+
+            var modId = mod.ModIoId.Value;
+            if (!reviewed.TryGetValue(modId, out var review))
+            {
+                if (globalIssue is not null)
+                {
+                    issues.Add(new(mod, globalIssue));
+                    continue;
+                }
+
+                try
+                {
+                    var remote = await getModAsync(modId, cancellationToken).ConfigureAwait(false);
+                    review = GetLiveFile(modId, remote);
+                }
+                catch (HttpRequestException exception)
+                {
+                    var issue = RequestIssue(exception.StatusCode);
+                    review = (null, issue);
+                    if (exception.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.TooManyRequests)
+                    {
+                        globalIssue = issue;
+                    }
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+                reviewed.Add(modId, review);
+            }
+
+            if (review.Issue is not null)
+            {
+                issues.Add(new(mod, review.Issue));
+            }
+            else if (review.File is { } file && file.Id > mod.ModIoFileId.Value &&
+                     !IsEarlierNumericVersion(file.Version, mod.Version))
+            {
+                updates.Add(new(mod, file));
+            }
+        }
+
+        return new(updates.AsReadOnly(), issues.AsReadOnly());
+    }
+
+    private static (ModIoFile? File, string? Issue) GetLiveFile(long modId, ModIoMod mod)
+    {
+        if (mod.Id != modId)
+        {
+            return (null, "mod.io returned a different mod than Molly requested.");
+        }
+
+        if (mod.LatestFileId is not > 0)
+        {
+            return (null, "This mod has no published Windows file on mod.io.");
+        }
+
+        // The catalog result has no filename or size. Resolving the selected ID supplies both.
+        return (new ModIoFile(mod.LatestFileId.Value, mod.Name, mod.Version, null), null);
+    }
+
+    private static bool IsEarlierNumericVersion(string? liveVersion, string? installedVersion)
+    {
+        var live = ParseNumericVersion(liveVersion);
+        var installed = ParseNumericVersion(installedVersion);
+        return live is not null && installed is not null && live < installed;
+    }
+
+    private static Version? ParseNumericVersion(string? text)
+    {
+        if (!Version.TryParse(text?.Trim().TrimStart('v', 'V'), out var version))
+        {
+            return null;
+        }
+
+        return new Version(version.Major, version.Minor, Math.Max(0, version.Build), Math.Max(0, version.Revision));
+    }
+
+    private static string RequestIssue(HttpStatusCode? statusCode) => statusCode switch
+    {
+        HttpStatusCode.Unauthorized => "mod.io rejected the credential. Check your mod.io settings.",
+        HttpStatusCode.Forbidden => "mod.io denied access to this mod.",
+        HttpStatusCode.NotFound => "This mod is no longer available on mod.io.",
+        HttpStatusCode.TooManyRequests => "mod.io is rate limiting update checks. Try again later.",
+        _ => "Molly could not check this mod on mod.io. Try again later.",
+    };
+}

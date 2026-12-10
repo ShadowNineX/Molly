@@ -10,7 +10,7 @@ using Molly.Core.Steam;
 
 namespace Molly.Presentation;
 
-public sealed class MainPageViewModel : INotifyPropertyChanged
+public sealed partial class MainPageViewModel : INotifyPropertyChanged
 {
     private static readonly string DataDirectory = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Molly");
@@ -389,11 +389,22 @@ public sealed class MainPageViewModel : INotifyPropertyChanged
     private async Task AddSelectionAsync(ModIoClient client, ModIoResolvedMod selection, bool savePendingDownload)
     {
         var mods = CurrentProfile.Mods.ToList();
+        var downloaded = await PrepareSelectionAsync(client, selection, mods, savePendingDownload);
+        await SaveProfileAsync(CurrentProfile with { Mods = mods });
+        Status = !downloaded ? "Selection saved. Add a read-only OAuth token in Settings, then apply the profile."
+            : string.IsNullOrWhiteSpace(selection.File.Version) ? $"{selection.Mod.Name} is in the profile."
+            : $"{selection.Mod.Name} {selection.File.Version} is in the profile.";
+    }
+
+    private async Task<bool> PrepareSelectionAsync(ModIoClient client, ModIoResolvedMod selection,
+        List<ProfileMod> mods, bool savePendingDownload)
+    {
         var enableSelection = mods.FirstOrDefault(mod => mod.ModIoId == selection.Mod.Id)?.Enabled ?? true;
         var scheduled = new HashSet<long> { selection.Mod.Id };
         var pending = new Queue<ModIoResolvedMod>();
         pending.Enqueue(selection);
         Directory.CreateDirectory(CacheDirectory);
+        var downloaded = true;
         while (pending.TryDequeue(out var resolved))
         {
             var index = mods.FindIndex(mod => mod.ModIoId == resolved.Mod.Id);
@@ -416,9 +427,8 @@ public sealed class MainPageViewModel : INotifyPropertyChanged
             catch (ModIoException ex) when (savePendingDownload && !HasOAuthToken &&
                 ex.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
             {
-                await SaveSelectionAsync();
-                Status = "Selection saved. Add a read-only OAuth token in Settings, then apply the profile.";
-                return;
+                downloaded = false;
+                break;
             }
 
             foreach (var id in resolved.DependencyIds)
@@ -432,21 +442,13 @@ public sealed class MainPageViewModel : INotifyPropertyChanged
             }
         }
 
-        await SaveSelectionAsync();
-        Status = string.IsNullOrWhiteSpace(selection.File.Version)
-            ? $"{selection.Mod.Name} is in the profile."
-            : $"{selection.Mod.Name} {selection.File.Version} is in the profile.";
-
-        Task SaveSelectionAsync()
+        foreach (var mod in mods.ToArray())
         {
-            foreach (var mod in mods.ToArray())
-            {
-                if (mod.Enabled && mod.ModIoId is long id && scheduled.Contains(id))
-                    EnableKnownDependencies(mods, mod);
-            }
-
-            return SaveProfileAsync(CurrentProfile with { Mods = mods });
+            if (mod.Enabled && mod.ModIoId is long id && scheduled.Contains(id))
+                EnableKnownDependencies(mods, mod);
         }
+
+        return downloaded;
     }
 
     private async Task CompletePendingDownloadsAsync()
@@ -577,7 +579,11 @@ public sealed class MainPageViewModel : INotifyPropertyChanged
         _collection = collection;
         var options = collection.Profiles.Select(profile => new ModProfileOption(profile.Id, profile.Name)).ToArray();
         if (!Profiles.SequenceEqual(options)) ReplaceItems(Profiles, options);
-        if (!ProfileMods.SequenceEqual(collection.ActiveProfile.Mods)) ReplaceItems(ProfileMods, collection.ActiveProfile.Mods);
+        if (!ProfileMods.SequenceEqual(collection.ActiveProfile.Mods))
+        {
+            ReplaceItems(ProfileMods, collection.ActiveProfile.Mods);
+            Notify(nameof(ProfileMods));
+        }
         Notify(nameof(ActiveProfileId));
         Notify(nameof(ActiveProfileName));
         Notify(nameof(AppliedProfileName));

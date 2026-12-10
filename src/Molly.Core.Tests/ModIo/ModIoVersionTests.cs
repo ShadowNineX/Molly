@@ -17,10 +17,13 @@ public sealed class ModIoVersionTests
 
         var mod = await client.GetModAsync(42, cancellation);
         var files = await client.GetFilesAsync(mod.Id, cancellation);
+        var current = await client.ResolveAsync(mod.Id, cancellationToken: cancellation);
         var pinned = await client.ResolveAsync(mod.Id, 81, cancellation);
 
         Assert.Equal(82, mod.LatestFileId);
         Assert.Equal([82L, 81L], files.Select(file => file.Id));
+        Assert.Equal(82, current.File.Id);
+        Assert.Equal("2.0", current.File.Version);
         Assert.Equal(81, pinned.File.Id);
         Assert.Equal("1.0", pinned.File.Version);
         Assert.Equal([60L], pinned.DependencyIds);
@@ -69,6 +72,7 @@ public sealed class ModIoVersionTests
                     ]}
                     """,
                 modPath + "/files/81" => """{"id":81,"mod_id":42,"version":"1.0","filename":"test.zip"}""",
+                modPath + "/files/82" => """{"id":82,"mod_id":42,"version":"2.0","filename":"test.zip"}""",
                 modPath + "/dependencies" => """{"result_total":1,"data":[{"mod_id":60}]}""",
                 _ => throw new InvalidOperationException("Unexpected mod.io request path."),
             };

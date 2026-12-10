@@ -1,0 +1,198 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using Molly.Core.Updates;
+
+namespace Molly.Core.Tests.Updates;
+
+public sealed class GitHubAppUpdatesTests
+{
+    private const string Api = "https://api.github.com/repos/ShadowNineX/Molly/releases/latest";
+    private const string Asset = "https://github.com/ShadowNineX/Molly/releases/download/v1.2.3/Molly-win-x64.msix";
+    private static readonly byte[] Package = "fixture package"u8.ToArray();
+    private static readonly string Digest = Convert.ToHexString(SHA256.HashData(Package));
+
+    [Fact]
+    public async Task LatestPublishedReleaseSelectsTheMatchingArchitecture()
+    {
+        using var http = Client(request =>
+        {
+            Assert.Equal(Api, request.RequestUri?.AbsoluteUri);
+            Assert.Equal(HttpMethod.Get, request.Method);
+            Assert.Null(request.Headers.Authorization);
+            Assert.NotEmpty(request.Headers.UserAgent);
+            return Release(extraAsset: true);
+        });
+        var updates = new GitHubAppUpdates(http);
+
+        var result = await updates.GetLatestAsync(new Version(1, 2, 2, 0), "x64", TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result);
+        Assert.Equal(new Version(1, 2, 3, 0), result.Version);
+        Assert.Equal($"https://github.com/ShadowNineX/Molly/releases/tag/v1.2.3", result.ReleaseUri.AbsoluteUri);
+        Assert.Equal(Asset, result.AssetUri.AbsoluteUri);
+        Assert.Equal(Package.LongLength, result.Size);
+        Assert.Equal(Digest, result.Sha256);
+    }
+
+    [Theory]
+    [InlineData("1.2.3.0")]
+    [InlineData("1.2.3.1")]
+    [InlineData("1.3.0.0")]
+    public async Task LatestEqualOrOlderVersionDoesNotPrompt(string installed)
+    {
+        using var http = Client(_ => Release());
+        var updates = new GitHubAppUpdates(http);
+
+        Assert.Null(await updates.GetLatestAsync(Version.Parse(installed), "x64", TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData("v1.2.3-beta")]
+    [InlineData("v01.2.3")]
+    [InlineData("1.2.3")]
+    [InlineData("v1.2.3.0")]
+    [InlineData("v65536.2.3")]
+    public async Task NoncanonicalReleaseTagsCannotSelectAssets(string tag)
+    {
+        using var http = Client(_ => Release(tag: tag));
+        var updates = new GitHubAppUpdates(http);
+
+        Assert.Null(await updates.GetLatestAsync(new Version(1, 0, 0, 0), "x64", TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData("https://github.com/AnotherOwner/Molly/releases/download/v1.2.3/Molly-win-x64.msix")]
+    [InlineData("http://github.com/ShadowNineX/Molly/releases/download/v1.2.3/Molly-win-x64.msix")]
+    [InlineData("https://github.com/ShadowNineX/Molly/releases/download/v1.2.4/Molly-win-x64.msix")]
+    [InlineData(Asset + "?download=1")]
+    public async Task UnexpectedAssetLocationsCannotBeInstalled(string asset)
+    {
+        using var http = Client(_ => Release(asset: asset));
+        var updates = new GitHubAppUpdates(http);
+
+        Assert.Null(await updates.GetLatestAsync(new Version(1, 0, 0, 0), "x64", TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task MissingArchitectureDoesNotPrompt()
+    {
+        using var http = Client(_ => Release());
+        var updates = new GitHubAppUpdates(http);
+
+        Assert.Null(await updates.GetLatestAsync(new Version(1, 0, 0, 0), "arm64", TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task UnpublishedReleaseDoesNotPrompt()
+    {
+        using var http = Client(_ => new HttpResponseMessage(HttpStatusCode.NotFound));
+        var updates = new GitHubAppUpdates(http);
+
+        Assert.Null(await updates.GetLatestAsync(new Version(1, 0, 0, 0), "x64", TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task DraftsAndPrereleasesCannotPrompt(bool draft, bool prerelease)
+    {
+        using var http = Client(_ => Release(draft: draft, prerelease: prerelease));
+        var updates = new GitHubAppUpdates(http);
+
+        Assert.Null(await updates.GetLatestAsync(new Version(1, 0, 0, 0), "x64", TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task ReleaseWithoutSha256CannotPrompt()
+    {
+        using var http = Client(_ => Release(digest: "null"));
+        var updates = new GitHubAppUpdates(http);
+
+        Assert.Null(await updates.GetLatestAsync(new Version(1, 0, 0, 0), "x64", TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task DownloadAcceptsGitHubAssetRedirectAndVerifiesPackage()
+    {
+        const string cdn = "https://release-assets.githubusercontent.com/package";
+        using var http = Client(request => request.RequestUri?.AbsoluteUri switch
+        {
+            Asset => Redirect(cdn),
+            cdn => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Package) },
+            _ => throw new InvalidOperationException("The update requested an unexpected URL."),
+        });
+        var updates = new GitHubAppUpdates(http);
+        using var destination = new MemoryStream();
+
+        await updates.DownloadAsync(Candidate(), "x64", destination, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(Package, destination.ToArray());
+    }
+
+    [Fact]
+    public async Task DownloadRejectsUntrustedRedirectBeforeMakingAnotherRequest()
+    {
+        using var http = Client(request =>
+        {
+            Assert.Equal(Asset, request.RequestUri?.AbsoluteUri);
+            return Redirect("https://example.com/package");
+        });
+        var updates = new GitHubAppUpdates(http);
+        using var destination = new MemoryStream();
+
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            updates.DownloadAsync(Candidate(), "x64", destination, cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Empty(destination.ToArray());
+    }
+
+    [Fact]
+    public async Task DownloadRejectsContentOfTheCorrectLengthWithAWrongDigest()
+    {
+        using var http = Client(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[Package.Length]) });
+        var updates = new GitHubAppUpdates(http);
+        using var destination = new MemoryStream();
+
+        var exception = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            updates.DownloadAsync(Candidate(), "x64", destination, cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Contains("integrity", exception.Message, StringComparison.Ordinal);
+    }
+
+    private static HttpClient Client(Func<HttpRequestMessage, HttpResponseMessage> respond) => new(new FixtureHandler(respond));
+
+    private static AppUpdateRelease Candidate() =>
+        new(new Version(1, 2, 3, 0), new Uri("https://github.com/ShadowNineX/Molly/releases/tag/v1.2.3"), new Uri(Asset), Package.LongLength, Digest);
+
+    private static HttpResponseMessage Release(
+        string tag = "v1.2.3",
+        string asset = Asset,
+        string? digest = null,
+        bool draft = false,
+        bool prerelease = false,
+        bool extraAsset = false)
+    {
+        static string Boolean(bool value) => value ? "true" : "false";
+        string assetDigest = digest ?? $"\"sha256:{Digest}\"";
+        string additional = extraAsset
+            ? """{"name":"Molly-win-arm64.msix","state":"uploaded","size":100},"""
+            : "";
+        string json = $$"""
+            {"tag_name":"{{tag}}","draft":{{Boolean(draft)}},"prerelease":{{Boolean(prerelease)}},"assets":[
+                {{additional}}
+                {"name":"Molly-win-x64.msix","state":"uploaded","size":{{Package.LongLength}},"digest":{{assetDigest}},"browser_download_url":"{{asset}}"}
+            ]}
+            """;
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+    }
+
+    private static HttpResponseMessage Redirect(string target) => new(HttpStatusCode.Found)
+    {
+        Headers = { Location = new Uri(target) },
+    };
+
+    private sealed class FixtureHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(respond(request));
+    }
+}
