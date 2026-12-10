@@ -300,7 +300,10 @@ public sealed partial class ModIoClient : IDisposable
 
     private static ModIoMod ToMod(ModIoModResponse mod) =>
         new(mod.Id, mod.Name, mod.NameId, mod.Summary ?? "", $"https://mod.io/g/drg/m/{mod.NameId}",
-            mod.Modfile is { Id: > 0 } latestFile ? latestFile.Id : null, mod.Modfile?.Version);
+            mod.Modfile is { Id: > 0 } latestFile ? latestFile.Id : null, mod.Modfile?.Version)
+        {
+            ThumbnailUrl = mod.Logo?.Thumbnail
+        };
 
     private static ModIoFile ToFile(ModIoFileResponse file)
     {

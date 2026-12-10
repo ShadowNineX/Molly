@@ -5,8 +5,18 @@ It brings mod.io search, pasted mod links, and local PAK or ZIP imports into
 ordered profiles. You can switch profiles or copy and move mods between them
 with their required dependencies. Select a mod.io entry and use **Change selected
 mod version** to choose a different Windows release. Use **Apply mods** to install
-the selected loadout. **Launch DRG** switches to **Stop game** while the game is running and
-requests a normal close when clicked. Molly builds its own priority PAK with
+the selected loadout. **Launch DRG** checks the applied archive and turns off
+DRG's built-in modding for that Steam launch while Molly mods are installed.
+The in-game **Modding** tab shows the applied profile in DRG's original
+scrollable row style, with thumbnails, source labels, and available versions.
+Molly caches artwork when you add a mod.io mod or pick a version. Local
+archives and mods without cached artwork use a stock thumbnail. Manage the
+loadout in Molly and restart DRG after applying changes.
+**Disable Molly mods** restores the original Modding tab and subsequent Molly
+launches use your Steam launch options. Steam's Safe Mode keeps built-in modding
+off independently. **Launch DRG** switches to
+**Stop game** while the game is running and requests a normal close when clicked.
+Molly builds its own priority PAK with
 UAssetAPI and verifies the result with CUE4Parse. It works with cooked assets
 supplied by the game and the selected mods.
 
@@ -36,4 +46,6 @@ Steam launched Windows build `27284476` with disposable game user directories.
 The game displayed a title-screen localization replacement from a Molly-built
 PAK. The Space Rig and the single-player tutorial cave each ran their matching
 Blueprint initializer, which wrote a distinct probe save in its test directory.
+The read-only Modding tab rendered a 36-mod profile through the last row,
+including artwork from the generated PAK and DRG's fallback thumbnail.
 Mint-style native behavior remains a release check.

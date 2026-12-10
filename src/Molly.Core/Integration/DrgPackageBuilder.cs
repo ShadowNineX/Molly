@@ -134,6 +134,23 @@ public sealed class DrgPackageBuilder
             throw new InvalidDataException("The selected archives contain no DRG mod files.");
         }
 
+        IReadOnlyDictionary<string, byte[]>? profileScreen = null;
+        if (DrgProfileScreen.Paths.Any(files.ContainsKey))
+        {
+            warnings.Insert(0, "A selected mod replaces the Modding tab, so Molly kept that mod’s screen.");
+        }
+        else
+        {
+            try
+            {
+                profileScreen = DrgProfileScreen.Build(stock, profileName, mods);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException and not OperationCanceledException)
+            {
+                warnings.Insert(0, "Molly’s profile screen is unavailable for this version of DRG’s Modding tab.");
+            }
+        }
+
         var expectedPaths = new HashSet<string>(files.Keys, StringComparer.OrdinalIgnoreCase) { RegistryPath, "Molly/Manifest.json" };
         var outputDirectory = Path.GetDirectoryName(Path.GetFullPath(outputPath))!;
         Directory.CreateDirectory(outputDirectory);
@@ -156,6 +173,17 @@ public sealed class DrgPackageBuilder
                     writer.WriteFile(PlayerController + ".uexp", patchedExports);
                     expectedPaths.Add(PlayerController + ".uasset");
                     expectedPaths.Add(PlayerController + ".uexp");
+                }
+
+                if (profileScreen is { } screen)
+                {
+                    foreach (var (path, data) in screen)
+                    {
+                        if (expectedPaths.Add(path))
+                        {
+                            writer.WriteFile(path, data);
+                        }
+                    }
                 }
 
                 writer.WriteFile(RegistryPath, registry.Build());

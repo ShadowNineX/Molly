@@ -15,6 +15,13 @@ internal sealed class ModIoModResponse
     public string NameId { get; init; } = "";
     public string Summary { get; init; } = "";
     public ModIoFileResponse? Modfile { get; init; }
+    public ModIoLogo? Logo { get; init; }
+}
+
+internal sealed class ModIoLogo
+{
+    [JsonPropertyName("thumb_320x180")]
+    public string? Thumbnail { get; init; }
 }
 
 internal sealed class ModIoFileResponse

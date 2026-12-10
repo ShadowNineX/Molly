@@ -6,6 +6,46 @@ namespace Molly.Core.ModIo;
 
 public sealed partial class ModIoClient
 {
+    public async Task CacheThumbnailAsync(ModIoMod mod, string archivePath, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(mod);
+        ArgumentException.ThrowIfNullOrWhiteSpace(archivePath);
+
+        if (!Uri.TryCreate(mod.ThumbnailUrl, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
+            !uri.IsDefaultPort || uri.UserInfo.Length != 0 ||
+            !uri.IdnHost.EndsWith(".modcdn.io", StringComparison.OrdinalIgnoreCase) ||
+            ModIoThumbnail.ReadCached(archivePath) is not null)
+        {
+            return;
+        }
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(4));
+        var cachePath = ModIoThumbnail.CachePath(archivePath);
+        var temporaryPath = $"{cachePath}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            using var response = await SendAsync(request, timeout.Token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode) return;
+
+            var image = await ModIoThumbnail.ReadAsync(response.Content, timeout.Token).ConfigureAwait(false);
+            if (image is null) return;
+            await File.WriteAllBytesAsync(temporaryPath, image, timeout.Token).ConfigureAwait(false);
+            File.Move(temporaryPath, cachePath, overwrite: true);
+        }
+        catch (Exception exception) when (exception is HttpRequestException or IOException or UnauthorizedAccessException ||
+            exception is OperationCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            // Thumbnails are optional. Missing artwork uses the stock fallback in-game.
+        }
+        finally
+        {
+            try { File.Delete(temporaryPath); }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
     public async Task DownloadAsync(
         ModIoResolvedMod mod,
         string destinationPath,

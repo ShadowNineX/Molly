@@ -11,6 +11,7 @@ public sealed partial record SteamInstallation(string GamePakPath, string? Steam
     public const string AppId = "548430";
     public const string GamePakName = "FSD-WindowsNoEditor.pak";
     private const string GameProcessName = "FSD-Win64-Shipping";
+    private const string DisableModdingArgument = "-disablemodding";
 
     public string PackageDirectory => Path.GetDirectoryName(GamePakPath)!;
 
@@ -66,18 +67,36 @@ public sealed partial record SteamInstallation(string GamePakPath, string? Steam
     }
 
     [SupportedOSPlatform("windows")]
-    public void Launch()
+    public void Launch() => Launch(disableBuiltInModding: false);
+
+    [SupportedOSPlatform("windows")]
+    public void Launch(bool disableBuiltInModding)
     {
-        if (SteamExecutablePath is null)
+        var startInfo = CreateLaunchStartInfo(disableBuiltInModding);
+        if (startInfo.UseShellExecute)
         {
-            using var process = Process.Start(new ProcessStartInfo($"steam://run/{AppId}") { UseShellExecute = true });
+            using var process = Process.Start(startInfo);
             return;
         }
 
-        Process.StartAndForget(new ProcessStartInfo(SteamExecutablePath, ["-applaunch", AppId])
+        Process.StartAndForget(startInfo);
+    }
+
+    internal ProcessStartInfo CreateLaunchStartInfo(bool disableBuiltInModding)
+    {
+        if (SteamExecutablePath is null)
+        {
+            var steamUrl = $"steam://run/{AppId}";
+            if (disableBuiltInModding) steamUrl += $"//{DisableModdingArgument}/";
+            return new ProcessStartInfo(steamUrl) { UseShellExecute = true };
+        }
+
+        var startInfo = new ProcessStartInfo(SteamExecutablePath, ["-applaunch", AppId])
         {
             InheritedHandles = []
-        });
+        };
+        if (disableBuiltInModding) startInfo.ArgumentList.Add(DisableModdingArgument);
+        return startInfo;
     }
 
     [SupportedOSPlatform("windows")]

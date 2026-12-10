@@ -9,7 +9,10 @@ public sealed record ModIoMod(
     string Summary,
     string ProfileUrl,
     long? LatestFileId,
-    string? Version);
+    string? Version)
+{
+    internal string? ThumbnailUrl { get; init; }
+}
 
 public sealed record ModIoFile(long Id, string Name, string? Version, long? Size);
 

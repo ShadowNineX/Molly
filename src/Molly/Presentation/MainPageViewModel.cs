@@ -285,8 +285,11 @@ public sealed class MainPageViewModel : INotifyPropertyChanged
                 return;
             }
 
-            installation.Launch();
-            Status = "Launch requested in Steam.";
+            await RefreshAppliedAsync();
+            installation.Launch(disableBuiltInModding: _isApplied);
+            Status = _isApplied
+                ? "Launch requested in Steam with Molly mods. Built-in modding is off for this launch."
+                : "Launch requested with your Steam launch options.";
         }
 
         _pendingGameState = !stopping;
@@ -375,6 +378,7 @@ public sealed class MainPageViewModel : INotifyPropertyChanged
             try
             {
                 await CacheRemoteArchiveAsync(client, resolved, path);
+                await client.CacheThumbnailAsync(resolved.Mod, path);
             }
             catch (ModIoException ex) when (savePendingDownload && !HasOAuthToken &&
                 ex.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
