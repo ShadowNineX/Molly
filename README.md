@@ -109,4 +109,6 @@ PAK. The Space Rig and the single-player tutorial cave each ran their matching
 Blueprint initializer, which wrote a distinct probe save in its test directory.
 The read-only Modding tab rendered a 36-mod profile through the last row,
 including artwork from the generated PAK and DRG's fallback thumbnail.
-Mint-style native behavior remains a release check.
+Unit tests cover lobby ownership checks and publication to Steam's mod-list
+field. Display in the server tooltip on a second Steam client remains a live
+release check.

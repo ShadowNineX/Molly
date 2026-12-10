@@ -2,10 +2,8 @@ using System.Runtime.InteropServices;
 
 namespace Molly.Core.Steam;
 
-internal sealed class SteamLobbyClient : IDisposable
+internal sealed class SteamLobbyClient : IDisposable, ISteamLobbyData
 {
-    private const string ServerNameKey = "DRG_SERVERNAME_s";
-    private const string ModsKey = "Mods_s";
     private readonly nint _library;
     private readonly VoidCall _shutdown;
     private readonly VoidCall _runCallbacks;
@@ -17,7 +15,7 @@ internal sealed class SteamLobbyClient : IDisposable
     private readonly nint _friends;
     private readonly nint _matchmaking;
     private readonly ulong _owner;
-    private ulong _lobby;
+    private readonly SteamLobbyPublication _publication;
 
     private SteamLobbyClient(nint library, nint friends, nint matchmaking, ulong owner)
     {
@@ -32,6 +30,7 @@ internal sealed class SteamLobbyClient : IDisposable
         _requestData = Export<RequestDataCall>(library, "SteamAPI_ISteamMatchmaking_RequestLobbyData");
         _getData = Export<GetDataCall>(library, "SteamAPI_ISteamMatchmaking_GetLobbyData");
         _setData = Export<SetDataCall>(library, "SteamAPI_ISteamMatchmaking_SetLobbyData");
+        _publication = new SteamLobbyPublication(this, owner);
     }
 
     internal static SteamLobbyClient? Open(string libraryPath)
@@ -70,32 +69,7 @@ internal sealed class SteamLobbyClient : IDisposable
         }
     }
 
-    internal LobbyReportState Publish(string payload)
-    {
-        _runCallbacks();
-        if (!_getGame(_friends, _owner, out var game) || game.Lobby == 0 ||
-            (game.GameId & 0xFFFFFF) != SteamInstallation.AppIdNumber)
-        {
-            _lobby = 0;
-            return LobbyReportState.Waiting;
-        }
-
-        if (_lobby != game.Lobby)
-        {
-            if (_requestData(_matchmaking, game.Lobby)) _lobby = game.Lobby;
-            return LobbyReportState.Waiting;
-        }
-
-        if (_getOwner(_matchmaking, _lobby) != _owner ||
-            !Read(ServerNameKey).StartsWith(DrgLobbyName.Prefix, StringComparison.OrdinalIgnoreCase))
-            return LobbyReportState.Waiting;
-
-        var previous = Read(ModsKey);
-        if (previous == payload) return LobbyReportState.Published;
-        if (previous.Length != 0) return LobbyReportState.Waiting;
-
-        return _setData(_matchmaking, _lobby, ModsKey, payload) ? LobbyReportState.Published : LobbyReportState.Waiting;
-    }
+    internal LobbyReportState Publish(string payload) => _publication.Publish(payload);
 
     public void Dispose()
     {
@@ -103,7 +77,18 @@ internal sealed class SteamLobbyClient : IDisposable
         NativeLibrary.Free(_library);
     }
 
-    private string Read(string key) => Marshal.PtrToStringUTF8(_getData(_matchmaking, _lobby, key)) ?? "";
+    (ulong GameId, ulong Lobby) ISteamLobbyData.GetLocalGame()
+    {
+        _runCallbacks();
+        return _getGame(_friends, _owner, out var game) ? (game.GameId, game.Lobby) : default;
+    }
+
+    bool ISteamLobbyData.RequestLobbyData(ulong lobby) => _requestData(_matchmaking, lobby);
+    ulong ISteamLobbyData.GetLobbyOwner(ulong lobby) => _getOwner(_matchmaking, lobby);
+    string ISteamLobbyData.GetLobbyData(ulong lobby, string key) =>
+        Marshal.PtrToStringUTF8(_getData(_matchmaking, lobby, key)) ?? "";
+    bool ISteamLobbyData.SetLobbyData(ulong lobby, string key, string value) =>
+        _setData(_matchmaking, lobby, key, value);
 
     private static T Export<T>(nint library, string name) where T : Delegate =>
         Marshal.GetDelegateForFunctionPointer<T>(NativeLibrary.GetExport(library, name));
@@ -149,10 +134,4 @@ internal sealed class SteamLobbyClient : IDisposable
     [return: MarshalAs(UnmanagedType.U1)]
     private delegate bool SetDataCall(nint matchmaking, ulong lobby, [MarshalAs(UnmanagedType.LPUTF8Str)] string key,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string value);
-}
-
-internal enum LobbyReportState
-{
-    Waiting,
-    Published
 }
