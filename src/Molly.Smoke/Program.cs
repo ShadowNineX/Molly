@@ -7,9 +7,9 @@ using UAssetAPI;
 
 const string markerPath = "FSD/Content/MollySmoke.bin";
 const string registryPath = "FSD/AssetRegistry.bin";
-if (args.Length != 1)
+if (args.Length is < 1 or > 2 || (args.Length == 2 && args[1] != "--blueprints"))
 {
-    Console.Error.WriteLine("Usage: Molly.Smoke <path to FSD-WindowsNoEditor.pak>");
+    Console.Error.WriteLine("Usage: Molly.Smoke <path to FSD-WindowsNoEditor.pak> [--blueprints]");
     return 2;
 }
 
@@ -55,6 +55,12 @@ await deploy.DisableAsync(install);
 Require(!File.Exists(Path.Combine(game, DrgPackageBuilder.OutputFileName)), "The owned PAK was not removed.");
 Require(File.ReadAllText(pretendStock) == "protected stock sentinel", "The protected stock file changed.");
 Console.WriteLine($"PASS: stock index, PAK and ZIP, file precedence, split replacement, CUE4Parse verification, and apply/disable in {work}.");
+if (args.Length == 2)
+{
+    var blueprintPak = Molly.Smoke.BlueprintProbe.BuildAndVerify(stock, stockPath, work);
+    Console.WriteLine($"PASS: the packaged controller and both Blueprint registry records in {blueprintPak}.");
+}
+
 return 0;
 
 void WriteFixture(string path, string marker)

@@ -27,8 +27,13 @@ dotnet run --project src/Molly.Smoke/Molly.Smoke.csproj -p:Platform=x64 -- "C:\p
 ```
 
 The smoke check opens the supplied stock PAK read-only and tests applying and
-removing a generated PAK in a temporary game directory. Steam launched Windows
-build `27284476` with a disposable game user directory. The game displayed a
-title-screen localization replacement from a Molly-built PAK in that directory.
-Blueprint startup in a Steam session and Mint-style native behavior remain
-release checks.
+removing a generated PAK in a temporary game directory. Add `--blueprints` after
+the stock PAK path to build a Blueprint probe and verify its patched controller
+and both Asset Registry entries. The optional probe leaves its generated PAK in
+the smoke output directory.
+
+Steam launched Windows build `27284476` with disposable game user directories.
+The game displayed a title-screen localization replacement from a Molly-built
+PAK. The Space Rig and the single-player tutorial cave each ran their matching
+Blueprint initializer, which wrote a distinct probe save in its test directory.
+Mint-style native behavior remains a release check.
