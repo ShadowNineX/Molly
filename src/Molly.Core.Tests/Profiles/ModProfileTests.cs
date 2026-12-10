@@ -1,0 +1,49 @@
+using Molly.Core.Integration;
+using Molly.Core.Profiles;
+
+namespace Molly.Core.Tests.Profiles;
+
+public sealed class ModProfileTests
+{
+    private static readonly ProfileMod Dependent = new(Guid.NewGuid(), "Dependent", "dependent.pak",
+        ModIoId: 41, RequiredModIoIds: [42]);
+    private static readonly ProfileMod Requirement = new(Guid.NewGuid(), "Requirement", "requirement.pak", ModIoId: 42);
+
+    [Fact]
+    public void EnabledRequiredModAllowsApply()
+    {
+        var profile = new ModProfile("Test", null, [Dependent, Requirement]);
+
+        Assert.Null(Record.Exception(profile.EnsureEnabledDependencies));
+    }
+
+    [Fact]
+    public void DisabledRequiredModBlocksApply()
+    {
+        var profile = new ModProfile("Test", null, [Dependent, Requirement with { Enabled = false }]);
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            new DrgPackageBuilder().Build("unused-stock.pak", profile, "unused-output.pak", TestContext.Current.CancellationToken));
+
+        Assert.Contains("Dependent requires Requirement", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void MissingRequiredModBlocksApply()
+    {
+        var profile = new ModProfile("Test", null, [Dependent]);
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            new DrgPackageBuilder().Build("unused-stock.pak", profile, "unused-output.pak", TestContext.Current.CancellationToken));
+
+        Assert.Contains("Dependent requires mod.io mod 42", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DisabledDependentDoesNotBlockApply()
+    {
+        var profile = new ModProfile("Test", null, [Dependent with { Enabled = false }]);
+
+        Assert.Null(Record.Exception(profile.EnsureEnabledDependencies));
+    }
+}

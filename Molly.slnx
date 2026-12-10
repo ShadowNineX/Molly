@@ -9,6 +9,9 @@
     <Project Path="src/Molly.Smoke/Molly.Smoke.csproj">
       <Platform Solution="*|x64" Project="x64" />
     </Project>
+    <Project Path="src/Molly.Core.Tests/Molly.Core.Tests.csproj">
+      <Platform Solution="*|x64" Project="x64" />
+    </Project>
     <Project Path="src/Molly/Molly.csproj">
       <Platform Solution="*|x64" Project="x64" />
     </Project>

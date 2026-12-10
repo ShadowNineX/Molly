@@ -18,10 +18,14 @@ public sealed class MainPageViewModel : INotifyPropertyChanged
     private readonly CredentialStore _credentials = new(Path.Combine(DataDirectory, "Credentials"));
     private readonly ProfileStore _profiles = new(DataDirectory);
     private readonly ModDeployment _deployment = new(DataDirectory);
-    private ModProfile _profile = ModProfile.CreateDefault();
+    private ModProfileCollection _collection = ModProfileCollection.CreateDefault();
     private SteamInstallation? _installation;
     private bool _initialized;
     private bool _isApplied;
+    private bool _isGameRunning;
+    private bool _isGameActionPending;
+    private bool _pendingGameState;
+    private DateTimeOffset _gameActionDeadline;
     private string _status = "Reading Steam installation…";
     private bool _isBusy;
 
@@ -29,12 +33,20 @@ public sealed class MainPageViewModel : INotifyPropertyChanged
 
     public ObservableCollection<ProfileMod> ProfileMods { get; } = [];
     public ObservableCollection<ModIoMod> SearchResults { get; } = [];
-    public string ActiveProfileName => _profile.Name;
+    public ObservableCollection<ModProfileOption> Profiles { get; } = [];
+    public Guid ActiveProfileId => _collection.ActiveProfileId;
+    public string ActiveProfileName => _collection.ActiveProfile.Name;
+    public string AppliedProfileName => _isApplied && _collection.AppliedProfile is { } applied &&
+        string.Equals(InstallationPath, applied.GamePakPath, StringComparison.OrdinalIgnoreCase) ? applied.Name : string.Empty;
     public string InstallationPath => _installation?.GamePakPath ?? string.Empty;
     public bool HasInstallation => _installation is not null;
     public bool HasOAuthToken => _credentials.Contains(ModIoCredentialKind.OAuthToken);
     public bool HasApiKey => _credentials.Contains(ModIoCredentialKind.ApiKey);
     public bool IsApplied => _isApplied;
+    public bool IsGameRunning => _isGameRunning;
+    public bool IsGameActionPending => _isGameActionPending;
+
+    private ModProfile CurrentProfile => _collection.BuildProfile();
 
     public string Status
     {
@@ -52,13 +64,13 @@ public sealed class MainPageViewModel : INotifyPropertyChanged
     {
         if (_initialized) return;
 
-        _profile = await _profiles.LoadAsync();
-        _installation = await Task.Run(() => File.Exists(_profile.GamePakPath)
-            ? SteamInstallation.FromPakPath(_profile.GamePakPath!)
+        var collection = await _profiles.LoadAsync();
+        _installation = await Task.Run(() => File.Exists(collection.GamePakPath)
+            ? SteamInstallation.FromPakPath(collection.GamePakPath!)
             : SteamInstallation.Discover());
+        UpdateCollection(collection);
         await RefreshAppliedAsync();
-        ReplaceItems(ProfileMods, _profile.Mods);
-        Notify(nameof(ActiveProfileName));
+        RefreshGameState();
         _initialized = true;
         Status = _installation is null ? "Choose your Steam game archive to apply mods." : "Ready.";
     });
@@ -76,15 +88,41 @@ public sealed class MainPageViewModel : INotifyPropertyChanged
             }
         });
 
-        await SaveProfileAsync(_profile with { GamePakPath = installation.GamePakPath });
+        await SaveProfileAsync(CurrentProfile with { GamePakPath = installation.GamePakPath });
         _installation = installation;
         await RefreshAppliedAsync();
+        RefreshGameState();
         Status = "Steam installation selected.";
+    });
+
+    public Task SelectProfileAsync(Guid profileId) => RunAsync(async () =>
+    {
+        if (profileId == ActiveProfileId) return;
+
+        await SaveCollectionAsync(_collection.Select(profileId));
+        Status = _isApplied ? $"Selected {ActiveProfileName}. Apply to update the game." : $"Selected {ActiveProfileName}.";
+    });
+
+    public Task CreateProfileAsync(string name, bool copyCurrent = false) => RunAsync(async () =>
+    {
+        await SaveCollectionAsync(_collection.Create(name, copyCurrent));
+        Status = $"Created and selected {ActiveProfileName}.";
+    });
+
+    public Task TransferModsAsync(IReadOnlyCollection<Guid> modIds, Guid destinationId, bool move) => RunAsync(async () =>
+    {
+        var result = ProfileTransfer.Transfer(_collection, modIds, destinationId, move);
+        var destination = result.Collection.Profiles.Single(profile => profile.Id == destinationId);
+        await SaveCollectionAsync(result.Collection);
+        var selection = result.SelectedCount == 1 ? "mod" : $"{result.SelectedCount} mods";
+        Status = move
+            ? $"Moved {selection} to {destination.Name}."
+            : result.AddedCount == 0 ? $"Already present in {destination.Name}." : $"Copied {selection} to {destination.Name}.";
     });
 
     public Task ImportLocalAsync(IEnumerable<string> paths) => RunAsync(async () =>
     {
-        var mods = _profile.Mods.ToList();
+        var mods = CurrentProfile.Mods.ToList();
         Directory.CreateDirectory(CacheDirectory);
         var added = 0;
         foreach (var path in paths)
@@ -97,7 +135,7 @@ public sealed class MainPageViewModel : INotifyPropertyChanged
             added++;
         }
 
-        await SaveProfileAsync(_profile with { Mods = mods });
+        await SaveProfileAsync(CurrentProfile with { Mods = mods });
         Status = added == 0 ? "Those archives are already in the profile." : $"Added {added} local {(added == 1 ? "mod" : "mods")}.";
     });
 
@@ -185,11 +223,12 @@ public sealed class MainPageViewModel : INotifyPropertyChanged
         try
         {
             Status = "Building and validating the mod PAK…";
-            var snapshot = _profile;
+            var snapshot = CurrentProfile;
             var result = await Task.Run(() => new DrgPackageBuilder().Build(installation.GamePakPath, snapshot, archive));
             Status = "Applying the verified PAK…";
             await _deployment.ApplyAsync(installation, archive);
             _isApplied = true;
+            await SaveCollectionAsync(_collection with { AppliedProfile = new AppliedModProfile(installation.GamePakPath, snapshot.Name) });
             Status = result.Warnings.Count == 0
                 ? $"Applied {result.ModCount} {(result.ModCount == 1 ? "mod" : "mods")} to Steam."
                 : $"Applied {result.ModCount} mods. {result.Warnings[0]}";
@@ -202,15 +241,88 @@ public sealed class MainPageViewModel : INotifyPropertyChanged
 
     public Task DisableAsync() => RunAsync(async () =>
     {
-        await _deployment.DisableAsync(RequireInstallation());
+        var installation = RequireInstallation();
+        await _deployment.DisableAsync(installation);
         _isApplied = false;
+        if (_collection.AppliedProfile is { } applied &&
+            applied.GamePakPath.Equals(installation.GamePakPath, StringComparison.OrdinalIgnoreCase))
+        {
+            await SaveCollectionAsync(_collection with { AppliedProfile = null });
+        }
+
         Status = "Molly’s mod archive is disabled.";
     });
 
-    public void LaunchGame()
+    public Task ToggleGameAsync() => RunAsync(async () =>
     {
-        RequireInstallation().Launch();
-        Status = "Launch requested in Steam.";
+        var installation = RequireInstallation();
+        if (_isGameActionPending) return;
+
+        var stopping = _isGameRunning;
+        if (stopping)
+        {
+            if (!await Task.Run(installation.RequestStop))
+            {
+                RefreshGameState();
+                Status = "DRG has already closed.";
+                return;
+            }
+
+            Status = "Asked DRG to close.";
+        }
+        else
+        {
+            if (await Task.Run(installation.IsRunning))
+            {
+                RefreshGameState();
+                Status = "DRG is already running.";
+                return;
+            }
+
+            installation.Launch();
+            Status = "Launch requested in Steam.";
+        }
+
+        _pendingGameState = !stopping;
+        _gameActionDeadline = DateTimeOffset.UtcNow.AddSeconds(15);
+        _isGameActionPending = true;
+        Notify(nameof(IsGameActionPending));
+        RefreshGameState();
+    });
+
+    public void RefreshGameState()
+    {
+        bool? running = null;
+        try
+        {
+            running = _installation?.IsRunning() == true;
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or Win32Exception)
+        {
+            // Keep the last known state if Windows cannot inspect a process during startup or shutdown.
+        }
+
+        if (running is bool current && _isGameRunning != current)
+        {
+            _isGameRunning = current;
+            Notify(nameof(IsGameRunning));
+        }
+
+        if (!_isGameActionPending) return;
+
+        var reachedTarget = running == _pendingGameState;
+        if (reachedTarget || DateTimeOffset.UtcNow >= _gameActionDeadline)
+        {
+            _isGameActionPending = false;
+            Notify(nameof(IsGameActionPending));
+            Status = (reachedTarget, _pendingGameState) switch
+            {
+                (true, true) => "Deep Rock Galactic is running.",
+                (true, false) => "Deep Rock Galactic closed.",
+                (false, true) => "Still waiting for Deep Rock Galactic to start. Check Steam.",
+                (false, false) => "Deep Rock Galactic is taking longer to close. Check the game window."
+            };
+        }
     }
 
     private SteamInstallation RequireInstallation() =>
@@ -234,7 +346,7 @@ public sealed class MainPageViewModel : INotifyPropertyChanged
 
     private async Task AddSelectionAsync(ModIoClient client, ModIoResolvedMod selection, bool savePendingDownload)
     {
-        var mods = _profile.Mods.ToList();
+        var mods = CurrentProfile.Mods.ToList();
         var scheduled = new HashSet<long> { selection.Mod.Id };
         var pending = new Queue<ModIoResolvedMod>();
         pending.Enqueue(selection);
@@ -258,7 +370,7 @@ public sealed class MainPageViewModel : INotifyPropertyChanged
             catch (ModIoException ex) when (savePendingDownload && !HasOAuthToken &&
                 ex.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
             {
-                await SaveProfileAsync(_profile with { Mods = mods });
+                await SaveProfileAsync(CurrentProfile with { Mods = mods });
                 Status = "Selection saved. Add a read-only OAuth token in Settings, then apply the profile.";
                 return;
             }
@@ -278,13 +390,13 @@ public sealed class MainPageViewModel : INotifyPropertyChanged
             }
         }
 
-        await SaveProfileAsync(_profile with { Mods = mods });
+        await SaveProfileAsync(CurrentProfile with { Mods = mods });
         Status = $"{selection.Mod.Name} is in the profile.";
     }
 
     private async Task CompletePendingDownloadsAsync()
     {
-        var missing = _profile.Mods.Where(mod => mod.Enabled && !File.Exists(mod.ArchivePath)).ToArray();
+        var missing = CurrentProfile.Mods.Where(mod => mod.Enabled && !File.Exists(mod.ArchivePath)).ToArray();
         if (missing.Length == 0) return;
 
         var local = missing.FirstOrDefault(mod => mod.ModIoId is null);
@@ -391,18 +503,29 @@ public sealed class MainPageViewModel : INotifyPropertyChanged
 
     private Task EditModsAsync(Action<List<ProfileMod>> edit) => RunAsync(async () =>
     {
-        var mods = _profile.Mods.ToList();
+        var mods = CurrentProfile.Mods.ToList();
         edit(mods);
-        await SaveProfileAsync(_profile with { Mods = mods });
+        await SaveProfileAsync(CurrentProfile with { Mods = mods });
         Status = "Profile saved. Apply to update the game.";
     });
 
-    private async Task SaveProfileAsync(ModProfile profile)
+    private Task SaveProfileAsync(ModProfile profile) => SaveCollectionAsync(_collection.WithBuildProfile(profile));
+
+    private async Task SaveCollectionAsync(ModProfileCollection collection)
     {
-        await _profiles.SaveAsync(profile);
-        _profile = profile;
-        if (!ProfileMods.SequenceEqual(profile.Mods)) ReplaceItems(ProfileMods, profile.Mods);
+        await _profiles.SaveAsync(collection);
+        UpdateCollection(collection);
+    }
+
+    private void UpdateCollection(ModProfileCollection collection)
+    {
+        _collection = collection;
+        var options = collection.Profiles.Select(profile => new ModProfileOption(profile.Id, profile.Name)).ToArray();
+        if (!Profiles.SequenceEqual(options)) ReplaceItems(Profiles, options);
+        if (!ProfileMods.SequenceEqual(collection.ActiveProfile.Mods)) ReplaceItems(ProfileMods, collection.ActiveProfile.Mods);
+        Notify(nameof(ActiveProfileId));
         Notify(nameof(ActiveProfileName));
+        Notify(nameof(AppliedProfileName));
     }
 
     private async Task RunAsync(Func<Task> action)
@@ -419,6 +542,7 @@ public sealed class MainPageViewModel : INotifyPropertyChanged
             Notify(nameof(HasOAuthToken));
             Notify(nameof(HasApiKey));
             Notify(nameof(IsApplied));
+            Notify(nameof(AppliedProfileName));
             IsBusy = false;
         }
     }

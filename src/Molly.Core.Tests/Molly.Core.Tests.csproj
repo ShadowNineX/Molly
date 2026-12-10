@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3.mtp-v2" Version="4.0.4" />
+    <ProjectReference Include="../Molly.Core/Molly.Core.csproj" />
+    <Using Include="Xunit" />
+    <!-- xUnit's transitive Microsoft Testing Platform extension registers telemetry by default. -->
+    <TestingPlatformBuilderHook Remove="@(TestingPlatformBuilderHook->WithMetadataValue('DisplayName', 'Microsoft.Testing.Extensions.Telemetry'))" />
+  </ItemGroup>
+</Project>

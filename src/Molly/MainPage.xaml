@@ -6,35 +6,10 @@
     xmlns:modio="using:Molly.Core.ModIo"
     xmlns:profiles="using:Molly.Core.Profiles"
     Loaded="OnLoaded"
-    RequestedTheme="Dark">
+    Unloaded="OnUnloaded">
 
     <Page.Resources>
         <ResourceDictionary>
-            <ResourceDictionary.ThemeDictionaries>
-                <ResourceDictionary x:Key="Default">
-                    <SolidColorBrush x:Key="MollyCanvasBrush" Color="#FF151B1E" />
-                    <SolidColorBrush x:Key="MollyRailBrush" Color="#FF101518" />
-                    <SolidColorBrush x:Key="MollyPanelBrush" Color="#FF192125" />
-                    <SolidColorBrush x:Key="MollyRuleBrush" Color="#FF303C42" />
-                    <SolidColorBrush x:Key="MollyTextBrush" Color="#FFF1F6F4" />
-                    <SolidColorBrush x:Key="MollySecondaryBrush" Color="#FFB1C0C2" />
-                    <SolidColorBrush x:Key="MollyAccentBrush" Color="#FF93E4CF" />
-                    <SolidColorBrush x:Key="MollyAccentTextBrush" Color="#FF0B251E" />
-                    <SolidColorBrush x:Key="ToggleButtonBackgroundChecked" Color="#FF243A35" />
-                    <SolidColorBrush x:Key="ToggleButtonForegroundChecked" Color="#FFE6F5EE" />
-                </ResourceDictionary>
-                <ResourceDictionary x:Key="HighContrast">
-                    <SolidColorBrush x:Key="MollyCanvasBrush" Color="{ThemeResource SystemColorWindowColor}" />
-                    <SolidColorBrush x:Key="MollyRailBrush" Color="{ThemeResource SystemColorWindowColor}" />
-                    <SolidColorBrush x:Key="MollyPanelBrush" Color="{ThemeResource SystemColorWindowColor}" />
-                    <SolidColorBrush x:Key="MollyRuleBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
-                    <SolidColorBrush x:Key="MollyTextBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
-                    <SolidColorBrush x:Key="MollySecondaryBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
-                    <SolidColorBrush x:Key="MollyAccentBrush" Color="{ThemeResource SystemColorHighlightColor}" />
-                    <SolidColorBrush x:Key="MollyAccentTextBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
-                </ResourceDictionary>
-            </ResourceDictionary.ThemeDictionaries>
-
             <Style x:Key="RailButtonStyle" TargetType="ToggleButton">
                 <Setter Property="HorizontalAlignment" Value="Stretch" />
                 <Setter Property="HorizontalContentAlignment" Value="Left" />
@@ -51,6 +26,12 @@
             <Style x:Key="SecondaryTextStyle" TargetType="TextBlock">
                 <Setter Property="Foreground" Value="{ThemeResource MollySecondaryBrush}" />
                 <Setter Property="FontSize" Value="13" />
+            </Style>
+            <Style x:Key="ErrorTextStyle" TargetType="TextBlock" BasedOn="{StaticResource SecondaryTextStyle}">
+                <Setter Property="Foreground" Value="{ThemeResource MollyDangerBrush}" />
+            </Style>
+            <Style x:Key="StopGameButtonStyle" TargetType="Button">
+                <Setter Property="Foreground" Value="{ThemeResource MollyDangerBrush}" />
             </Style>
             <Style x:Key="MollyListItemStyle" TargetType="ListViewItem">
                 <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -163,21 +144,45 @@
                         FontWeight="SemiBold"
                         Foreground="{ThemeResource MollyTextBrush}"
                         Text="Mods" />
-                    <StackPanel x:Name="ProfileHeadline" Orientation="Horizontal" Spacing="9">
-                        <TextBlock
-                            x:Name="ProfileNameText"
-                            Style="{StaticResource SecondaryTextStyle}"
-                            Text="{x:Bind ViewModel.ActiveProfileName, Mode=OneWay}" />
-                        <Ellipse
-                            Width="4"
-                            Height="4"
-                            VerticalAlignment="Center"
-                            Fill="{ThemeResource MollySecondaryBrush}" />
+                    <Grid x:Name="ProfileHeadline" ColumnSpacing="8" RowSpacing="6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <ComboBox
+                            x:Name="ActiveProfileSelector"
+                            MinWidth="138"
+                            MaxWidth="220"
+                            AutomationProperties.Name="Active profile"
+                            IsEnabled="False"
+                            ItemsSource="{x:Bind ViewModel.Profiles, Mode=OneWay}"
+                            PlaceholderText="Choose a profile"
+                            SelectionChanged="OnActiveProfileSelectionChanged">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="profiles:ModProfileOption">
+                                    <TextBlock Text="{x:Bind Name}" TextTrimming="CharacterEllipsis" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <Button
+                            x:Name="NewProfileButton"
+                            Grid.Column="1"
+                            Click="CreateProfile"
+                            Content="New profile"
+                            IsEnabled="False" />
                         <TextBlock
                             x:Name="AppliedState"
+                            Grid.Column="2"
+                            VerticalAlignment="Center"
                             Style="{StaticResource SecondaryTextStyle}"
-                            Text="No Molly mods installed" />
-                    </StackPanel>
+                            Text="No Molly mods installed"
+                            TextTrimming="CharacterEllipsis" />
+                    </Grid>
                 </StackPanel>
                 <StackPanel
                     x:Name="ProfileActions"
@@ -185,18 +190,19 @@
                     Orientation="Horizontal"
                     VerticalAlignment="Center"
                     Spacing="8">
-                    <Button x:Name="LaunchButton" Click="LaunchGame" IsEnabled="False">
+                    <Button
+                        x:Name="LaunchButton"
+                        AutomationProperties.Name="Launch DRG"
+                        Click="ToggleGame"
+                        IsEnabled="False">
                         <StackPanel Orientation="Horizontal" Spacing="8">
-                            <FontIcon FontSize="13" Glyph="&#xE768;" />
-                            <TextBlock Text="Launch DRG" />
+                            <FontIcon x:Name="GameActionIcon" FontSize="13" Glyph="&#xE768;" />
+                            <TextBlock x:Name="GameActionText" Text="Launch DRG" />
                         </StackPanel>
                     </Button>
                     <Button
                         x:Name="ApplyButton"
-                        Background="{ThemeResource MollyAccentBrush}"
-                        BorderBrush="{ThemeResource MollyAccentBrush}"
                         Click="ApplyProfile"
-                        Foreground="{ThemeResource MollyAccentTextBrush}"
                         IsEnabled="False"
                         Style="{StaticResource AccentButtonStyle}">
                         <StackPanel Orientation="Horizontal" Spacing="8">
@@ -293,6 +299,30 @@
                                 IsEnabled="False"
                                 ToolTipService.ToolTip="Remove selected mod from profile">
                                 <FontIcon FontSize="14" Glyph="&#xE74D;" />
+                            </Button>
+                            <Button
+                                x:Name="TransferModButton"
+                                AutomationProperties.Name="Copy or move selected mod"
+                                IsEnabled="False"
+                                ToolTipService.ToolTip="Copy or move selected mod to another profile">
+                                <Button.Flyout>
+                                    <MenuFlyout>
+                                        <MenuFlyoutItem Click="CopyModToProfile" Text="Copy to profile…">
+                                            <MenuFlyoutItem.Icon>
+                                                <SymbolIcon Symbol="Copy" />
+                                            </MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
+                                        <MenuFlyoutItem Click="MoveModToProfile" Text="Move to profile…">
+                                            <MenuFlyoutItem.Icon>
+                                                <SymbolIcon Symbol="MoveToFolder" />
+                                            </MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
+                                    </MenuFlyout>
+                                </Button.Flyout>
+                                <StackPanel Orientation="Horizontal" Spacing="7">
+                                    <FontIcon FontSize="14" Glyph="&#xE8C8;" />
+                                    <TextBlock x:Name="TransferModLabel" Text="Copy or move" />
+                                </StackPanel>
                             </Button>
                             <Button
                                 x:Name="DisableButton"

@@ -1,0 +1,119 @@
+namespace Molly.Core.Profiles;
+
+public sealed record ProfileTransferResult(ModProfileCollection Collection, int SelectedCount, int AddedCount);
+
+public static class ProfileTransfer
+{
+    public static ProfileTransferResult Transfer(ModProfileCollection collection, IReadOnlyCollection<Guid> modIds,
+        Guid destinationId, bool move)
+    {
+        var source = collection.ActiveProfile;
+        var destination = collection.Profiles.SingleOrDefault(profile => profile.Id == destinationId);
+        if (destination is null || destination.Id == source.Id)
+        {
+            throw new InvalidOperationException("Choose a different destination profile.");
+        }
+
+        var selectedIds = modIds.ToHashSet();
+        var selected = source.Mods.Where(mod => selectedIds.Contains(mod.Id)).ToList();
+        if (selected.Count == 0 || selected.Count != selectedIds.Count)
+        {
+            throw new InvalidOperationException("Select mods that are still in the active profile.");
+        }
+
+        var remaining = move ? source.Mods.Where(mod => !selectedIds.Contains(mod.Id)).ToList() : source.Mods;
+        if (move)
+        {
+            var removedIds = selected.Where(mod => mod.ModIoId.HasValue)
+                .Select(mod => mod.ModIoId.GetValueOrDefault())
+                .ToHashSet();
+            var dependent = remaining.FirstOrDefault(mod => mod.Enabled &&
+                mod.RequiredModIoIds?.Any(removedIds.Contains) == true);
+            if (dependent is not null)
+            {
+                throw new InvalidOperationException($"{dependent.Name} still needs a selected dependency. Copy it instead, or also move the dependent mod.");
+            }
+        }
+
+        var destinationMods = destination.Mods.ToList();
+        var pending = new Queue<ProfileMod>();
+        foreach (var selection in selected)
+        {
+            var index = destinationMods.FindIndex(mod => SameSource(mod, selection));
+            if (index < 0)
+            {
+                destinationMods.Add(selection);
+                pending.Enqueue(selection);
+            }
+            else
+            {
+                var existing = destinationMods[index];
+                if (existing.ModIoFileId != selection.ModIoFileId)
+                {
+                    throw new InvalidOperationException($"{destination.Name} already has a different version of {selection.Name}.");
+                }
+
+                pending.Enqueue(existing);
+            }
+        }
+
+        IncludeDependencies(source.Mods, destinationMods, pending);
+        var existingCount = destination.Mods.Count;
+        var addedBySourceId = destinationMods.Skip(existingCount).ToDictionary(mod => mod.Id);
+        destinationMods.RemoveRange(existingCount, addedBySourceId.Count);
+        foreach (var original in source.Mods)
+        {
+            if (addedBySourceId.TryGetValue(original.Id, out var added))
+            {
+                destinationMods.Add(added with { Id = Guid.NewGuid() });
+            }
+        }
+
+        var profiles = collection.Profiles.Select(profile => profile.Id == destination.Id
+            ? profile with { Mods = destinationMods }
+            : move && profile.Id == source.Id
+                ? profile with { Mods = remaining }
+                : profile).ToList();
+        return new ProfileTransferResult(collection with { Profiles = profiles }, selected.Count, addedBySourceId.Count);
+    }
+
+    private static void IncludeDependencies(List<ProfileMod> source, List<ProfileMod> destination, Queue<ProfileMod> pending)
+    {
+        var visited = new Dictionary<Guid, bool>();
+        while (pending.TryDequeue(out var mod))
+        {
+            if (visited.TryGetValue(mod.Id, out var previouslyEnabled) && (previouslyEnabled || !mod.Enabled))
+            {
+                continue;
+            }
+
+            visited[mod.Id] = mod.Enabled;
+            foreach (var id in mod.RequiredModIoIds ?? [])
+            {
+                var index = destination.FindIndex(item => item.ModIoId == id);
+                if (index < 0)
+                {
+                    var dependency = source.FirstOrDefault(item => item.ModIoId == id)
+                        ?? throw new InvalidOperationException($"{mod.Name} requires mod.io mod {id}. Add it to the active profile first.");
+                    var copied = dependency with { Enabled = mod.Enabled };
+                    destination.Add(copied);
+                    pending.Enqueue(copied);
+                    continue;
+                }
+
+                var existing = destination[index];
+                if (mod.Enabled && !existing.Enabled)
+                {
+                    existing = existing with { Enabled = true };
+                    destination[index] = existing;
+                }
+
+                pending.Enqueue(existing);
+            }
+        }
+    }
+
+    private static bool SameSource(ProfileMod first, ProfileMod second) => first.ModIoId is long modId
+        ? modId == second.ModIoId
+        : second.ModIoId is null && first.ArchivePath.Equals(second.ArchivePath, StringComparison.OrdinalIgnoreCase);
+}

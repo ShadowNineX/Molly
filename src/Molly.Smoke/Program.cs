@@ -32,7 +32,6 @@ using (var zipper = ZipFile.Open(zip, ZipArchiveMode.Create))
 var firstMod = new ProfileMod(Guid.NewGuid(), "First", first);
 var secondMod = new ProfileMod(Guid.NewGuid(), "Second", zip);
 var profile = new ModProfile("Engine smoke", stockPath, [firstMod, secondMod]);
-CheckRequiredDependencies(profile, firstMod, secondMod);
 var output = Path.Combine(work, "staged.pak");
 var result = new DrgPackageBuilder().Build(stockPath, profile, output);
 using (var outputArchive = ModArchive.Open(output))
@@ -72,33 +71,4 @@ void WriteFixture(string path, string marker)
 static void Require(bool condition, string message)
 {
     if (!condition) throw new InvalidOperationException(message);
-}
-
-static void CheckRequiredDependencies(ModProfile profile, ProfileMod firstMod, ProfileMod secondMod)
-{
-    var dependent = firstMod with { ModIoId = 41, RequiredModIoIds = [42] };
-    var requirement = secondMod with { ModIoId = 42 };
-    (profile with { Mods = [dependent, requirement] }).EnsureEnabledDependencies();
-    Console.WriteLine("PASS: EnabledRequiredModAllowsApply");
-
-    CheckRejected(profile with { Mods = [dependent, requirement with { Enabled = false }] },
-        "DisabledRequiredModBlocksApply");
-    CheckRejected(profile with { Mods = [dependent] }, "MissingRequiredModBlocksApply");
-    (profile with { Mods = [dependent with { Enabled = false }] }).EnsureEnabledDependencies();
-    Console.WriteLine("PASS: DisabledDependentDoesNotBlockApply");
-
-    static void CheckRejected(ModProfile blocked, string testName)
-    {
-        try
-        {
-            new DrgPackageBuilder().Build("unread-stock-path", blocked, "unused-output-path");
-        }
-        catch (InvalidOperationException exception) when (exception.Message.Contains("requires", StringComparison.Ordinal))
-        {
-            Console.WriteLine($"PASS: {testName}");
-            return;
-        }
-
-        throw new InvalidOperationException($"{testName} failed.");
-    }
 }

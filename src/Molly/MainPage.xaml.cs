@@ -1,13 +1,15 @@
 using System.Collections.Specialized;
 using System.ComponentModel;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.Windows.Storage.Pickers;
 using Molly.Core.ModIo;
 using Molly.Core.Profiles;
 using Molly.Presentation;
-using Windows.System;
+using VirtualKey = Windows.System.VirtualKey;
 
 namespace Molly;
 
@@ -16,8 +18,11 @@ public sealed partial class MainPage : Page
     public MainPageViewModel ViewModel { get; } = new();
 
     private bool _initialized;
+    private bool _pageLoaded;
     private bool _handlingAction;
     private bool _hasSearched;
+    private bool _syncingProfiles;
+    private DispatcherQueueTimer? _gameStateTimer;
     private string? _viewError;
 
     public MainPage()
@@ -27,20 +32,56 @@ public sealed partial class MainPage : Page
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
-        if (_initialized)
+        if (_pageLoaded)
         {
             return;
         }
 
-        _initialized = true;
+        _pageLoaded = true;
         ViewModel.PropertyChanged += OnViewModelChanged;
         ViewModel.ProfileMods.CollectionChanged += OnCollectionChanged;
+        ViewModel.Profiles.CollectionChanged += OnCollectionChanged;
         ViewModel.SearchResults.CollectionChanged += OnCollectionChanged;
 
-        SelectSection(WorkspaceSection.Mods);
         UpdateViewport(Shell.ActualWidth, Shell.ActualHeight);
-        await RunAsync(ViewModel.InitializeAsync, "Molly could not read its profile or Steam installation.");
+        if (!_initialized)
+        {
+            _initialized = true;
+            SelectSection(WorkspaceSection.Mods);
+            await RunAsync(ViewModel.InitializeAsync, "Molly could not read its profiles or Steam installation.");
+        }
+
+        if (_pageLoaded)
+        {
+            ViewModel.RefreshGameState();
+            RefreshControls();
+            if (_gameStateTimer is null)
+            {
+                _gameStateTimer = DispatcherQueue.CreateTimer();
+                _gameStateTimer.Interval = TimeSpan.FromSeconds(1);
+                _gameStateTimer.Tick += OnGameStateTimerTick;
+            }
+
+            _gameStateTimer.Start();
+        }
     }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        if (!_pageLoaded)
+        {
+            return;
+        }
+
+        _pageLoaded = false;
+        _gameStateTimer?.Stop();
+        ViewModel.PropertyChanged -= OnViewModelChanged;
+        ViewModel.ProfileMods.CollectionChanged -= OnCollectionChanged;
+        ViewModel.Profiles.CollectionChanged -= OnCollectionChanged;
+        ViewModel.SearchResults.CollectionChanged -= OnCollectionChanged;
+    }
+
+    private void OnGameStateTimerTick(DispatcherQueueTimer sender, object args) => ViewModel.RefreshGameState();
 
     private void ShowMods(object sender, RoutedEventArgs e) => SelectSection(WorkspaceSection.Mods);
 
@@ -264,6 +305,137 @@ public sealed partial class MainPage : Page
         }
     }
 
+    private async void OnActiveProfileSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_initialized
+            && !_syncingProfiles
+            && !_handlingAction
+            && !ViewModel.IsBusy
+            && ActiveProfileSelector.SelectedItem is ModProfileOption profile
+            && profile.Id != ViewModel.ActiveProfileId)
+        {
+            await RunAsync(() => ViewModel.SelectProfileAsync(profile.Id), "Molly could not switch to that profile.");
+        }
+    }
+
+    private async void CreateProfile(object sender, RoutedEventArgs e)
+    {
+        await RunAsync(async () =>
+        {
+            var nameInput = new TextBox
+            {
+                Header = "Profile name",
+                PlaceholderText = "Enter a name",
+                MaxLength = 64,
+            };
+            var copyMods = new CheckBox
+            {
+                Content = new TextBlock
+                {
+                    Text = $"Start with the mods from {ViewModel.ActiveProfileName}",
+                    TextWrapping = TextWrapping.Wrap,
+                },
+                Visibility = ShowWhen(ViewModel.ProfileMods.Count > 0),
+            };
+            var content = new StackPanel { Spacing = 10 };
+            content.Children.Add(nameInput);
+            content.Children.Add(copyMods);
+
+            var dialog = new ContentDialog
+            {
+                XamlRoot = XamlRoot,
+                Title = "New profile",
+                Content = content,
+                PrimaryButtonText = "Create profile",
+                CloseButtonText = "Cancel",
+                DefaultButton = ContentDialogButton.Primary,
+                IsPrimaryButtonEnabled = false,
+            };
+            nameInput.TextChanged += (_, _) =>
+            {
+                string requestedName = nameInput.Text.Trim();
+                bool nameInUse = ViewModel.Profiles.Any(profile =>
+                    string.Equals(profile.Name, requestedName, StringComparison.OrdinalIgnoreCase));
+                nameInput.Description = nameInUse ? "A profile with that name already exists." : null;
+                dialog.IsPrimaryButtonEnabled = requestedName.Length > 0 && !nameInUse;
+            };
+            dialog.Opened += (_, _) => nameInput.Focus(FocusState.Programmatic);
+
+            if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+            {
+                await ViewModel.CreateProfileAsync(nameInput.Text.Trim(), copyMods.IsChecked == true);
+            }
+        }, "Molly could not create the profile.");
+    }
+
+    private async void CopyModToProfile(object sender, RoutedEventArgs e) => await TransferSelectedModAsync(move: false);
+
+    private async void MoveModToProfile(object sender, RoutedEventArgs e) => await TransferSelectedModAsync(move: true);
+
+    private async Task TransferSelectedModAsync(bool move)
+    {
+        if (ProfileList.SelectedItem is not ProfileMod mod)
+        {
+            return;
+        }
+
+        await RunAsync(async () =>
+        {
+            var destination = new ComboBox
+            {
+                Header = "Destination profile",
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                PlaceholderText = "Choose a profile",
+            };
+            foreach (ModProfileOption option in ViewModel.Profiles)
+            {
+                if (option.Id != ViewModel.ActiveProfileId)
+                {
+                    destination.Items.Add(new ComboBoxItem { Content = option.Name, Tag = option.Id });
+                }
+            }
+
+            if (destination.Items.Count == 0)
+            {
+                _viewError = "Create another profile to copy or move mods.";
+                return;
+            }
+
+            var content = new StackPanel { Spacing = 10 };
+            content.Children.Add(new TextBlock
+            {
+                Text = mod.Name,
+                TextWrapping = TextWrapping.Wrap,
+            });
+            content.Children.Add(destination);
+
+            var dialog = new ContentDialog
+            {
+                XamlRoot = XamlRoot,
+                Title = move ? "Move mod" : "Copy mod",
+                Content = content,
+                PrimaryButtonText = move ? "Move mod" : "Copy mod",
+                CloseButtonText = "Cancel",
+                DefaultButton = ContentDialogButton.Primary,
+                IsPrimaryButtonEnabled = false,
+            };
+            destination.SelectionChanged += (_, _) => dialog.IsPrimaryButtonEnabled = destination.SelectedIndex >= 0;
+
+            if (await dialog.ShowAsync() == ContentDialogResult.Primary
+                && destination.SelectedItem is ComboBoxItem { Tag: Guid destinationId })
+            {
+                try
+                {
+                    await ViewModel.TransferModsAsync(new[] { mod.Id }, destinationId, move);
+                }
+                catch (InvalidOperationException exception)
+                {
+                    _viewError = exception.Message;
+                }
+            }
+        }, move ? "Molly could not move the mod." : "Molly could not copy the mod.");
+    }
+
     private async void SaveOAuth(object sender, RoutedEventArgs e) =>
         await SaveCredentialAsync(ModIoCredentialKind.OAuthToken, OAuthInput);
 
@@ -292,13 +464,22 @@ public sealed partial class MainPage : Page
     private async void DisableProfile(object sender, RoutedEventArgs e) =>
         await RunAsync(ViewModel.DisableAsync, "Molly could not restore the Steam installation. Check that DRG is closed and try again.");
 
-    private async void LaunchGame(object sender, RoutedEventArgs e)
+    private async void ToggleGame(object sender, RoutedEventArgs e)
     {
+        bool expectedRunning = ViewModel.IsGameRunning;
         await RunAsync(() =>
         {
-            ViewModel.LaunchGame();
-            return Task.CompletedTask;
-        }, "Molly could not start Deep Rock Galactic. Check that Steam is available.");
+            ViewModel.RefreshGameState();
+            if (ViewModel.IsGameRunning != expectedRunning)
+            {
+                _viewError = ViewModel.IsGameRunning ? "Deep Rock Galactic is already running." : "Deep Rock Galactic has stopped.";
+                return Task.CompletedTask;
+            }
+
+            return ViewModel.ToggleGameAsync();
+        }, expectedRunning
+            ? "Molly could not stop Deep Rock Galactic. Close it from the game window."
+            : "Molly could not start Deep Rock Galactic. Check that Steam is available.");
     }
 
     private static FileOpenPicker CreatePicker(string title, params string[] fileTypes)
@@ -385,7 +566,7 @@ public sealed partial class MainPage : Page
 
     private void RefreshControls()
     {
-        if (!_initialized)
+        if (!_initialized || !_pageLoaded)
         {
             return;
         }
@@ -395,8 +576,23 @@ public sealed partial class MainPage : Page
         int enabledCount = ViewModel.ProfileMods.Count(mod => mod.Enabled);
         int selectedIndex = ProfileList.SelectedIndex;
 
-        SteamState.Text = ViewModel.HasInstallation ? "Ready" : "Choose the game path";
-        AppliedState.Text = ViewModel.IsApplied ? "Molly mods installed" : "No Molly mods installed";
+        bool gameActionPending = ViewModel.IsGameActionPending;
+        bool running = ViewModel.IsGameRunning;
+        SteamState.Text = !ViewModel.HasInstallation
+            ? "Choose the game path"
+            : running ? "Game running" : "Ready";
+        AppliedState.Text = !ViewModel.IsApplied
+            ? "No Molly mods installed"
+            : string.IsNullOrEmpty(ViewModel.AppliedProfileName)
+                ? "Molly mods installed"
+                : $"Installed: {ViewModel.AppliedProfileName}";
+        ToolTipService.SetToolTip(AppliedState, AppliedState.Text);
+        GameActionText.Text = gameActionPending
+            ? running ? "Stopping…" : "Launching…"
+            : running ? "Stop game" : "Launch DRG";
+        GameActionIcon.Glyph = running ? "\uE71A" : "\uE768";
+        LaunchButton.Style = running ? (Style)Resources["StopGameButtonStyle"] : null;
+        AutomationProperties.SetName(LaunchButton, GameActionText.Text);
         ProfileCount.Text = $"{enabledCount} enabled";
         ProfileEmptyState.Visibility = ShowWhen(ViewModel.ProfileMods.Count == 0);
         CatalogEmptyState.Visibility = ShowWhen(ViewModel.SearchResults.Count == 0);
@@ -413,9 +609,12 @@ public sealed partial class MainPage : Page
         OAuthState.Text = ViewModel.HasOAuthToken ? "Token saved" : "No token saved";
         ApiKeyState.Text = ViewModel.HasApiKey ? "API key saved" : "No API key saved";
 
-        ApplyButton.IsEnabled = !busy && ViewModel.HasInstallation && enabledCount > 0;
-        DisableButton.IsEnabled = !busy && ViewModel.HasInstallation && ViewModel.IsApplied;
-        LaunchButton.IsEnabled = !busy && ViewModel.HasInstallation;
+        bool canChangeInstallation = !busy && ViewModel.HasInstallation && !running && !gameActionPending;
+        ApplyButton.IsEnabled = canChangeInstallation && enabledCount > 0;
+        DisableButton.IsEnabled = canChangeInstallation && ViewModel.IsApplied;
+        LaunchButton.IsEnabled = !busy && ViewModel.HasInstallation && !gameActionPending;
+        ActiveProfileSelector.IsEnabled = !busy && ViewModel.Profiles.Count > 0;
+        NewProfileButton.IsEnabled = !busy;
         ChoosePakButton.IsEnabled = !busy;
         AddLinkButton.IsEnabled = !busy && hasCredentials;
         ImportButton.IsEnabled = !busy;
@@ -425,6 +624,7 @@ public sealed partial class MainPage : Page
         RemoveModButton.IsEnabled = !busy && selectedIndex >= 0;
         MoveUpButton.IsEnabled = !busy && selectedIndex > 0;
         MoveDownButton.IsEnabled = !busy && selectedIndex >= 0 && selectedIndex < ViewModel.ProfileMods.Count - 1;
+        TransferModButton.IsEnabled = !busy && selectedIndex >= 0 && ViewModel.Profiles.Count > 1;
         SaveOAuthButton.IsEnabled = !busy && !string.IsNullOrWhiteSpace(OAuthInput.Password);
         SaveApiKeyButton.IsEnabled = !busy && !string.IsNullOrWhiteSpace(ApiKeyInput.Password);
         RemoveOAuthButton.IsEnabled = !busy && ViewModel.HasOAuthToken;
@@ -433,6 +633,31 @@ public sealed partial class MainPage : Page
         WorkProgress.Visibility = ShowWhen(busy);
         WorkProgress.IsIndeterminate = busy;
         StatusText.Text = _viewError ?? ViewModel.Status;
+        StatusText.Style = (Style)Resources[_viewError is null ? "SecondaryTextStyle" : "ErrorTextStyle"];
+
+        if (!busy)
+        {
+            SyncProfileSelector();
+        }
+    }
+
+    private void SyncProfileSelector()
+    {
+        ModProfileOption? active = ViewModel.Profiles.FirstOrDefault(profile => profile.Id == ViewModel.ActiveProfileId);
+        if (ReferenceEquals(ActiveProfileSelector.SelectedItem, active))
+        {
+            return;
+        }
+
+        _syncingProfiles = true;
+        try
+        {
+            ActiveProfileSelector.SelectedItem = active;
+        }
+        finally
+        {
+            _syncingProfiles = false;
+        }
     }
 
     private void OnShellSizeChanged(object sender, SizeChangedEventArgs e)
@@ -464,7 +689,13 @@ public sealed partial class MainPage : Page
         CatalogEmptyState.Padding = ProfileEmptyState.Padding;
 
         SetToolbarLayout(ProfileActions, width < 650);
-        SetToolbarLayout(ModActions, width < 560);
+        SetToolbarLayout(ModActions, width < 630);
+        TransferModLabel.Visibility = ShowWhen(width >= 740);
+        bool stackAppliedStatus = width < 970;
+        Grid.SetRow(AppliedState, stackAppliedStatus ? 1 : 0);
+        Grid.SetColumn(AppliedState, stackAppliedStatus ? 0 : 2);
+        Grid.SetColumnSpan(AppliedState, stackAppliedStatus ? 3 : 1);
+        ProfileHeadline.RowSpacing = shortViewport ? 4 : 7;
         Grid.SetRow(ImportButton, width < 510 ? 1 : 0);
         Grid.SetColumn(ImportButton, width < 510 ? 0 : 2);
     }

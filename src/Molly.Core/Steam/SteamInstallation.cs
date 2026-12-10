@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.Versioning;
 using System.Text.RegularExpressions;
@@ -9,6 +10,7 @@ public sealed partial record SteamInstallation(string GamePakPath, string? Steam
 {
     public const string AppId = "548430";
     public const string GamePakName = "FSD-WindowsNoEditor.pak";
+    private const string GameProcessName = "FSD-Win64-Shipping";
 
     public string PackageDirectory => Path.GetDirectoryName(GamePakPath)!;
 
@@ -78,9 +80,15 @@ public sealed partial record SteamInstallation(string GamePakPath, string? Steam
         });
     }
 
+    [SupportedOSPlatform("windows")]
+    public bool IsRunning() => FindRunningGame(requestStop: false);
+
+    [SupportedOSPlatform("windows")]
+    public bool RequestStop() => FindRunningGame(requestStop: true);
+
     public static void EnsureGameClosed()
     {
-        var processes = Process.GetProcessesByName("FSD-Win64-Shipping");
+        var processes = Process.GetProcessesByName(GameProcessName);
         try
         {
             if (processes.Length != 0)
@@ -94,6 +102,73 @@ public sealed partial record SteamInstallation(string GamePakPath, string? Steam
             {
                 process.Dispose();
             }
+        }
+    }
+
+    [SupportedOSPlatform("windows")]
+    private bool FindRunningGame(bool requestStop)
+    {
+        var packageDirectory = Path.GetDirectoryName(Path.GetFullPath(GamePakPath))!;
+        var gameExecutable = Path.GetFullPath(Path.Combine(packageDirectory, "..", "..", "Binaries", "Win64",
+            GameProcessName + ".exe"));
+        var processes = Process.GetProcessesByName(GameProcessName);
+        Exception? inaccessible = null;
+        bool cannotCloseWindow = false;
+        try
+        {
+            foreach (var process in processes)
+            {
+                try
+                {
+                    if (requestStop)
+                    {
+                        // Keep the process handle open from identification through the close request.
+                        _ = process.SafeHandle;
+                    }
+
+                    if (process.HasExited)
+                        continue;
+
+                    var executable = process.MainModule?.FileName
+                        ?? throw new InvalidOperationException("The process has no readable executable path.");
+                    if (!Path.GetFullPath(executable).Equals(gameExecutable, StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    if (!requestStop || !process.HasExited && process.CloseMainWindow())
+                        return true;
+
+                    cannotCloseWindow |= !process.HasExited;
+                }
+                catch (Exception exception) when (exception is Win32Exception or InvalidOperationException)
+                {
+                    if (!HasExited(process))
+                        inaccessible ??= exception;
+                }
+            }
+        }
+        finally
+        {
+            foreach (var process in processes)
+                process.Dispose();
+        }
+
+        if (cannotCloseWindow)
+            throw new InvalidOperationException("Deep Rock Galactic has no main window that can receive a close request. Wait for startup or close its in-game dialogs, then try again.");
+        if (inaccessible is not null)
+            throw new InvalidOperationException("Molly could not verify the running Deep Rock Galactic process. Use the game window or Steam to close it.", inaccessible);
+
+        return false;
+    }
+
+    private static bool HasExited(Process process)
+    {
+        try
+        {
+            return process.HasExited;
+        }
+        catch (Exception exception) when (exception is Win32Exception or InvalidOperationException)
+        {
+            return false;
         }
     }
 
