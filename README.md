@@ -85,7 +85,7 @@ certificate already trusted by the target Windows installation.
 
 - `src/Molly` contains the WinUI navigation shell, separate Mods, Browse, and Settings views, and Windows credential storage.
 - `src/Molly.Core` contains mod.io access, Steam discovery, PAK integration, and deployment.
-- `src/Molly.Core.Tests` contains the xUnit v3 profile and dependency tests.
+- `src/Molly.Core.Tests` contains xUnit v3 tests for profiles, mod.io, Steam launch arguments, and PAK deployment recovery.
 - `src/Molly.Smoke` contains the read-only stock-archive and disposable deployment check.
 
 ## Build and verify

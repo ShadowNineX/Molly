@@ -5,10 +5,22 @@ using System.Text.Json.Serialization;
 
 namespace Molly.Core.Steam;
 
-public sealed class ModDeployment(string dataDirectory)
+public sealed class ModDeployment
 {
     private const string ModPakName = "mods_P.pak";
-    private readonly string _journalDirectory = Path.Combine(Path.GetFullPath(dataDirectory), "deployment");
+    private readonly string _journalDirectory;
+    private readonly Action _ensureGameClosed;
+
+    public ModDeployment(string dataDirectory)
+        : this(dataDirectory, SteamInstallation.EnsureGameClosed)
+    {
+    }
+
+    internal ModDeployment(string dataDirectory, Action ensureGameClosed)
+    {
+        _journalDirectory = Path.Combine(Path.GetFullPath(dataDirectory), "deployment");
+        _ensureGameClosed = ensureGameClosed;
+    }
 
     public bool IsApplied(SteamInstallation installation)
     {
@@ -32,7 +44,7 @@ public sealed class ModDeployment(string dataDirectory)
     public bool PrepareLaunch(SteamInstallation installation)
     {
         var deployment = GetPaths(installation);
-        SteamInstallation.EnsureGameClosed();
+        _ensureGameClosed();
         using var deploymentLock = AcquireLock(deployment);
         var applied = IsApplied(installation);
         SynchronizeLobbyName(deployment, applied);
@@ -47,7 +59,7 @@ public sealed class ModDeployment(string dataDirectory)
         if (SamePath(source, deployment.Target) || SamePath(source, installation.GamePakPath))
             throw new InvalidOperationException("The staged PAK must be separate from the stock and deployed game files.");
 
-        SteamInstallation.EnsureGameClosed();
+        _ensureGameClosed();
         using var deploymentLock = AcquireLock(deployment);
         var state = await RecoverAsync(deployment, await ReadStateAsync(deployment.Journal, cancellationToken), cancellationToken);
         var previousHash = await ReadOwnedHashAsync(deployment, state, cancellationToken);
@@ -68,7 +80,7 @@ public sealed class ModDeployment(string dataDirectory)
             var pending = new DeploymentState(previousHash, nextHash, transactionId);
             await WriteStateAsync(deployment.Journal, pending, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
-            SteamInstallation.EnsureGameClosed();
+            _ensureGameClosed();
 
             if (previousHash is null)
                 File.Move(staging, deployment.Target);
@@ -87,7 +99,7 @@ public sealed class ModDeployment(string dataDirectory)
     public async Task DisableAsync(SteamInstallation installation, CancellationToken cancellationToken = default)
     {
         var deployment = GetPaths(installation);
-        SteamInstallation.EnsureGameClosed();
+        _ensureGameClosed();
         using var deploymentLock = AcquireLock(deployment);
         var state = await RecoverAsync(deployment, await ReadStateAsync(deployment.Journal, cancellationToken), cancellationToken);
         var previousHash = await ReadOwnedHashAsync(deployment, state, cancellationToken);
@@ -103,13 +115,13 @@ public sealed class ModDeployment(string dataDirectory)
         var pending = new DeploymentState(previousHash, TransactionId: transactionId);
         await WriteStateAsync(deployment.Journal, pending, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
-        SteamInstallation.EnsureGameClosed();
+        _ensureGameClosed();
         File.Move(deployment.Target, deployment.Backup(transactionId));
         await RecoverAsync(deployment, pending, CancellationToken.None);
         SynchronizeLobbyName(deployment, applied: false);
     }
 
-    private static void SynchronizeLobbyName(DeploymentPaths deployment, bool applied)
+    private void SynchronizeLobbyName(DeploymentPaths deployment, bool applied)
     {
         var paks = new DirectoryInfo(deployment.Directory);
         if (!paks.Name.Equals("Paks", StringComparison.OrdinalIgnoreCase) ||
@@ -117,12 +129,12 @@ public sealed class ModDeployment(string dataDirectory)
             !content.Name.Equals("Content", StringComparison.OrdinalIgnoreCase))
             return;
 
-        SteamInstallation.EnsureGameClosed();
+        _ensureGameClosed();
         var config = Path.Combine(game.FullName, "Saved", "Config", "WindowsNoEditor", "GameUserSettings.ini");
         DrgLobbyName.Synchronize(config, deployment.Journal + ".lobby.json", applied);
     }
 
-    private static async Task<DeploymentState> RecoverAsync(DeploymentPaths deployment, DeploymentState state,
+    private async Task<DeploymentState> RecoverAsync(DeploymentPaths deployment, DeploymentState state,
         CancellationToken cancellationToken)
     {
         if (state.TransactionId is not { } transactionId)
@@ -136,7 +148,7 @@ public sealed class ModDeployment(string dataDirectory)
         {
             // A second tool can change the target between the ownership check and the filesystem swap.
             // File.Replace or File.Move captured that file, so restore it only over our own pending output.
-            SteamInstallation.EnsureGameClosed();
+            _ensureGameClosed();
             if (installedHash is null)
                 File.Move(backup, deployment.Target);
             else if (installedHash == state.PendingHash)
@@ -161,7 +173,7 @@ public sealed class ModDeployment(string dataDirectory)
         else if (installedHash is null && backupHash is not null)
         {
             // Preserve a captured previous version if a replacement did not leave a target behind.
-            SteamInstallation.EnsureGameClosed();
+            _ensureGameClosed();
             File.Move(backup, deployment.Target);
             completed = new DeploymentState(state.CurrentHash);
         }
