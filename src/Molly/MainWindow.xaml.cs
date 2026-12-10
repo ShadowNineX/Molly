@@ -1,0 +1,39 @@
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Windows.Graphics;
+
+namespace Molly;
+
+public sealed partial class MainWindow : Window
+{
+    public MainWindow()
+    {
+        InitializeComponent();
+
+        ExtendsContentIntoTitleBar = true;
+        SetTitleBar(AppTitleBar);
+
+        AppWindow.SetIcon("Assets/AppIcon.ico");
+        AppWindow.TitleBar.PreferredTheme = TitleBarTheme.Dark;
+
+        RootFrame.Loaded += SizeForDisplay;
+        RootFrame.Navigate(typeof(MainPage));
+    }
+
+    private void SizeForDisplay(object sender, RoutedEventArgs e)
+    {
+        RootFrame.Loaded -= SizeForDisplay;
+
+        RectInt32 workArea = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
+        double scale = RootFrame.XamlRoot?.RasterizationScale ?? 1;
+        int inset = (int)Math.Round(16 * scale);
+        int width = Math.Min((int)Math.Round(1180 * scale), Math.Max(1, workArea.Width - 2 * inset));
+        int height = Math.Min((int)Math.Round(780 * scale), Math.Max(1, workArea.Height - 2 * inset));
+
+        AppWindow.MoveAndResize(new RectInt32(
+            workArea.X + (workArea.Width - width) / 2,
+            workArea.Y + (workArea.Height - height) / 2,
+            width,
+            height));
+    }
+}

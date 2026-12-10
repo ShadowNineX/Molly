@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "Molly (Package)": {
+      "commandName": "MsixPackage"
+    },
+    "Molly (Unpackaged)": {
+      "commandName": "Project"
+    }
+  }
+}

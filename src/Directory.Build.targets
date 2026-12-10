@@ -1,0 +1,11 @@
+<Project>
+  <!-- CUE4Parse 1.2.2.202612 puts its native companion in lib/, which NuGet also treats as a compile reference. -->
+  <Target Name="ClassifyCue4ParseNativeCompanion" AfterTargets="ResolvePackageAssets">
+    <ItemGroup>
+      <ResolvedCompileFileDefinitions Remove="@(ResolvedCompileFileDefinitions->WithMetadataValue('NuGetPackageId', 'CUE4Parse')->WithMetadataValue('PathInPackage', 'lib/net10.0/CUE4Parse-Natives.dll'))" />
+      <_Cue4ParseNativeCompanion Include="@(RuntimeCopyLocalItems->WithMetadataValue('NuGetPackageId', 'CUE4Parse')->WithMetadataValue('PathInPackage', 'lib/net10.0/CUE4Parse-Natives.dll'))" />
+      <RuntimeCopyLocalItems Remove="@(_Cue4ParseNativeCompanion)" />
+      <NativeCopyLocalItems Include="@(_Cue4ParseNativeCompanion)" AssetType="native" />
+    </ItemGroup>
+  </Target>
+</Project>

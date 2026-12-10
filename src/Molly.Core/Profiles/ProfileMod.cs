@@ -1,0 +1,15 @@
+namespace Molly.Core.Profiles;
+
+public sealed record ProfileMod(
+    Guid Id,
+    string Name,
+    string ArchivePath,
+    bool Enabled = true,
+    long? ModIoId = null,
+    long? ModIoFileId = null,
+    string? Version = null,
+    string? ModIoUrl = null,
+    long[]? RequiredModIoIds = null)
+{
+    public string SourceLabel => ModIoId.HasValue ? "mod.io" : "Local archive";
+}

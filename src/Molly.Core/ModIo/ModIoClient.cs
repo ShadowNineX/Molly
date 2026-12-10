@@ -1,0 +1,326 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+
+namespace Molly.Core.ModIo;
+
+public sealed partial class ModIoClient : IDisposable
+{
+    public const long DeepRockGalacticGameId = 2475;
+
+    private const int PageSize = 100;
+    private static readonly Uri ApiBase = new("https://api.mod.io/v1/");
+    private static readonly SocketsHttpHandler SharedHandler = new()
+    {
+        AllowAutoRedirect = false,
+        UseCookies = false,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+    };
+
+    private readonly ModIoCredential _credential;
+    private readonly ModIoCredential? _oauthFallback;
+    private readonly HttpClient _http;
+
+    public ModIoClient(ModIoCredential credential, ModIoCredential? oauthFallback = null)
+        : this(credential, oauthFallback, SharedHandler)
+    {
+    }
+
+    internal ModIoClient(ModIoCredential credential, ModIoCredential? oauthFallback, HttpMessageHandler handler)
+    {
+        ArgumentNullException.ThrowIfNull(credential);
+        if (oauthFallback is not null && oauthFallback.Kind != ModIoCredentialKind.OAuthToken)
+        {
+            throw new ArgumentException("The fallback credential must be a mod.io OAuth token.", nameof(oauthFallback));
+        }
+
+        _credential = credential;
+        _oauthFallback = oauthFallback;
+        _http = new HttpClient(handler, disposeHandler: false)
+        {
+            Timeout = TimeSpan.FromSeconds(45)
+        };
+    }
+
+    public Task<IReadOnlyList<ModIoMod>> SearchAsync(string query, CancellationToken cancellationToken = default) =>
+        SearchPageAsync(query, 0, cancellationToken);
+
+    public async Task<IReadOnlyList<ModIoMod>> SearchPageAsync(
+        string query,
+        int offset,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentOutOfRangeException.ThrowIfNegative(offset);
+
+        const int searchPageSize = 50;
+        var term = query.Trim();
+        var relativeUrl = FormattableString.Invariant(
+            $"games/{DeepRockGalacticGameId}/mods?_limit={searchPageSize}&_offset={offset}");
+        relativeUrl += term.Length == 0 ? "&_sort=-downloads_total" : "&_q=" + Uri.EscapeDataString(term);
+
+        var page = await GetAsync<ModIoPage<ModIoModResponse>>(relativeUrl, _credential, cancellationToken)
+            .ConfigureAwait(false);
+        return (page.Data ?? []).Where(IsValidMod).Select(ToMod).ToArray();
+    }
+
+    public async Task<ModIoResolvedMod> ResolveAsync(string modUrl, CancellationToken cancellationToken = default)
+    {
+        var link = ModIoLink.Parse(modUrl);
+        if (link.ModId is long modId)
+        {
+            return await ResolveAsync(modId, link.FileId, cancellationToken).ConfigureAwait(false);
+        }
+
+        var relativeUrl = FormattableString.Invariant(
+            $"games/{DeepRockGalacticGameId}/mods?name_id={Uri.EscapeDataString(link.Slug)}&_limit=1");
+        var page = await GetAsync<ModIoPage<ModIoModResponse>>(relativeUrl, _credential, cancellationToken)
+            .ConfigureAwait(false);
+        var mod = (page.Data ?? []).FirstOrDefault(candidate =>
+            IsValidMod(candidate) && string.Equals(candidate.NameId, link.Slug, StringComparison.OrdinalIgnoreCase));
+        if (mod is null)
+        {
+            throw new ModIoException("This Deep Rock Galactic mod was not found on mod.io.", HttpStatusCode.NotFound);
+        }
+
+        return await ResolveAsync(mod, null, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<ModIoResolvedMod> ResolveAsync(
+        long modId,
+        long? fileId = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(modId);
+        if (fileId is <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(fileId));
+        }
+
+        var mod = await GetAsync<ModIoModResponse>(ModPath(modId), _credential, cancellationToken)
+            .ConfigureAwait(false);
+        if (mod.Id != modId || !IsValidMod(mod))
+        {
+            throw InvalidMetadata();
+        }
+
+        return await ResolveAsync(mod, fileId, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<ModIoFile>> GetFilesAsync(long modId, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(modId);
+
+        var files = new List<ModIoFile>();
+        await foreach (var file in ReadPagesAsync<ModIoFileResponse>($"{ModPath(modId)}/files?_sort=-date_added", cancellationToken))
+        {
+            if (file.Id > 0 && (file.ModId == 0 || file.ModId == modId) && IsWindowsFile(file))
+            {
+                files.Add(ToFile(file));
+            }
+        }
+
+        return files;
+    }
+
+    private async Task<ModIoResolvedMod> ResolveAsync(
+        ModIoModResponse mod,
+        long? fileId,
+        CancellationToken cancellationToken)
+    {
+        var selectedFileId = fileId ?? mod.Modfile?.Id;
+        if (selectedFileId is null or <= 0)
+        {
+            throw new ModIoException("This mod does not have a published Windows file.");
+        }
+
+        var file = await GetFileAsync(mod.Id, selectedFileId.Value, _credential, cancellationToken)
+            .ConfigureAwait(false);
+        var dependencies = new List<long>();
+        var seen = new HashSet<long> { mod.Id };
+        await foreach (var dependency in ReadPagesAsync<ModIoDependencyResponse>(
+            $"{ModPath(mod.Id)}/dependencies?recursive=true", cancellationToken))
+        {
+            if (dependency.ModId > 0 && seen.Add(dependency.ModId))
+            {
+                dependencies.Add(dependency.ModId);
+            }
+        }
+
+        return new(ToMod(mod), ToFile(file), dependencies);
+    }
+
+    private async Task<ModIoFileResponse> GetFileAsync(
+        long modId,
+        long fileId,
+        ModIoCredential credential,
+        CancellationToken cancellationToken)
+    {
+        var file = await GetAsync<ModIoFileResponse>(FilePath(modId, fileId), credential, cancellationToken)
+            .ConfigureAwait(false);
+        if (file.Id != fileId || (file.ModId != 0 && file.ModId != modId))
+        {
+            throw InvalidMetadata();
+        }
+
+        if (!IsWindowsFile(file))
+        {
+            throw new ModIoException("This version is not available for Windows on mod.io.");
+        }
+
+        return file;
+    }
+
+    private async IAsyncEnumerable<T> ReadPagesAsync<T>(
+        string relativeUrl,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var offset = 0;
+        while (true)
+        {
+            var args = FormattableString.Invariant($"&_limit={PageSize}&_offset={offset}");
+            var page = await GetAsync<ModIoPage<T>>(relativeUrl + args, _credential, cancellationToken)
+                .ConfigureAwait(false);
+            var rows = page.Data ?? [];
+            foreach (var row in rows)
+            {
+                if (row is not null)
+                {
+                    yield return row;
+                }
+            }
+
+            offset += rows.Length;
+            if (rows.Length == 0 || (page.ResultTotal is int total ? offset >= total : rows.Length < PageSize))
+            {
+                yield break;
+            }
+        }
+    }
+
+    private async Task<T> GetAsync<T>(
+        string relativeUrl,
+        ModIoCredential credential,
+        CancellationToken cancellationToken)
+    {
+        var uri = new Uri(ApiBase, relativeUrl);
+        using var request = CreateApiRequest(uri, credential);
+        using var response = await SendAsync(request, cancellationToken).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw ResponseError(response.StatusCode, downloading: false);
+        }
+
+        try
+        {
+            var result = await response.Content.ReadFromJsonAsync(
+                ModIoJsonContext.Default.Options.GetTypeInfo<T>(), cancellationToken).ConfigureAwait(false);
+            return result is null ? throw InvalidMetadata() : result;
+        }
+        catch (JsonException)
+        {
+            throw InvalidMetadata();
+        }
+        catch (IOException)
+        {
+            throw new ModIoException("The connection to mod.io was interrupted.");
+        }
+    }
+
+    private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (HttpRequestException)
+        {
+            throw new ModIoException("Could not reach mod.io. Check your connection and try again.");
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new ModIoException("mod.io did not respond in time.");
+        }
+    }
+
+    private static HttpRequestMessage CreateApiRequest(Uri uri, ModIoCredential credential)
+    {
+        if (credential.Kind == ModIoCredentialKind.ApiKey)
+        {
+            // mod.io uses a query parameter for keys. Keep the authenticated URI inside this client.
+            var builder = new UriBuilder(uri);
+            var parameter = "api_key=" + Uri.EscapeDataString(credential.Value);
+            builder.Query = builder.Query.Length == 0 ? parameter : builder.Query[1..] + "&" + parameter;
+            uri = builder.Uri;
+        }
+
+        var request = new HttpRequestMessage(HttpMethod.Get, uri);
+        request.Headers.Add("X-Modio-Platform", "windows");
+        if (credential.Kind == ModIoCredentialKind.OAuthToken)
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential.Value);
+        }
+
+        return request;
+    }
+
+    private static ModIoException ResponseError(HttpStatusCode status, bool downloading)
+    {
+        var message = status switch
+        {
+            HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden when downloading =>
+                "mod.io denied access to the file. Try a read-only OAuth token from an account that can access this mod.",
+            HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden =>
+                "mod.io rejected the credential or denied access. Check your mod.io settings.",
+            HttpStatusCode.NotFound => "The requested mod or file is no longer available on mod.io.",
+            HttpStatusCode.TooManyRequests => "mod.io is rate limiting requests. Wait a moment and try again.",
+            _ => $"mod.io returned HTTP {(int)status}."
+        };
+
+        return new ModIoException(message, status);
+    }
+
+    private static bool IsValidMod(ModIoModResponse? mod) =>
+        mod is { Id: > 0 } && !string.IsNullOrWhiteSpace(mod.Name) && ModIoLink.IsSlug(mod.NameId ?? "");
+
+    private static ModIoMod ToMod(ModIoModResponse mod) =>
+        new(mod.Id, mod.Name, mod.NameId, mod.Summary ?? "", $"https://mod.io/g/drg/m/{mod.NameId}",
+            mod.Modfile is { Id: > 0 } latestFile ? latestFile.Id : null, mod.Modfile?.Version);
+
+    private static ModIoFile ToFile(ModIoFileResponse file)
+    {
+        var filename = Path.GetFileName(file.Filename?.Replace('\\', '/'));
+        if (string.IsNullOrWhiteSpace(filename))
+        {
+            filename = FormattableString.Invariant($"mod-{file.Id}.zip");
+        }
+
+        return new(file.Id, filename, file.Version, file.Filesize);
+    }
+
+    private static bool IsWindowsFile(ModIoFileResponse file)
+    {
+        if (file.Platforms is not { Length: > 0 } platforms)
+        {
+            return true;
+        }
+
+        var platform = platforms.FirstOrDefault(entry => string.Equals(entry.Platform, "windows", StringComparison.OrdinalIgnoreCase))
+            ?? platforms.FirstOrDefault(entry => string.Equals(entry.Platform, "all", StringComparison.OrdinalIgnoreCase));
+        return platform?.Status == 1;
+    }
+
+    private static string ModPath(long modId) =>
+        FormattableString.Invariant($"games/{DeepRockGalacticGameId}/mods/{modId}");
+
+    private static string FilePath(long modId, long fileId) =>
+        ModPath(modId) + "/files/" + fileId.ToString(CultureInfo.InvariantCulture);
+
+    private static ModIoException InvalidMetadata() =>
+        new("mod.io returned file or mod metadata that Molly could not read.");
+
+    public void Dispose() => _http.Dispose();
+}

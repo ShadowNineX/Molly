@@ -1,0 +1,313 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Molly.Core.Steam;
+
+public sealed class ModDeployment(string dataDirectory)
+{
+    private const string ModPakName = "mods_P.pak";
+    private readonly string _journalDirectory = Path.Combine(Path.GetFullPath(dataDirectory), "deployment");
+
+    public bool IsApplied(SteamInstallation installation)
+    {
+        var deployment = GetPaths(installation);
+        var state = ReadState(deployment.Journal);
+        using var pack = TryOpenRead(deployment.Target);
+        if (pack is null)
+            return false;
+
+        var installedHash = Convert.ToHexString(SHA256.HashData(pack));
+        if (installedHash == state.CurrentHash)
+            return true;
+        if (installedHash != state.PendingHash || state.TransactionId is not { } transactionId)
+            return false;
+
+        using var backup = TryOpenRead(deployment.Backup(transactionId));
+        var backupHash = backup is null ? null : Convert.ToHexString(SHA256.HashData(backup));
+        return backupHash == state.CurrentHash;
+    }
+
+    public async Task ApplyAsync(SteamInstallation installation, string stagedPakPath,
+        CancellationToken cancellationToken = default)
+    {
+        var deployment = GetPaths(installation);
+        var source = Path.GetFullPath(stagedPakPath);
+        if (SamePath(source, deployment.Target) || SamePath(source, installation.GamePakPath))
+            throw new InvalidOperationException("The staged PAK must be separate from the stock and deployed game files.");
+
+        SteamInstallation.EnsureGameClosed();
+        using var deploymentLock = AcquireLock(deployment);
+        var state = await RecoverAsync(deployment, await ReadStateAsync(deployment.Journal, cancellationToken), cancellationToken);
+        var previousHash = await ReadOwnedHashAsync(deployment, state, cancellationToken);
+
+        var transactionId = Guid.NewGuid().ToString("N");
+        var staging = deployment.Staging(transactionId);
+        try
+        {
+            await CopyPakAsync(source, staging, cancellationToken);
+            var nextHash = await HashFileAsync(staging, cancellationToken)
+                ?? throw new IOException("The staged PAK disappeared before deployment.");
+            if (nextHash == previousHash)
+                return;
+
+            var pending = new DeploymentState(previousHash, nextHash, transactionId);
+            await WriteStateAsync(deployment.Journal, pending, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            SteamInstallation.EnsureGameClosed();
+
+            if (previousHash is null)
+                File.Move(staging, deployment.Target);
+            else
+                File.Replace(staging, deployment.Target, deployment.Backup(transactionId));
+
+            await RecoverAsync(deployment, pending, CancellationToken.None);
+        }
+        finally
+        {
+            DeleteTemporaryFile(staging);
+        }
+    }
+
+    public async Task DisableAsync(SteamInstallation installation, CancellationToken cancellationToken = default)
+    {
+        var deployment = GetPaths(installation);
+        SteamInstallation.EnsureGameClosed();
+        using var deploymentLock = AcquireLock(deployment);
+        var state = await RecoverAsync(deployment, await ReadStateAsync(deployment.Journal, cancellationToken), cancellationToken);
+        var previousHash = await ReadOwnedHashAsync(deployment, state, cancellationToken);
+        if (previousHash is null)
+        {
+            if (state.CurrentHash is not null)
+                await WriteStateAsync(deployment.Journal, new DeploymentState(), cancellationToken);
+            return;
+        }
+
+        var transactionId = Guid.NewGuid().ToString("N");
+        var pending = new DeploymentState(previousHash, TransactionId: transactionId);
+        await WriteStateAsync(deployment.Journal, pending, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        SteamInstallation.EnsureGameClosed();
+        File.Move(deployment.Target, deployment.Backup(transactionId));
+        await RecoverAsync(deployment, pending, CancellationToken.None);
+    }
+
+    private static async Task<DeploymentState> RecoverAsync(DeploymentPaths deployment, DeploymentState state,
+        CancellationToken cancellationToken)
+    {
+        if (state.TransactionId is not { } transactionId)
+            return state;
+
+        var backup = deployment.Backup(transactionId);
+        var installedHash = await HashFileAsync(deployment.Target, cancellationToken);
+        var backupHash = await HashFileAsync(backup, cancellationToken);
+
+        if (backupHash is not null && backupHash != state.CurrentHash)
+        {
+            // A second tool can change the target between the ownership check and the filesystem swap.
+            // File.Replace or File.Move captured that file, so restore it only over our own pending output.
+            SteamInstallation.EnsureGameClosed();
+            if (installedHash is null)
+                File.Move(backup, deployment.Target);
+            else if (installedHash == state.PendingHash)
+                File.Replace(backup, deployment.Target, destinationBackupFileName: null);
+            else
+                throw new InvalidOperationException($"The mod PAK changed during deployment. Its previous contents are preserved at {backup}.");
+
+            await WriteStateAsync(deployment.Journal, new DeploymentState(), CancellationToken.None);
+            throw ForeignPak();
+        }
+
+        DeploymentState completed;
+        if (installedHash == state.PendingHash && backupHash == state.CurrentHash)
+        {
+            completed = new DeploymentState(state.PendingHash);
+        }
+        else if (installedHash == state.CurrentHash && backupHash is null)
+        {
+            // The journal reached disk, but its file operation did not happen.
+            completed = new DeploymentState(state.CurrentHash);
+        }
+        else if (installedHash is null && backupHash is not null)
+        {
+            // Preserve a captured previous version if a replacement did not leave a target behind.
+            SteamInstallation.EnsureGameClosed();
+            File.Move(backup, deployment.Target);
+            completed = new DeploymentState(state.CurrentHash);
+        }
+        else
+        {
+            throw ForeignPak();
+        }
+
+        await WriteStateAsync(deployment.Journal, completed, CancellationToken.None);
+        DeleteTemporaryFile(deployment.Staging(transactionId));
+        DeleteTemporaryFile(backup);
+        return completed;
+    }
+
+    private static async Task<string?> ReadOwnedHashAsync(DeploymentPaths deployment, DeploymentState state,
+        CancellationToken cancellationToken)
+    {
+        var installedHash = await HashFileAsync(deployment.Target, cancellationToken);
+        if (installedHash is not null && installedHash != state.CurrentHash)
+            throw ForeignPak();
+
+        return installedHash;
+    }
+
+    private DeploymentPaths GetPaths(SteamInstallation installation)
+    {
+        ArgumentNullException.ThrowIfNull(installation);
+        var stockPak = Path.GetFullPath(installation.GamePakPath);
+        if (!Path.GetFileName(stockPak).Equals(SteamInstallation.GamePakName, StringComparison.OrdinalIgnoreCase) ||
+            !File.Exists(stockPak))
+            throw new FileNotFoundException($"Choose Steam's {SteamInstallation.GamePakName} before deploying mods.", stockPak);
+
+        var directory = Path.GetDirectoryName(stockPak)!;
+        var target = Path.Combine(directory, ModPakName);
+        var normalized = OperatingSystem.IsWindows() ? target.ToUpperInvariant() : target;
+        var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalized)));
+        return new DeploymentPaths(directory, target, Path.Combine(_journalDirectory, $"{key}.json"));
+    }
+
+    private FileStream AcquireLock(DeploymentPaths deployment)
+    {
+        Directory.CreateDirectory(_journalDirectory);
+        return new FileStream(deployment.Journal + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+    }
+
+    private static async Task CopyPakAsync(string source, string destination, CancellationToken cancellationToken)
+    {
+        await using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 81920,
+            FileOptions.Asynchronous | FileOptions.SequentialScan);
+        if (input.Length == 0)
+            throw new InvalidDataException("The staged mod PAK is empty.");
+
+        await using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920,
+            FileOptions.Asynchronous | FileOptions.WriteThrough);
+        await input.CopyToAsync(output, cancellationToken);
+        await output.FlushAsync(cancellationToken);
+    }
+
+    private static async Task<string?> HashFileAsync(string path, CancellationToken cancellationToken)
+    {
+        await using var stream = TryOpenRead(path, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        return stream is null ? null : Convert.ToHexString(await SHA256.HashDataAsync(stream, cancellationToken));
+    }
+
+    private static FileStream? TryOpenRead(string path, FileOptions options = FileOptions.None,
+        FileShare sharing = FileShare.Read)
+    {
+        try
+        {
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException($"Molly will not change a linked deployment file: {path}.");
+            return new FileStream(path, FileMode.Open, FileAccess.Read, sharing, 81920, options);
+        }
+        catch (FileNotFoundException)
+        {
+            return null;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    private static DeploymentState ReadState(string path)
+    {
+        using var stream = OpenJournal(path);
+        return stream is null ? new DeploymentState() :
+            ValidateState(JsonSerializer.Deserialize(stream, DeploymentJsonContext.Default.DeploymentState));
+    }
+
+    private static async Task<DeploymentState> ReadStateAsync(string path, CancellationToken cancellationToken)
+    {
+        await using var stream = OpenJournal(path, FileOptions.Asynchronous);
+        return stream is null ? new DeploymentState() :
+            ValidateState(await JsonSerializer.DeserializeAsync(stream, DeploymentJsonContext.Default.DeploymentState,
+                cancellationToken));
+    }
+
+    private static FileStream? OpenJournal(string path, FileOptions options = FileOptions.None)
+    {
+        var stream = TryOpenRead(path, options, FileShare.Read | FileShare.Delete);
+        if (stream is not null && stream.Length > 4096)
+        {
+            stream.Dispose();
+            throw new InvalidDataException("The Molly deployment journal is too large.");
+        }
+
+        return stream;
+    }
+
+    private static DeploymentState ValidateState(DeploymentState? state)
+    {
+        static bool IsHashOrNull(string? value) => value is null ||
+            value.Length == 64 && value.All(static character => character is >= '0' and <= '9' or >= 'A' and <= 'F');
+
+        if (state is null || !IsHashOrNull(state.CurrentHash) || !IsHashOrNull(state.PendingHash) ||
+            state.TransactionId is null && state.PendingHash is not null ||
+            state.TransactionId is not null && (!Guid.TryParseExact(state.TransactionId, "N", out _) ||
+                state.CurrentHash is null && state.PendingHash is null))
+            throw new InvalidDataException("The Molly deployment journal is invalid. The game files were left untouched.");
+
+        return state;
+    }
+
+    private static async Task WriteStateAsync(string path, DeploymentState state, CancellationToken cancellationToken)
+    {
+        var temporary = $"{path}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            await using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096,
+                FileOptions.Asynchronous | FileOptions.WriteThrough))
+            {
+                await JsonSerializer.SerializeAsync(stream, state, DeploymentJsonContext.Default.DeploymentState, cancellationToken);
+                await stream.FlushAsync(cancellationToken);
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            File.Move(temporary, path, overwrite: true);
+        }
+        finally
+        {
+            DeleteTemporaryFile(temporary);
+        }
+    }
+
+    private static void DeleteTemporaryFile(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (IOException)
+        {
+            // The transaction's durable state already records which game file to preserve.
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // An unremoved temporary file does not affect the deployed PAK.
+        }
+    }
+
+    private static bool SamePath(string path, string other) => path.Equals(Path.GetFullPath(other),
+        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
+    private static InvalidOperationException ForeignPak() => new(
+        $"{ModPakName} has been changed or belongs to another mod manager. Remove it through its owner before continuing.");
+
+    private sealed record DeploymentPaths(string Directory, string Target, string Journal)
+    {
+        public string Staging(string id) => Path.Combine(Directory, $".molly-{id}.staged.tmp");
+        public string Backup(string id) => Path.Combine(Directory, $".molly-{id}.previous.tmp");
+    }
+}
+
+internal sealed record DeploymentState(string? CurrentHash = null, string? PendingHash = null, string? TransactionId = null);
+
+[JsonSerializable(typeof(DeploymentState))]
+internal sealed partial class DeploymentJsonContext : JsonSerializerContext;
