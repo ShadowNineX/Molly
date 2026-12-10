@@ -11,7 +11,7 @@ public sealed class ModArchive : IDisposable
     private readonly PakReader _reader;
     private readonly Dictionary<string, string> _paths;
 
-    private ModArchive(Stream pakStream)
+    private ModArchive(Stream pakStream, CancellationToken cancellationToken)
     {
         _pakStream = pakStream;
         using var builder = NativePakSupport.CreateBuilder();
@@ -32,6 +32,7 @@ public sealed class ModArchive : IDisposable
             if (!mount.EndsWith('/')) mount += '/';
             foreach (var entry in _reader.Files())
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var name = mount + entry.Replace('\\', '/');
                 if (!name.StartsWith(PakMountPrefix, StringComparison.Ordinal))
                 {
@@ -61,6 +62,7 @@ public sealed class ModArchive : IDisposable
 
     public static ModArchive Open(string path, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         Stream? source = File.OpenRead(path);
         try
         {
@@ -69,8 +71,9 @@ public sealed class ModArchive : IDisposable
                 using var zip = new ZipArchive(source, ZipArchiveMode.Read);
                 var entry = zip.Entries.FirstOrDefault(candidate =>
                     candidate.Name.EndsWith(".pak", StringComparison.OrdinalIgnoreCase) &&
-                    IsRelativePath(candidate.FullName.Replace('\\', '/')));
-                if (entry is null || entry.Length <= 0 || entry.Length > MaximumZipPakSize)
+                    IsRelativePath(candidate.FullName.Replace('\\', '/')) &&
+                    candidate.Length is > 0 and <= MaximumZipPakSize);
+                if (entry is null)
                 {
                     throw new InvalidDataException("The ZIP does not contain a usable PAK.");
                 }
@@ -117,7 +120,8 @@ public sealed class ModArchive : IDisposable
                 throw new InvalidDataException("Choose a PAK or a ZIP containing a PAK.");
             }
 
-            var archive = new ModArchive(source);
+            cancellationToken.ThrowIfCancellationRequested();
+            var archive = new ModArchive(source, cancellationToken);
             source = null;
             return archive;
         }
