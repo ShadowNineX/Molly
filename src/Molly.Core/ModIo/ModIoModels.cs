@@ -2,6 +2,26 @@ using System.Net;
 
 namespace Molly.Core.ModIo;
 
+public enum ModIoCatalogSort
+{
+    MostDownloaded,
+    TrendingToday,
+    TopRated,
+    RecentlyUpdated,
+    Newest,
+    Relevance,
+}
+
+public enum ModIoApprovalCategory
+{
+    All,
+    Verified,
+    Approved,
+    Sandbox,
+}
+
+public sealed record ModIoCatalogPage(IReadOnlyList<ModIoMod> Mods, int? NextOffset);
+
 public sealed record ModIoMod(
     long Id,
     string Name,
@@ -11,6 +31,17 @@ public sealed record ModIoMod(
     long? LatestFileId,
     string? Version)
 {
+    public Uri? ThumbnailUri =>
+        ThumbnailUrl is { Length: <= 4096 } && Uri.TryCreate(ThumbnailUrl, UriKind.Absolute, out var uri) &&
+        uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort && uri.UserInfo.Length == 0 &&
+        uri.IdnHost.EndsWith(".modcdn.io", StringComparison.OrdinalIgnoreCase) ? uri : null;
+
+    public string? Description { get; init; }
+    public string? Author { get; init; }
+    public DateTimeOffset? UpdatedAt { get; init; }
+    public long? DownloadCount { get; init; }
+    public ModIoApprovalCategory? ApprovalCategory { get; init; }
+
     internal string? ThumbnailUrl { get; init; }
 }
 

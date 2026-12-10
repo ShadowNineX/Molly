@@ -23,7 +23,7 @@
 
                     <SolidColorBrush x:Key="MollyCanvasBrush" Color="#FF211E1C" />
                     <SolidColorBrush x:Key="MollyRailBrush" Color="{StaticResource MollyRailColor}" />
-                    <SolidColorBrush x:Key="MollyPanelBrush" Color="#FF282D2B" />
+                    <SolidColorBrush x:Key="MollyPanelBrush" Color="#FF292622" />
                     <SolidColorBrush x:Key="MollyRuleBrush" Color="#FF46423B" />
                     <SolidColorBrush x:Key="MollyTextBrush" Color="{StaticResource MollyTextColor}" />
                     <SolidColorBrush x:Key="MollySecondaryBrush" Color="{StaticResource MollySecondaryColor}" />
@@ -64,6 +64,7 @@
                     <SolidColorBrush x:Key="MollyDangerBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
+            <CornerRadius x:Key="ControlCornerRadius">6</CornerRadius>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

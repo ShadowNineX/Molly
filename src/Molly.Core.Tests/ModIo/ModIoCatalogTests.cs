@@ -1,0 +1,292 @@
+using System.Net;
+using System.Text;
+using Molly.Core.ModIo;
+
+namespace Molly.Core.Tests.ModIo;
+
+public sealed class ModIoCatalogTests
+{
+    [Theory]
+    [InlineData(ModIoCatalogSort.MostDownloaded, "-downloads_total")]
+    [InlineData(ModIoCatalogSort.TrendingToday, "-downloads_today")]
+    [InlineData(ModIoCatalogSort.TopRated, "-ratings_weighted_aggregate")]
+    [InlineData(ModIoCatalogSort.RecentlyUpdated, "-date_updated")]
+    [InlineData(ModIoCatalogSort.Newest, "-date_live")]
+    [InlineData(ModIoCatalogSort.Relevance, null)]
+    public async Task BrowseSendsSelectedSortAndEscapedQuery(ModIoCatalogSort sort, string? expectedSort)
+    {
+        using var handler = new CatalogHandler(query =>
+        {
+            Assert.Equal("50", query["_limit"]);
+            Assert.Equal("13", query["_offset"]);
+            Assert.Equal("turret%20%26%20flare%2B%23", query["_q"]);
+            Assert.Equal(expectedSort, query.GetValueOrDefault("_sort"));
+            return """{"result_total":14,"data":[{"id":42,"name":"Turret Mod","name_id":"turret-mod"}]}""";
+        });
+        using var client = CreateClient(handler);
+
+        var page = await client.BrowseAsync("  turret & flare+#  ", sort, 13, TestContext.Current.CancellationToken);
+
+        Assert.Equal(42, Assert.Single(page.Mods).Id);
+        Assert.Null(page.NextOffset);
+    }
+
+    [Theory]
+    [InlineData(ModIoCatalogSort.MostDownloaded)]
+    [InlineData(ModIoCatalogSort.Relevance)]
+    public async Task BrowseWithoutSearchTermUsesAllTimeDownloads(ModIoCatalogSort sort)
+    {
+        using var handler = new CatalogHandler(query =>
+        {
+            Assert.Equal("0", query["_offset"]);
+            Assert.Equal("-downloads_total", query["_sort"]);
+            Assert.DoesNotContain("_q", query.Keys);
+            return """{"result_total":1,"data":[{"id":12,"name":"Popular Mod","name_id":"popular-mod"}]}""";
+        });
+        using var client = CreateClient(handler);
+
+        var page = await client.BrowseAsync("  ", sort, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(12, Assert.Single(page.Mods).Id);
+        Assert.Null(page.NextOffset);
+    }
+
+    [Theory]
+    [InlineData(ModIoApprovalCategory.All, null)]
+    [InlineData(ModIoApprovalCategory.Verified, "Verified")]
+    [InlineData(ModIoApprovalCategory.Approved, "Approved")]
+    [InlineData(ModIoApprovalCategory.Sandbox, "Sandbox")]
+    public async Task BrowseCombinesApprovalCategoryWithSearchAndSort(ModIoApprovalCategory category, string? expectedTag)
+    {
+        using var handler = new CatalogHandler(query =>
+        {
+            Assert.Equal("13", query["_offset"]);
+            Assert.Equal("turret%20%26%20flare", query["_q"]);
+            Assert.Equal("-date_updated", query["_sort"]);
+            Assert.Equal(expectedTag, query.GetValueOrDefault("tags-in"));
+            return """{"result_total":14,"data":[{"id":42,"name":"Turret Mod","name_id":"turret-mod"}]}""";
+        });
+        using var client = CreateClient(handler);
+
+        var page = await client.BrowseAsync("turret & flare", ModIoCatalogSort.RecentlyUpdated, category, 13,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(42, Assert.Single(page.Mods).Id);
+        Assert.Null(page.NextOffset);
+    }
+
+    [Theory]
+    [InlineData("null", null)]
+    [InlineData("[]", null)]
+    [InlineData("[{\"name\":\"Auto-Verified\"},{\"name\":\"AimedForApproved\"},{\"name\":\"Sandbox \"}]", null)]
+    [InlineData("[{\"name\":\"Verified\"},{\"name\":\"Approved\"}]", null)]
+    [InlineData("[null,{}, {\"name\":\"vErIfIeD\"},{\"name\":\"VERIFIED\"}]", ModIoApprovalCategory.Verified)]
+    [InlineData("[{\"name\":\"Approved\"},{\"name\":\"Gameplay\"}]", ModIoApprovalCategory.Approved)]
+    [InlineData("[{\"name\":\"Sandbox\"}]", ModIoApprovalCategory.Sandbox)]
+    public async Task BrowseRecognizesOnlyUnambiguousApprovalTags(string tagsJson, ModIoApprovalCategory? expectedCategory)
+    {
+        using var handler = new CatalogHandler(_ => $$"""
+            {"data":[{"id":42,"name":"Turret Mod","name_id":"turret-mod","tags":{{tagsJson}}}]}
+            """);
+        using var client = CreateClient(handler);
+
+        var page = await client.BrowseAsync("", ModIoCatalogSort.MostDownloaded, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(expectedCategory, Assert.Single(page.Mods).ApprovalCategory);
+    }
+
+    [Fact]
+    public async Task BrowseAdvancesPastRowsMissingModMetadata()
+    {
+        using var handler = new CatalogHandler(query => query["_offset"] switch
+        {
+            "8" => """
+                {"result_total":11,"data":[
+                    {"id":12,"name":"Visible Mod","name_id":"visible-mod"},
+                    {"id":13,"name":"Missing slug"}
+                ]}
+                """,
+            "10" => """{"result_total":11,"data":[{"id":14,"name":"Final Mod","name_id":"final-mod"}]}""",
+            _ => throw new InvalidOperationException("Unexpected catalog offset."),
+        });
+        using var client = CreateClient(handler);
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        var firstPage = await client.BrowseAsync("", ModIoCatalogSort.MostDownloaded, 8, cancellationToken);
+        Assert.Equal(12, Assert.Single(firstPage.Mods).Id);
+        var nextOffset = Assert.IsType<int>(firstPage.NextOffset);
+        Assert.Equal(10, nextOffset);
+
+        var finalPage = await client.BrowseAsync("", ModIoCatalogSort.MostDownloaded, nextOffset, cancellationToken);
+        Assert.Equal(14, Assert.Single(finalPage.Mods).Id);
+        Assert.Null(finalPage.NextOffset);
+    }
+
+    [Fact]
+    public async Task BrowseStopsOnEmptyServerPageEvenIfTotalIsStale()
+    {
+        using var handler = new CatalogHandler(_ => """{"result_total":900,"data":[]}""");
+        using var client = CreateClient(handler);
+
+        var page = await client.BrowseAsync("", ModIoCatalogSort.MostDownloaded, 50, TestContext.Current.CancellationToken);
+
+        Assert.Empty(page.Mods);
+        Assert.Null(page.NextOffset);
+    }
+
+    [Theory]
+    [InlineData(49, null)]
+    [InlineData(50, 50)]
+    public async Task BrowseInfersContinuationFromPageSizeWithoutTotal(int rowCount, int? expectedOffset)
+    {
+        const string mod = """{"id":10,"name":"Catalog Mod","name_id":"catalog-mod"}""";
+        var rows = string.Join(',', Enumerable.Repeat(mod, rowCount));
+        using var handler = new CatalogHandler(_ => $$"""{"data":[{{rows}}]}""");
+        using var client = CreateClient(handler);
+
+        var page = await client.BrowseAsync("", ModIoCatalogSort.MostDownloaded, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(rowCount, page.Mods.Count);
+        Assert.Equal(expectedOffset, page.NextOffset);
+    }
+
+    [Fact]
+    public async Task SearchPagePreservesDefaultSearchOrder()
+    {
+        using var handler = new CatalogHandler(query =>
+        {
+            Assert.Equal("9", query["_offset"]);
+            Assert.Equal("turret", query["_q"]);
+            Assert.DoesNotContain("_sort", query.Keys);
+            return """{"result_total":10,"data":[{"id":42,"name":"Turret Mod","name_id":"turret-mod"}]}""";
+        });
+        using var client = CreateClient(handler);
+
+        var mods = await client.SearchPageAsync("turret", 9, TestContext.Current.CancellationToken);
+
+        Assert.Equal(42, Assert.Single(mods).Id);
+    }
+
+    [Fact]
+    public async Task BrowseReturnsThumbnailAndPlaintextDetailsFromCatalogResponse()
+    {
+        using var handler = new CatalogHandler(_ => """
+            {"result_total":1,"data":[{
+                "id":42,
+                "name":"Turret Mod",
+                "name_id":"turret-mod",
+                "summary":"Updates turrets.",
+                "description":"<p>Updates turrets.</p>",
+                "description_plaintext":"  Updates turrets.\nAdds new flare effects.  ",
+                "submitted_by":{"username":"  Bosco Pilot  "},
+                "logo":{"thumb_320x180":"https://assets.modcdn.io/turret.png"},
+                "date_updated":1704067200,
+                "stats":{"downloads_total":428},
+                "modfile":{"id":123,"version":"2.0"}
+            }]}
+            """);
+        using var client = CreateClient(handler);
+
+        var page = await client.BrowseAsync("", ModIoCatalogSort.MostDownloaded, cancellationToken: TestContext.Current.CancellationToken);
+
+        var mod = Assert.Single(page.Mods);
+        Assert.Equal(new Uri("https://assets.modcdn.io/turret.png"), mod.ThumbnailUri);
+        Assert.Equal("Updates turrets.\nAdds new flare effects.", mod.Description);
+        Assert.Equal("Bosco Pilot", mod.Author);
+        Assert.Equal(new DateTimeOffset(2024, 1, 1, 0, 0, 0, TimeSpan.Zero), mod.UpdatedAt);
+        Assert.Equal(428L, mod.DownloadCount);
+        Assert.Equal(123L, mod.LatestFileId);
+    }
+
+    [Theory]
+    [InlineData("http://assets.modcdn.io/thumbnail.png")]
+    [InlineData("https://assets.modcdn.io:8443/thumbnail.png")]
+    [InlineData("https://picture@assets.modcdn.io/thumbnail.png")]
+    [InlineData("https://assets.modcdn.io.example.com/thumbnail.png")]
+    [InlineData("https://notmodcdn.io/thumbnail.png")]
+    public async Task BrowseHidesUntrustedThumbnailUris(string thumbnailUrl)
+    {
+        using var handler = new CatalogHandler(_ => $$$"""
+            {"data":[{"id":42,"name":"Turret Mod","name_id":"turret-mod","logo":{"thumb_320x180":"{{{thumbnailUrl}}}"}}]}
+            """);
+        using var client = CreateClient(handler);
+
+        var page = await client.BrowseAsync("", ModIoCatalogSort.MostDownloaded, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Null(Assert.Single(page.Mods).ThumbnailUri);
+    }
+
+    [Fact]
+    public async Task BrowseLeavesUnavailableDetailsAbsent()
+    {
+        using var handler = new CatalogHandler(_ => """
+            {"data":[{
+                "id":42,
+                "name":"Turret Mod",
+                "name_id":"turret-mod",
+                "description":"<p>HTML-only details</p>",
+                "submitted_by":{"username":" "},
+                "date_updated":253402300800,
+                "stats":{"downloads_total":-1}
+            }]}
+            """);
+        using var client = CreateClient(handler);
+
+        var page = await client.BrowseAsync("", ModIoCatalogSort.MostDownloaded, cancellationToken: TestContext.Current.CancellationToken);
+
+        var mod = Assert.Single(page.Mods);
+        Assert.Null(mod.ThumbnailUri);
+        Assert.Null(mod.Description);
+        Assert.Null(mod.Author);
+        Assert.Null(mod.UpdatedAt);
+        Assert.Null(mod.DownloadCount);
+    }
+
+    [Fact]
+    public async Task BrowsePreservesTheFullDescriptionAndBoundsTheAuthor()
+    {
+        var descriptionPrefix = new string('d', 16_383);
+        var authorPrefix = new string('a', 127);
+        using var handler = new CatalogHandler(_ => $$"""
+            {"data":[{
+                "id":42,
+                "name":"Turret Mod",
+                "name_id":"turret-mod",
+                "description_plaintext":" {{descriptionPrefix}}\uD83D\uDE80 More details. ",
+                "submitted_by":{"username":" {{authorPrefix}}\uD83D\uDE80too-long "}
+            }]}
+            """);
+        using var client = CreateClient(handler);
+
+        var page = await client.BrowseAsync("", ModIoCatalogSort.MostDownloaded, cancellationToken: TestContext.Current.CancellationToken);
+
+        var mod = Assert.Single(page.Mods);
+        Assert.Equal(descriptionPrefix + "🚀 More details.", mod.Description);
+        Assert.Equal(authorPrefix, mod.Author);
+    }
+
+    private static ModIoClient CreateClient(CatalogHandler handler) =>
+        new(new ModIoCredential(ModIoCredentialKind.OAuthToken, "fixture-value"), null, handler);
+
+    private sealed class CatalogHandler(Func<Dictionary<string, string>, string> respond) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var uri = Assert.IsType<Uri>(request.RequestUri, exactMatch: false);
+            Assert.Equal(HttpMethod.Get, request.Method);
+            Assert.Equal("api.mod.io", uri.Host);
+            Assert.Equal("/v1/games/2475/mods", uri.AbsolutePath);
+            Assert.Equal("windows", Assert.Single(request.Headers.GetValues("X-Modio-Platform")));
+            Assert.Equal("Bearer", request.Headers.Authorization?.Scheme);
+            Assert.Equal("fixture-value", request.Headers.Authorization?.Parameter);
+
+            var query = uri.Query[1..].Split('&')
+                .Select(argument => argument.Split('=', 2))
+                .ToDictionary(parts => parts[0], parts => parts[1], StringComparer.Ordinal);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(respond(query), Encoding.UTF8, "application/json"),
+            });
+        }
+    }
+}

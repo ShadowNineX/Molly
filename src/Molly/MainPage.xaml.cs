@@ -1,7 +1,9 @@
 using System.ComponentModel;
+using System.Numerics;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
 using Microsoft.Windows.Storage.Pickers;
 using Molly.Core.ModIo;
 using Molly.Presentation;
@@ -14,6 +16,7 @@ public sealed partial class MainPage : Page
     private bool _pageLoaded;
     private bool _handlingAction;
     private DispatcherQueueTimer? _gameStateTimer;
+    private UserControl? _activeSection;
 
     public MainPage()
     {
@@ -34,7 +37,6 @@ public sealed partial class MainPage : Page
 
         _pageLoaded = true;
         ViewModel.PropertyChanged += OnViewModelChanged;
-        ViewModel.SearchResults.CollectionChanged += OnSearchResultsChanged;
         UpdateViewport(Shell.ActualWidth, Shell.ActualHeight);
         if (!_initialized)
         {
@@ -66,7 +68,6 @@ public sealed partial class MainPage : Page
         _gameStateTimer?.Stop();
         ViewModel.StopLobbyReporting();
         ViewModel.PropertyChanged -= OnViewModelChanged;
-        ViewModel.SearchResults.CollectionChanged -= OnSearchResultsChanged;
     }
 
     private void OnGameStateTimerTick(DispatcherQueueTimer sender, object args) => ViewModel.RefreshGameState();
@@ -86,13 +87,43 @@ public sealed partial class MainPage : Page
 
     private void SelectSection(UserControl section)
     {
+        bool animate = _activeSection is not null && !ReferenceEquals(_activeSection, section) &&
+            new Windows.UI.ViewManagement.UISettings().AnimationsEnabled;
+        _activeSection = section;
         ModsNavigation.IsChecked = ReferenceEquals(section, Mods);
         CatalogNavigation.IsChecked = ReferenceEquals(section, Catalog);
         SettingsNavigation.IsChecked = ReferenceEquals(section, Settings);
         Mods.Visibility = ShowWhen(ModsNavigation.IsChecked == true);
         Catalog.Visibility = ShowWhen(CatalogNavigation.IsChecked == true);
         Settings.Visibility = ShowWhen(SettingsNavigation.IsChecked == true);
+        if (animate) AnimateSection(section);
         RefreshControls();
+    }
+
+    private static void AnimateSection(UserControl section)
+    {
+        ElementCompositionPreview.SetIsTranslationEnabled(section, true);
+        var visual = ElementCompositionPreview.GetElementVisual(section);
+        var compositor = visual.Compositor;
+        var easing = compositor.CreateCubicBezierEasingFunction(new Vector2(0.2f, 0.7f), new Vector2(0.3f, 1f));
+        var duration = TimeSpan.FromMilliseconds(165);
+
+        var fade = compositor.CreateScalarKeyFrameAnimation();
+        fade.Target = nameof(visual.Opacity);
+        fade.Duration = duration;
+        fade.InsertKeyFrame(0, 0.76f);
+        fade.InsertKeyFrame(1, 1, easing);
+
+        var slide = compositor.CreateVector3KeyFrameAnimation();
+        slide.Target = "Translation";
+        slide.Duration = duration;
+        slide.InsertKeyFrame(0, new Vector3(8, 0, 0));
+        slide.InsertKeyFrame(1, Vector3.Zero, easing);
+
+        var animations = compositor.CreateAnimationGroup();
+        animations.Add(fade);
+        animations.Add(slide);
+        visual.StartAnimationGroup(animations);
     }
 
     internal async Task<long?> ChooseRemoteFileAsync(ModIoMod mod, IReadOnlyList<ModIoFile> files,
@@ -220,9 +251,6 @@ public sealed partial class MainPage : Page
         RefreshOnDispatcher(e.PropertyName == nameof(MainPageViewModel.ProfileMods));
     }
 
-    private void OnSearchResultsChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) =>
-        RefreshOnDispatcher(refreshMods: false);
-
     private void RefreshOnDispatcher(bool refreshMods)
     {
         if (DispatcherQueue.HasThreadAccess) Refresh();
@@ -241,10 +269,6 @@ public sealed partial class MainPage : Page
 
         bool busy = _handlingAction || ViewModel.IsBusy;
         bool hasCredentials = ViewModel.HasOAuthToken || ViewModel.HasApiKey;
-        SteamState.Text = !ViewModel.HasInstallation
-            ? "Choose the game path"
-            : ViewModel.IsGameRunning ? "Game running" : "Ready";
-
         Mods.RefreshControls(busy, hasCredentials);
         Catalog.RefreshControls(busy, hasCredentials);
         Settings.RefreshControls(busy);
@@ -266,12 +290,11 @@ public sealed partial class MainPage : Page
         ModsNavigationLabel.Visibility = ShowWhen(!compactRail);
         CatalogNavigationLabel.Visibility = ShowWhen(!compactRail);
         SettingsNavigationLabel.Visibility = ShowWhen(!compactRail);
-        InstallationShortcutLabel.Visibility = ShowWhen(!compactRail);
 
         bool shortViewport = height is > 0 and < 460;
         double gutter = width < 700 ? 16 : 30;
         Mods.UpdateViewport(width, gutter, shortViewport);
-        Catalog.UpdateViewport(gutter, shortViewport);
+        Catalog.UpdateViewport(width, gutter, shortViewport);
         Settings.UpdateViewport(gutter, shortViewport);
         StatusText.Margin = new Thickness(gutter, shortViewport ? 7 : 10, gutter, shortViewport ? 8 : 11);
     }

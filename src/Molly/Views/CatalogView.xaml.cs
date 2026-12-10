@@ -1,102 +1,360 @@
+using System.Net;
+using System.Text.Json;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Molly.Core.ModIo;
+using Molly.Presentation;
 using VirtualKey = Windows.System.VirtualKey;
+using VirtualKeyModifiers = Windows.System.VirtualKeyModifiers;
 
 namespace Molly.Views;
 
 public sealed partial class CatalogView : UserControl
 {
     private MainPage? _owner;
-    private bool _hasSearched;
+    private bool _hasCredentials;
+    private bool _requestedLiveCatalog;
+    private bool _catalogLoaded;
+    private bool _catalogFailed;
+    private bool _catalogAuthRejected;
+    private CancellationTokenSource? _catalogRequest;
+    private int? _nextCatalogOffset;
+    private ModIoApprovalCategory _approvalCategory;
+    private string _lastTypedQuery = string.Empty;
+    private IReadOnlyList<CatalogEntry> _liveEntries = Array.Empty<CatalogEntry>();
+    private (ModIoCatalogSort Sort, ModIoApprovalCategory Category, IReadOnlyList<CatalogEntry> Entries, int? NextOffset)? _defaultCatalog;
 
     public CatalogView()
     {
         InitializeComponent();
+        Unloaded += (_, _) => CancelCatalogRequest();
+        CatalogList.Loaded += (_, _) => UpdateCardSize(CatalogList.ActualWidth);
+        var focusSearch = new KeyboardAccelerator { Key = VirtualKey.F, Modifiers = VirtualKeyModifiers.Control };
+        focusSearch.Invoked += (_, args) =>
+        {
+            if (Visibility != Visibility.Visible) return;
+            FocusSearch();
+            args.Handled = true;
+        };
+        KeyboardAccelerators.Add(focusSearch);
     }
 
     internal void Initialize(MainPage owner)
     {
         _owner = owner;
-        CatalogList.ItemsSource = owner.ViewModel.SearchResults;
+        CatalogList.ItemsSource = _liveEntries;
     }
 
     internal void RefreshControls(bool busy, bool hasCredentials)
     {
-        if (_owner is not { } owner)
+        if (_owner is null)
         {
             return;
         }
 
-        CatalogEmptyState.Visibility = owner.ViewModel.SearchResults.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        CatalogCredentialsButton.Visibility = hasCredentials ? Visibility.Collapsed : Visibility.Visible;
-        CatalogEmptyTitle.Text = !hasCredentials ? "Connect to mod.io" : _hasSearched ? "No results to display" : "Find a mod";
-        CatalogEmptyText.Text = !hasCredentials
-            ? "Save a read-only OAuth token or an API key to browse Deep Rock Galactic mods."
-            : _hasSearched ? "Try a different search, or clear the search field to browse." : "Search by name, or run an empty search to browse.";
+        if (_hasCredentials && !hasCredentials)
+        {
+            CancelCatalogRequest();
+            _requestedLiveCatalog = false;
+            _catalogLoaded = false;
+            _catalogFailed = false;
+            _catalogAuthRejected = false;
+            _liveEntries = Array.Empty<CatalogEntry>();
+            _defaultCatalog = null;
+            _nextCatalogOffset = null;
+        }
+        _hasCredentials = hasCredentials;
 
-        SearchButton.IsEnabled = !busy && hasCredentials;
+        var entries = _liveEntries;
+        if (!ReferenceEquals(CatalogList.ItemsSource, entries))
+        {
+            CatalogList.ItemsSource = entries;
+            UpdateCardSize(CatalogList.ActualWidth);
+        }
+
+        var searching = _catalogRequest is not null;
+        var needsKey = !hasCredentials || _catalogAuthRejected;
+        CatalogSectionTitle.Text = $"{entries.Count} {(entries.Count == 1 ? "mod" : "mods")}";
+        CatalogSectionTitle.Visibility = ShowWhen(_catalogLoaded && entries.Count > 0);
+        CatalogCredentialsButton.Visibility = ShowWhen(needsKey);
+        CatalogCredentialsButton.IsEnabled = !busy;
+        CatalogFeedback.Text = searching ? "Loading mods…" : _catalogFailed && !needsKey ? "Could not load mod.io. Try Search again." : string.Empty;
+        CatalogFeedback.Visibility = ShowWhen(CatalogFeedback.Text.Length > 0);
+        CatalogEmptyState.Visibility = ShowWhen(!searching && (needsKey || entries.Count == 0));
+        CatalogEmptyTitle.Text = needsKey ? "Connect to mod.io" : _catalogFailed ? "Mods could not load" : "No matching mods";
+        CatalogEmptyHint.Text = _catalogAuthRejected
+            ? "mod.io rejected the saved key or token. Enter a valid API key to try again."
+            : needsKey ? "Enter an API key to browse and search mods. You can also use a read-only OAuth token from Settings."
+            : _catalogFailed ? "Check your connection, then try Search again." : "Try another search or choose a different category.";
+        ClearCatalogButton.Visibility = ShowWhen(!needsKey && !_catalogFailed);
+        ClearCatalogButton.Content = CatalogSearchInput.Text.Length > 0 ? "Clear search" : "Show all mods";
+        LoadMoreModsButton.Visibility = ShowWhen(!needsKey && _nextCatalogOffset.HasValue);
+        LoadMoreModsButton.IsEnabled = !busy && !searching;
+        SearchButton.IsEnabled = !busy;
+        CatalogSearchInput.IsEnabled = !busy;
+        CatalogSortSelector.IsEnabled = !busy && !needsKey;
+        AllCategoriesButton.IsEnabled = !busy && !needsKey;
+        VerifiedCategoryButton.IsEnabled = !busy && !needsKey;
+        ApprovedCategoryButton.IsEnabled = !busy && !needsKey;
+        SandboxCategoryButton.IsEnabled = !busy && !needsKey;
+        CatalogList.Visibility = ShowWhen(!needsKey);
         CatalogList.IsEnabled = !busy;
+
+        if (hasCredentials && !busy && !_requestedLiveCatalog && Visibility == Visibility.Visible)
+        {
+            _requestedLiveCatalog = DispatcherQueue.TryEnqueue(StartInitialBrowse);
+        }
     }
 
-    internal void UpdateViewport(double gutter, bool shortViewport)
+    internal void UpdateViewport(double width, double gutter, bool shortViewport)
     {
         CatalogTitle.Margin = new Thickness(gutter, shortViewport ? 13 : 25, gutter, shortViewport ? 11 : 22);
         CatalogTitle.FontSize = shortViewport ? 27 : 33;
         CatalogContent.Margin = new Thickness(gutter, 0, gutter, shortViewport ? 8 : 14);
-        CatalogEmptyState.Padding = new Thickness(shortViewport ? 16 : 28);
+        CatalogEmptyState.Padding = new Thickness(0, shortViewport ? 8 : 14, 12, 14);
+        bool stackSort = width is > 0 and < 610;
+        Grid.SetRow(CatalogSortSelector, stackSort ? 1 : 0);
+        Grid.SetColumn(CatalogSortSelector, stackSort ? 0 : 2);
+        Grid.SetColumnSpan(CatalogSortSelector, stackSort ? 3 : 1);
     }
 
     internal void FocusSearch() => CatalogSearchInput.Focus(FocusState.Programmatic);
 
-    private void ShowSettings(object sender, RoutedEventArgs e) => _owner?.NavigateToSettings();
+    private void OnCatalogGridSizeChanged(object sender, SizeChangedEventArgs e) => UpdateCardSize(e.NewSize.Width);
 
-    private async void SearchCatalog(object sender, RoutedEventArgs e) => await SearchAsync();
+    private void UpdateCardSize(double width)
+    {
+        if (width <= 0 || CatalogList.ItemsPanelRoot is not ItemsWrapGrid panel) return;
+
+        const double minimumCardWidth = 215;
+        var available = Math.Max(1, width - 12);
+        var columns = Math.Max(1, (int)Math.Floor(available / minimumCardWidth));
+        var cardWidth = Math.Floor(available / columns);
+        panel.ItemWidth = cardWidth;
+        panel.ItemHeight = Math.Ceiling(84 + Math.Max(0, cardWidth - 22) * 9 / 16);
+    }
+
+    private async void StartInitialBrowse()
+    {
+        if (!_hasCredentials || Visibility != Visibility.Visible || _owner is not { CanShowDialog: true })
+        {
+            _requestedLiveCatalog = false;
+            return;
+        }
+
+        await SearchAsync();
+    }
+
+    private async void SearchCatalog(object sender, RoutedEventArgs e) => await SubmitSearchAsync();
+
+    private async void EnterCatalogApiKey(object sender, RoutedEventArgs e) => await PromptForApiKeyAsync();
+
+    private async void OnCatalogQueryChanged(object sender, TextChangedEventArgs e)
+    {
+        var query = CatalogSearchInput.Text.Trim();
+        if (string.Equals(query, _lastTypedQuery, StringComparison.Ordinal)) return;
+
+        _lastTypedQuery = query;
+        await SearchAsync(debounce: true);
+    }
+
+    private async void OnApprovalCategoryChanged(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ToggleButton { Tag: string value } || !Enum.TryParse<ModIoApprovalCategory>(value, out var category)) return;
+
+        SetApprovalCategory(category);
+        await SearchAsync();
+    }
+
+    private void SetApprovalCategory(ModIoApprovalCategory category)
+    {
+        _approvalCategory = category;
+        AllCategoriesButton.IsChecked = category == ModIoApprovalCategory.All;
+        VerifiedCategoryButton.IsChecked = category == ModIoApprovalCategory.Verified;
+        ApprovedCategoryButton.IsChecked = category == ModIoApprovalCategory.Approved;
+        SandboxCategoryButton.IsChecked = category == ModIoApprovalCategory.Sandbox;
+    }
+
+    private async void OnCatalogSortChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_hasCredentials) await SearchAsync();
+    }
+
+    private async void LoadMoreMods(object sender, RoutedEventArgs e) => await SearchAsync(loadMore: true);
+
+    private async void ClearCatalogSearch(object sender, RoutedEventArgs e)
+    {
+        if (CatalogSearchInput.Text.Length > 0)
+        {
+            ClearSearch();
+            return;
+        }
+
+        SetApprovalCategory(ModIoApprovalCategory.All);
+        await SearchAsync();
+    }
 
     private async void OnCatalogKeyDown(object sender, KeyRoutedEventArgs e)
     {
         if (e.Key == VirtualKey.Enter)
         {
             e.Handled = true;
-            await SearchAsync();
+            await SubmitSearchAsync();
+        }
+        else if (e.Key == VirtualKey.Escape && CatalogSearchInput.Text.Length > 0)
+        {
+            e.Handled = true;
+            ClearSearch();
         }
     }
 
-    private async Task SearchAsync()
+    private void ClearSearch()
     {
-        if (_owner is not { } owner)
+        CatalogSearchInput.Text = string.Empty;
+        FocusSearch();
+    }
+
+    private async Task SubmitSearchAsync()
+    {
+        if (_hasCredentials) await SearchAsync();
+        if (!_hasCredentials || _catalogAuthRejected) await PromptForApiKeyAsync();
+    }
+
+    private async Task PromptForApiKeyAsync()
+    {
+        if (_owner is not { CanShowDialog: true } owner) return;
+
+        CancelCatalogRequest();
+        var query = CatalogSearchInput.Text.Trim();
+        var sort = (ModIoCatalogSort)Math.Max(0, CatalogSortSelector.SelectedIndex);
+        var category = _approvalCategory;
+        await owner.RunAsync(async () =>
+        {
+            var prompt = new ModIoApiKeyDialog(async (key, cancellationToken) =>
+            {
+                var page = await owner.ViewModel.ConnectCatalogWithApiKeyAsync(key, query, sort, category, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                ApplyCatalogPage(page, query, sort, category, append: false);
+                _requestedLiveCatalog = true;
+            }) { XamlRoot = XamlRoot };
+            await prompt.ShowAsync();
+        }, "Molly could not open the mod.io connection prompt.");
+    }
+
+    private async Task SearchAsync(bool debounce = false, bool loadMore = false)
+    {
+        if (_owner is not { } owner || !_hasCredentials || Visibility != Visibility.Visible ||
+            (debounce && _catalogAuthRejected))
         {
             return;
         }
 
-        _hasSearched = true;
-        await owner.RunAsync(
-            () => owner.ViewModel.SearchAsync(CatalogSearchInput.Text.Trim()),
-            "Molly could not search mod.io. Check your connection and credentials, then try again.");
+        int offset = loadMore ? _nextCatalogOffset.GetValueOrDefault() : 0;
+        if (loadMore && (offset == 0 || _catalogRequest is not null)) return;
+
+        var query = CatalogSearchInput.Text.Trim();
+        var sort = (ModIoCatalogSort)Math.Max(0, CatalogSortSelector.SelectedIndex);
+        var category = _approvalCategory;
+        if (!loadMore)
+        {
+            _nextCatalogOffset = null;
+            if (query.Length == 0 && _defaultCatalog is { } cached && cached.Sort == sort && cached.Category == category)
+            {
+                _liveEntries = cached.Entries;
+                _nextCatalogOffset = cached.NextOffset;
+            }
+        }
+
+        CancelCatalogRequest();
+        _catalogFailed = false;
+        _requestedLiveCatalog = true;
+        using var request = new CancellationTokenSource();
+        _catalogRequest = request;
+        owner.RefreshControls();
+        try
+        {
+            if (debounce) await Task.Delay(TimeSpan.FromMilliseconds(400), request.Token);
+
+            var page = await owner.ViewModel.FetchCatalogPageAsync(query, sort, category, offset, request.Token);
+            request.Token.ThrowIfCancellationRequested();
+            ApplyCatalogPage(page, query, sort, category, loadMore);
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (Exception exception) when (exception is HttpRequestException or JsonException or IOException or
+            UnauthorizedAccessException or InvalidOperationException or OperationCanceledException)
+        {
+            if (!request.IsCancellationRequested)
+            {
+                _catalogFailed = true;
+                _catalogAuthRejected = exception is ModIoException { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden };
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(_catalogRequest, request))
+            {
+                _catalogRequest = null;
+                owner.RefreshControls();
+            }
+        }
     }
 
-    private async void AddCatalogMod(object sender, RoutedEventArgs e)
+    private void ApplyCatalogPage(ModIoCatalogPage page, string query, ModIoCatalogSort sort,
+        ModIoApprovalCategory category, bool append)
     {
-        if (_owner is not { } owner || sender is not Button { DataContext: ModIoMod mod })
+        var entries = page.Mods.Select(mod => new CatalogEntry(mod));
+        _liveEntries = (append ? _liveEntries.Concat(entries) : entries).DistinctBy(entry => entry.Remote.Id).ToArray();
+        _nextCatalogOffset = page.NextOffset;
+        _catalogLoaded = true;
+        _catalogFailed = false;
+        _catalogAuthRejected = false;
+        if (query.Length == 0) _defaultCatalog = (sort, category, _liveEntries, _nextCatalogOffset);
+    }
+
+    private void CancelCatalogRequest()
+    {
+        var previous = _catalogRequest;
+        _catalogRequest = null;
+        previous?.Cancel();
+    }
+
+    private async void OnCatalogEntryClicked(object sender, ItemClickEventArgs e)
+    {
+        if (_owner is not { } owner || e.ClickedItem is not CatalogEntry entry)
         {
             return;
         }
 
         await owner.RunAsync(async () =>
         {
-            IReadOnlyList<ModIoFile> files = await owner.ViewModel.GetRemoteFilesAsync(mod.Id);
+            var dialog = new ModDetailsDialog(entry, owner.ViewModel.HasOAuthToken) { XamlRoot = XamlRoot };
+            var action = await dialog.ShowAsync();
+            if (action == ContentDialogResult.Secondary)
+            {
+                if (!await Windows.System.Launcher.LaunchUriAsync(entry.ProfileUrl))
+                {
+                    owner.ViewError = "Windows could not open this mod’s website.";
+                }
+                return;
+            }
+
+            if (action != ContentDialogResult.Primary) return;
+            var (remote, files) = await owner.ViewModel.GetRemoteVersionsAsync(entry.Remote.Id);
             if (files.Count == 0)
             {
                 owner.ViewError = "This mod has no available Windows files.";
                 return;
             }
 
-            long? fileId = await owner.ChooseRemoteFileAsync(mod, files, "Add selected file");
+            long? fileId = await owner.ChooseRemoteFileAsync(remote, files, "Add selected file");
             if (fileId is long selectedFileId)
             {
-                await owner.ViewModel.AddRemoteAsync(mod.Id, selectedFileId);
+                await owner.ViewModel.AddRemoteAsync(entry.Remote.Id, selectedFileId);
             }
-        }, "Molly could not retrieve or download this mod’s files. Check your connection and mod.io credentials.");
+        }, "Molly could not open the mod or load its files. Check your connection and mod.io credentials.");
     }
+
+    private static Visibility ShowWhen(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
 }

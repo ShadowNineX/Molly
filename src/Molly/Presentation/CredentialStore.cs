@@ -10,7 +10,7 @@ internal sealed class CredentialStore(string directory)
 {
     public bool Contains(ModIoCredentialKind kind) => File.Exists(GetPath(kind));
 
-    public async Task StoreAsync(ModIoCredentialKind kind, string value)
+    public async Task StoreAsync(ModIoCredentialKind kind, string value, CancellationToken cancellationToken = default)
     {
         _ = new ModIoCredential(kind, value);
         Directory.CreateDirectory(directory);
@@ -22,7 +22,8 @@ internal sealed class CredentialStore(string directory)
             var protector = new DataProtectionProvider("LOCAL=user");
             var protectedBuffer = await protector.ProtectAsync(CryptographicBuffer.CreateFromByteArray(plain));
             CryptographicBuffer.CopyToByteArray(protectedBuffer, out var protectedBytes);
-            await File.WriteAllBytesAsync(temporaryPath, protectedBytes);
+            await File.WriteAllBytesAsync(temporaryPath, protectedBytes, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
             File.Move(temporaryPath, path, overwrite: true);
         }
         finally

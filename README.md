@@ -48,6 +48,18 @@ Open **Profile files** next to **New profile**.
 Both formats refer to local PAK and ZIP files by filename and, when available, a
 content hash. Molly reuses matching local cache entries or asks for the archive.
 
+## Browse mod.io
+
+Browse prompts for an API key before loading the live mod.io catalog. Molly
+validates the key and resumes the search that opened the prompt. You can also
+use a read-only OAuth token from Settings. The grid fits the window, starts
+with the most downloaded mods, and supports other sorts and DRG approval
+filters. Select a mod to see its description, author, and available file details.
+
+If a download requires OAuth, Molly saves the mod selection and the versions
+it has resolved. Add the token and select **Apply mods** to finish downloading
+the loadout and its missing dependencies.
+
 ## App updates
 
 Signed installations check [Molly’s GitHub Releases](https://github.com/ShadowNineX/Molly/releases)

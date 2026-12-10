@@ -16,6 +16,62 @@ public sealed partial record SteamInstallation(string GamePakPath, string? Steam
 
     public string PackageDirectory => Path.GetDirectoryName(GamePakPath)!;
 
+    public static string FormatPathForDisplay(string path)
+    {
+        var fullPath = Path.GetFullPath(path);
+        var root = Path.GetPathRoot(fullPath)!;
+        var formatted = root;
+        if (OperatingSystem.IsWindows())
+        {
+            var driveIndex = root.StartsWith(@"\\?\", StringComparison.Ordinal) ||
+                root.StartsWith(@"\\.\", StringComparison.Ordinal) ? 4 : 0;
+            if (root.Length > driveIndex + 1 && char.IsAsciiLetter(root[driveIndex]) && root[driveIndex + 1] == ':')
+            {
+                formatted = root[..driveIndex] + char.ToUpperInvariant(root[driveIndex]) + root[(driveIndex + 1)..];
+            }
+        }
+
+        var options = new EnumerationOptions
+        {
+            MatchCasing = MatchCasing.CaseInsensitive,
+            AttributesToSkip = 0,
+            IgnoreInaccessible = true,
+        };
+        var segments = fullPath[root.Length..].Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
+            StringSplitOptions.RemoveEmptyEntries);
+        foreach (var segment in segments)
+        {
+            formatted = Path.Combine(formatted, GetDisplayName(formatted, segment, options));
+        }
+
+        return Path.EndsInDirectorySeparator(fullPath) && !Path.EndsInDirectorySeparator(formatted)
+            ? formatted + Path.DirectorySeparatorChar
+            : formatted;
+    }
+
+    private static string GetDisplayName(string directory, string segment, EnumerationOptions options)
+    {
+        try
+        {
+            string? firstMatch = null;
+            var ambiguous = false;
+            foreach (var entry in new DirectoryInfo(directory).EnumerateFileSystemInfos(segment, options))
+            {
+                if (entry.Name.Equals(segment, StringComparison.Ordinal)) return segment;
+                if (!entry.Name.Equals(segment, StringComparison.OrdinalIgnoreCase)) continue;
+
+                ambiguous |= firstMatch is not null;
+                firstMatch ??= entry.Name;
+            }
+
+            return ambiguous ? segment : firstMatch ?? segment;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return segment;
+        }
+    }
+
     [SupportedOSPlatform("windows")]
     public static SteamInstallation? Discover()
     {

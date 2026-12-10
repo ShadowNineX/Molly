@@ -12,6 +12,12 @@ public sealed partial class ModIoClient : IDisposable
 
     private const int PageSize = 100;
     private static readonly Uri ApiBase = new("https://api.mod.io/v1/");
+    private static readonly Dictionary<string, ModIoApprovalCategory> ApprovalCategories = new(StringComparer.OrdinalIgnoreCase)
+    {
+        [nameof(ModIoApprovalCategory.Verified)] = ModIoApprovalCategory.Verified,
+        [nameof(ModIoApprovalCategory.Approved)] = ModIoApprovalCategory.Approved,
+        [nameof(ModIoApprovalCategory.Sandbox)] = ModIoApprovalCategory.Sandbox,
+    };
     private static readonly SocketsHttpHandler SharedHandler = new()
     {
         AllowAutoRedirect = false,
@@ -52,18 +58,72 @@ public sealed partial class ModIoClient : IDisposable
         int offset,
         CancellationToken cancellationToken = default)
     {
+        var page = await BrowseAsync(query, ModIoCatalogSort.Relevance, offset, cancellationToken)
+            .ConfigureAwait(false);
+        return page.Mods;
+    }
+
+    public Task<ModIoCatalogPage> BrowseAsync(
+        string query,
+        ModIoCatalogSort sort,
+        int offset = 0,
+        CancellationToken cancellationToken = default) =>
+        BrowseAsync(query, sort, ModIoApprovalCategory.All, offset, cancellationToken);
+
+    public async Task<ModIoCatalogPage> BrowseAsync(
+        string query,
+        ModIoCatalogSort sort,
+        ModIoApprovalCategory category,
+        int offset = 0,
+        CancellationToken cancellationToken = default)
+    {
         ArgumentNullException.ThrowIfNull(query);
         ArgumentOutOfRangeException.ThrowIfNegative(offset);
 
-        const int searchPageSize = 50;
+        const int catalogPageSize = 50;
         var term = query.Trim();
+        var sortField = sort switch
+        {
+            ModIoCatalogSort.MostDownloaded => "-downloads_total",
+            ModIoCatalogSort.TrendingToday => "-downloads_today",
+            ModIoCatalogSort.TopRated => "-ratings_weighted_aggregate",
+            ModIoCatalogSort.RecentlyUpdated => "-date_updated",
+            ModIoCatalogSort.Newest => "-date_live",
+            ModIoCatalogSort.Relevance => term.Length == 0 ? "-downloads_total" : null,
+            _ => throw new ArgumentOutOfRangeException(nameof(sort)),
+        };
+        var categoryTag = category switch
+        {
+            ModIoApprovalCategory.All => null,
+            ModIoApprovalCategory.Verified or ModIoApprovalCategory.Approved or ModIoApprovalCategory.Sandbox => category.ToString(),
+            _ => throw new ArgumentOutOfRangeException(nameof(category)),
+        };
+
         var relativeUrl = FormattableString.Invariant(
-            $"games/{DeepRockGalacticGameId}/mods?_limit={searchPageSize}&_offset={offset}");
-        relativeUrl += term.Length == 0 ? "&_sort=-downloads_total" : "&_q=" + Uri.EscapeDataString(term);
+            $"games/{DeepRockGalacticGameId}/mods?_limit={catalogPageSize}&_offset={offset}");
+        if (term.Length > 0)
+        {
+            relativeUrl += "&_q=" + Uri.EscapeDataString(term);
+        }
+
+        if (sortField is not null)
+        {
+            relativeUrl += "&_sort=" + sortField;
+        }
+
+        if (categoryTag is not null)
+        {
+            relativeUrl += "&tags-in=" + categoryTag;
+        }
 
         var page = await GetAsync<ModIoPage<ModIoModResponse>>(relativeUrl, _credential, cancellationToken)
             .ConfigureAwait(false);
-        return (page.Data ?? []).Where(IsValidMod).Select(ToMod).ToArray();
+        var rows = page.Data ?? [];
+        // The API offsets count all returned rows, including any Molly cannot display.
+        var nextPosition = (long)offset + rows.Length;
+        var hasMore = rows.Length > 0 && nextPosition <= int.MaxValue &&
+            (page.ResultTotal is int total ? nextPosition < total : rows.Length >= catalogPageSize);
+        return new ModIoCatalogPage(rows.Where(IsValidMod).Select(ToMod).ToArray(), hasMore ? (int)nextPosition : null);
     }
 
     public async Task<ModIoResolvedMod> ResolveAsync(string modUrl, CancellationToken cancellationToken = default)
@@ -302,8 +362,52 @@ public sealed partial class ModIoClient : IDisposable
         new(mod.Id, mod.Name, mod.NameId, mod.Summary ?? "", $"https://mod.io/g/drg/m/{mod.NameId}",
             mod.Modfile is { Id: > 0 } latestFile ? latestFile.Id : null, mod.Modfile?.Version)
         {
-            ThumbnailUrl = mod.Logo?.Thumbnail
+            ThumbnailUrl = mod.Logo?.Thumbnail,
+            Description = string.IsNullOrWhiteSpace(mod.DescriptionPlaintext) ? null : mod.DescriptionPlaintext.Trim(),
+            Author = TrimDisplayText(mod.SubmittedBy?.Username, 128),
+            UpdatedAt = mod.DateUpdated is long unixSeconds && unixSeconds is > 0 and <= 253_402_300_799
+                ? DateTimeOffset.FromUnixTimeSeconds(unixSeconds) : null,
+            DownloadCount = mod.Stats?.DownloadsTotal is >= 0 ? mod.Stats.DownloadsTotal : null,
+            ApprovalCategory = ReadApprovalCategory(mod.Tags),
         };
+
+    private static ModIoApprovalCategory? ReadApprovalCategory(ModIoTag?[]? tags)
+    {
+        ModIoApprovalCategory? category = null;
+        foreach (var tag in tags ?? [])
+        {
+            if (tag?.Name is not { } name || !ApprovalCategories.TryGetValue(name, out var match))
+            {
+                continue;
+            }
+
+            if (category is not null && category != match)
+            {
+                return null;
+            }
+
+            category = match;
+        }
+
+        return category;
+    }
+
+    private static string? TrimDisplayText(string? value, int maxLength)
+    {
+        var trimmed = value.AsSpan().Trim();
+        if (trimmed.IsEmpty)
+        {
+            return null;
+        }
+
+        if (trimmed.Length > maxLength)
+        {
+            var length = char.IsHighSurrogate(trimmed[maxLength - 1]) ? maxLength - 1 : maxLength;
+            return trimmed[..length].TrimEnd().ToString();
+        }
+
+        return trimmed.Length == value?.Length ? value : trimmed.ToString();
+    }
 
     private static ModIoFile ToFile(ModIoFileResponse file)
     {

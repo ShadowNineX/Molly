@@ -14,8 +14,28 @@ internal sealed class ModIoModResponse
     public string Name { get; init; } = "";
     public string NameId { get; init; } = "";
     public string Summary { get; init; } = "";
+    public string? DescriptionPlaintext { get; init; }
+    public ModIoUser? SubmittedBy { get; init; }
+    public long? DateUpdated { get; init; }
+    public ModIoStats? Stats { get; init; }
+    public ModIoTag?[]? Tags { get; init; }
     public ModIoFileResponse? Modfile { get; init; }
     public ModIoLogo? Logo { get; init; }
+}
+
+internal sealed class ModIoTag
+{
+    public string? Name { get; init; }
+}
+
+internal sealed class ModIoUser
+{
+    public string? Username { get; init; }
+}
+
+internal sealed class ModIoStats
+{
+    public long? DownloadsTotal { get; init; }
 }
 
 internal sealed class ModIoLogo

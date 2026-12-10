@@ -43,47 +43,21 @@
                         <TextBlock x:Name="CatalogNavigationLabel" Text="Browse mod.io" />
                     </StackPanel>
                 </ToggleButton>
-                <ToggleButton
-                    x:Name="SettingsNavigation"
-                    AutomationProperties.Name="Settings"
-                    Click="ShowSettings"
-                    Style="{StaticResource RailButtonStyle}"
-                    ToolTipService.ToolTip="Settings">
-                    <StackPanel Orientation="Horizontal" Spacing="11">
-                        <FontIcon FontSize="16" Glyph="&#xE713;" />
-                        <TextBlock x:Name="SettingsNavigationLabel" Text="Settings" />
-                    </StackPanel>
-                </ToggleButton>
             </StackPanel>
 
-            <Button
-                x:Name="InstallationShortcut"
+            <ToggleButton
+                x:Name="SettingsNavigation"
                 Grid.Row="1"
                 Margin="12,12,12,16"
-                Padding="10"
-                HorizontalAlignment="Stretch"
-                HorizontalContentAlignment="Stretch"
-                AutomationProperties.Name="Steam installation settings"
-                Background="{ThemeResource MollyPanelBrush}"
-                BorderBrush="{ThemeResource MollyRuleBrush}"
+                AutomationProperties.Name="Settings"
                 Click="ShowSettings"
-                ToolTipService.ToolTip="Steam installation settings">
-                <Grid ColumnSpacing="10">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <FontIcon FontSize="15" Glyph="&#xE7FC;" VerticalAlignment="Center" />
-                    <StackPanel x:Name="InstallationShortcutLabel" Grid.Column="1" Spacing="2">
-                        <TextBlock FontWeight="SemiBold" Text="Steam installation" />
-                        <TextBlock
-                            x:Name="SteamState"
-                            Style="{StaticResource SecondaryTextStyle}"
-                            Text="Looking for DRG…"
-                            TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
-                </Grid>
-            </Button>
+                Style="{StaticResource RailButtonStyle}"
+                ToolTipService.ToolTip="Settings">
+                <StackPanel Orientation="Horizontal" Spacing="11">
+                    <FontIcon FontSize="16" Glyph="&#xE713;" />
+                    <TextBlock x:Name="SettingsNavigationLabel" Text="Settings" />
+                </StackPanel>
+            </ToggleButton>
         </Grid>
 
         <Grid x:Name="Workspace" Grid.Column="1" BorderBrush="{ThemeResource MollyRuleBrush}" BorderThickness="1,0,0,0">

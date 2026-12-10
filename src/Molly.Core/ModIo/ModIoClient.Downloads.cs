@@ -11,10 +11,7 @@ public sealed partial class ModIoClient
         ArgumentNullException.ThrowIfNull(mod);
         ArgumentException.ThrowIfNullOrWhiteSpace(archivePath);
 
-        if (!Uri.TryCreate(mod.ThumbnailUrl, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
-            !uri.IsDefaultPort || uri.UserInfo.Length != 0 ||
-            !uri.IdnHost.EndsWith(".modcdn.io", StringComparison.OrdinalIgnoreCase) ||
-            ModIoThumbnail.ReadCached(archivePath) is not null)
+        if (mod.ThumbnailUri is not { } uri || ModIoThumbnail.ReadCached(archivePath) is not null)
         {
             return;
         }

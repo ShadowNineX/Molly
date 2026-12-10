@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Windows.AppLifecycle;
 using Molly.Core.ModIo;
+using Molly.Core.Steam;
 using Molly.Core.Updates;
 using Molly.Presentation;
 using Windows.ApplicationModel.Core;
@@ -22,6 +23,7 @@ public sealed partial class SettingsView : UserControl
     private bool _updatePromptShown;
     private bool _restartPending;
     private string? _updateStatus;
+    private (string Source, string Display) _installationPath = (string.Empty, string.Empty);
 
     public SettingsView()
     {
@@ -37,8 +39,14 @@ public sealed partial class SettingsView : UserControl
             return;
         }
 
+        if (model.HasInstallation && model.InstallationPath != _installationPath.Source)
+        {
+            var path = model.InstallationPath;
+            _installationPath = (path, SteamInstallation.FormatPathForDisplay(path));
+        }
+
         SettingsInstallationPath.Text = model.HasInstallation
-            ? model.InstallationPath
+            ? _installationPath.Display
             : "Select FSD-WindowsNoEditor.pak from the game’s Content\\Paks folder.";
         OAuthState.Text = model.HasOAuthToken ? "Token saved" : "No token saved";
         ApiKeyState.Text = model.HasApiKey ? "API key saved" : "No API key saved";

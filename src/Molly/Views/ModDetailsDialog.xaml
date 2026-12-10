@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ContentDialog
+    x:Class="Molly.Views.ModDetailsDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    CloseButtonText="Close"
+    DefaultButton="Close"
+    SecondaryButtonStyle="{StaticResource MollyButtonStyle}"
+    SecondaryButtonText="View on mod.io">
+    <ScrollViewer MaxHeight="420" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel Spacing="12" Padding="0,0,8,2">
+            <Border
+                x:Name="ThumbnailFrame"
+                Height="146"
+                Background="{ThemeResource MollyCanvasBrush}"
+                CornerRadius="8"
+                Visibility="Collapsed">
+                <Image x:Name="ThumbnailImage" ImageFailed="OnThumbnailFailed" Stretch="Uniform" />
+            </Border>
+            <TextBlock
+                x:Name="MetadataText"
+                Style="{StaticResource SecondaryTextStyle}"
+                TextWrapping="Wrap" />
+            <TextBlock
+                AutomationProperties.HeadingLevel="Level2"
+                Style="{StaticResource SectionHeadingStyle}"
+                Text="Description" />
+            <TextBlock
+                x:Name="DescriptionText"
+                IsTextSelectionEnabled="True"
+                TextWrapping="Wrap" />
+            <TextBlock
+                x:Name="CredentialHint"
+                Style="{StaticResource SecondaryTextStyle}"
+                TextWrapping="Wrap"
+                Visibility="Collapsed" />
+        </StackPanel>
+    </ScrollViewer>
+</ContentDialog>

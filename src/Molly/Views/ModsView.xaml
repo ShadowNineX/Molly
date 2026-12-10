@@ -87,7 +87,8 @@
                     x:Name="LaunchButton"
                     AutomationProperties.Name="Launch DRG"
                     Click="ToggleGame"
-                    IsEnabled="False">
+                    IsEnabled="False"
+                    Style="{StaticResource MollyButtonStyle}">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <FontIcon x:Name="GameActionIcon" FontSize="13" Glyph="&#xE768;" />
                         <TextBlock x:Name="GameActionText" Text="Launch DRG" />
@@ -97,7 +98,7 @@
                     x:Name="ApplyButton"
                     Click="ApplyProfile"
                     IsEnabled="False"
-                    Style="{StaticResource AccentButtonStyle}">
+                    Style="{StaticResource MollyAccentButtonStyle}">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <FontIcon FontSize="14" Glyph="&#xE73E;" />
                         <TextBlock Text="Apply mods" />

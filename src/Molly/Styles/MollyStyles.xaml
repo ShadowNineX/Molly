@@ -2,12 +2,26 @@
 <ResourceDictionary
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <Style x:Key="RailButtonStyle" TargetType="ToggleButton">
+    <Style x:Key="MollyButtonStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+        <Setter Property="CornerRadius" Value="{ThemeResource ControlCornerRadius}" />
+    </Style>
+    <Style x:Key="MollyAccentButtonStyle" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
+        <Setter Property="CornerRadius" Value="{ThemeResource ControlCornerRadius}" />
+    </Style>
+    <Style x:Key="MollyToggleButtonStyle" TargetType="ToggleButton" BasedOn="{StaticResource DefaultToggleButtonStyle}">
+        <Setter Property="CornerRadius" Value="{ThemeResource ControlCornerRadius}" />
+    </Style>
+    <Style x:Key="MollyHyperlinkButtonStyle" TargetType="HyperlinkButton" BasedOn="{StaticResource DefaultHyperlinkButtonStyle}">
+        <Setter Property="CornerRadius" Value="{ThemeResource ControlCornerRadius}" />
+    </Style>
+    <Style TargetType="Button" BasedOn="{StaticResource MollyButtonStyle}" />
+    <Style TargetType="ToggleButton" BasedOn="{StaticResource MollyToggleButtonStyle}" />
+    <Style TargetType="HyperlinkButton" BasedOn="{StaticResource MollyHyperlinkButtonStyle}" />
+    <Style x:Key="RailButtonStyle" TargetType="ToggleButton" BasedOn="{StaticResource MollyToggleButtonStyle}">
         <Setter Property="HorizontalAlignment" Value="Stretch" />
         <Setter Property="HorizontalContentAlignment" Value="Left" />
         <Setter Property="MinHeight" Value="42" />
         <Setter Property="Padding" Value="11,8" />
-        <Setter Property="CornerRadius" Value="6" />
         <Setter Property="BorderThickness" Value="1" />
     </Style>
     <Style x:Key="SectionHeadingStyle" TargetType="TextBlock">
@@ -22,7 +36,7 @@
     <Style x:Key="ErrorTextStyle" TargetType="TextBlock" BasedOn="{StaticResource SecondaryTextStyle}">
         <Setter Property="Foreground" Value="{ThemeResource MollyDangerBrush}" />
     </Style>
-    <Style x:Key="StopGameButtonStyle" TargetType="Button">
+    <Style x:Key="StopGameButtonStyle" TargetType="Button" BasedOn="{StaticResource MollyButtonStyle}">
         <Setter Property="Foreground" Value="{ThemeResource MollyDangerBrush}" />
     </Style>
     <Style x:Key="MollyListItemStyle" TargetType="ListViewItem">

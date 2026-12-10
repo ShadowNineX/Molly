@@ -46,4 +46,54 @@ public sealed class ModProfileTests
 
         Assert.Null(Record.Exception(profile.EnsureEnabledDependencies));
     }
+
+    [Fact]
+    public void UnlistedPrerequisitesUseFirstReferenceOrderAcrossEnabledMods()
+    {
+        var first = Dependent with { RequiredModIoIds = [73, 42, 61] };
+        var second = new ProfileMod(Guid.NewGuid(), "Second dependent", "second.pak", ModIoId: 55,
+            RequiredModIoIds: [61, 65, 41]);
+        var disabled = new ProfileMod(Guid.NewGuid(), "Disabled dependent", "disabled.pak", Enabled: false,
+            ModIoId: 56, RequiredModIoIds: [81]);
+        var profile = new ModProfile("Test", null, [first, disabled, Requirement with { Enabled = false }, second]);
+
+        Assert.Equal([73L, 61L, 65L], profile.GetUnlistedDependencyIds());
+    }
+
+    [Fact]
+    public void ListedPrerequisitesAreExcludedFromRecovery()
+    {
+        var profile = new ModProfile("Test", null, [Dependent, Requirement]);
+
+        Assert.Empty(profile.GetUnlistedDependencyIds());
+    }
+
+    [Fact]
+    public void PreparationCanDiscoverUnlistedPrerequisites()
+    {
+        var profile = new ModProfile("Test", null, [Dependent]);
+
+        Assert.Null(Record.Exception(() => profile.EnsureEnabledDependencies(allowUnlisted: true)));
+        Assert.Equal([42L], profile.GetUnlistedDependencyIds());
+    }
+
+    [Fact]
+    public void PreparationStillRejectsListedDisabledPrerequisites()
+    {
+        var dependent = Dependent with { RequiredModIoIds = [73, 42] };
+        var profile = new ModProfile("Test", null, [dependent, Requirement with { Enabled = false }]);
+
+        var error = Assert.Throws<InvalidOperationException>(() => profile.EnsureEnabledDependencies(allowUnlisted: true));
+
+        Assert.Contains("Dependent requires Requirement", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PreparationDoesNotAttemptToDiscoverInvalidPrerequisiteIds()
+    {
+        var profile = new ModProfile("Test", null, [Dependent with { RequiredModIoIds = [0, -1] }]);
+
+        Assert.Empty(profile.GetUnlistedDependencyIds());
+        Assert.Throws<InvalidOperationException>(() => profile.EnsureEnabledDependencies(allowUnlisted: true));
+    }
 }

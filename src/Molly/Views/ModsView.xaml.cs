@@ -384,7 +384,7 @@ public sealed partial class ModsView : UserControl
             ? running ? "Stopping…" : "Launching…"
             : running ? "Stop game" : "Launch DRG";
         GameActionIcon.Glyph = running ? "\uE71A" : "\uE768";
-        LaunchButton.Style = running ? (Style)Application.Current.Resources["StopGameButtonStyle"] : null;
+        LaunchButton.Style = (Style)Application.Current.Resources[running ? "StopGameButtonStyle" : "MollyButtonStyle"];
         AutomationProperties.SetName(LaunchButton, GameActionText.Text);
         ProfileListHeading.Text = Sort == ProfileModSort.LoadOrder ? "Load order" : "Installed mods";
         ProfileCount.Text = _visibleMods.Length == mods.Count ? $"{enabledCount} enabled" : $"{_visibleMods.Length} of {mods.Count} shown";

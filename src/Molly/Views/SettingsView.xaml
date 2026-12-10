@@ -48,7 +48,7 @@
                         Text="mod.io credentials" />
                     <TextBlock
                         Style="{StaticResource SecondaryTextStyle}"
-                        Text="An API key can search and browse. A read-only OAuth token is needed when a download requires it."
+                        Text="Use an API key or read-only OAuth token for live search. An API key can download public files. Add OAuth when mod.io requires it for a download."
                         TextWrapping="Wrap" />
                     <HyperlinkButton
                         Content="Open mod.io access settings"
@@ -56,7 +56,7 @@
                         Padding="0,2" />
                     <PasswordBox
                         x:Name="OAuthInput"
-                        Header="Read-only OAuth token"
+                        Header="Read-only OAuth token (optional)"
                         PasswordChanged="OnCredentialChanged"
                         PasswordRevealMode="Hidden"
                         PlaceholderText="Enter a token from mod.io" />
