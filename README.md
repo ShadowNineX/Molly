@@ -128,7 +128,7 @@ dotnet run --project src/Molly.Smoke/Molly.Smoke.csproj -p:Platform=x64 -- --ins
 
 The inspector uses your current DRG lobby. Append a numeric Steam lobby ID to
 inspect a specific lobby that Steam makes visible to your account. It reads
-the server name and `Mods_s` without joining or changing the lobby. The
+the server name and `Mods_s` even when your account hasn't joined the lobby. The
 preview shows the first five entries and any additional count, matching one
 group in DRG's native tooltip for a viewer without the listed mods. Set
 `MOLLY_MODIO_API_KEY` or `MOLLY_MODIO_OAUTH_TOKEN` in the environment to

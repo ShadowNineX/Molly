@@ -15,8 +15,6 @@ internal static class SteamLobbyInspection
 
     public static SteamLobbySnapshot? Read(ISteamLobbyData steam, ulong lobby)
     {
-        if (steam.GetLobbyOwner(lobby) == 0) return null;
-
         var serverName = steam.GetLobbyData(lobby, SteamLobbyPublication.ServerNameKey);
         var mods = steam.GetLobbyData(lobby, SteamLobbyPublication.ModsKey);
         return serverName.Length > 0 || mods.Length > 0 ? new SteamLobbySnapshot(lobby, serverName, mods) : null;

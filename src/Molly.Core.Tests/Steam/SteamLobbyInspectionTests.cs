@@ -6,26 +6,25 @@ namespace Molly.Core.Tests.Steam;
 
 public sealed class SteamLobbyInspectionTests
 {
-    [Fact]
-    public void ReadsThePublishedSteamFieldsWithoutWritingToTheLobby()
+    [Theory]
+    [InlineData("[MODDED] Molly private smoke")]
+    [InlineData("")]
+    public void ReadsPublishedMetadataAsANonMemberWithoutWritingToTheLobby(string serverName)
     {
         var payload = SteamModListReporter.BuildPayload([new BundleMod("Brighter Objects", "2.0", 1179441)])!;
-        var steam = new LobbyFixture(79, "[MODDED] Molly private smoke", payload);
-        ulong lobby = SteamLobbyInspection.FindLocalDrgLobby(steam);
+        var steam = new LobbyFixture(serverName, payload);
 
-        var snapshot = SteamLobbyInspection.Read(steam, lobby);
+        var snapshot = SteamLobbyInspection.Read(steam, 42);
 
-        Assert.Equal(new SteamLobbySnapshot(42, "[MODDED] Molly private smoke", payload), snapshot);
+        Assert.Equal(new SteamLobbySnapshot(42, serverName, payload), snapshot);
         Assert.Equal(new SteamTooltipMod(1179441, "2.0", 3),
             Assert.Single(SteamLobbyInspection.ReadTooltipPreview(snapshot!.Mods).Mods));
     }
 
-    [Theory]
-    [InlineData(0, "[MODDED] Still loading")]
-    [InlineData(79, "")]
-    public void WaitsUntilTheLobbyHasAnOwnerAndDrgMetadata(ulong owner, string serverName)
+    [Fact]
+    public void WaitsUntilSteamProvidesDrgMetadata()
     {
-        Assert.Null(SteamLobbyInspection.Read(new LobbyFixture(owner, serverName, ""), 42));
+        Assert.Null(SteamLobbyInspection.Read(new LobbyFixture("", ""), 42));
     }
 
     [Fact]
@@ -72,14 +71,11 @@ public sealed class SteamLobbyInspectionTests
         Assert.Throws<JsonException>(() => SteamLobbyInspection.ReadTooltipPreview("""{"name":"4"}"""));
     }
 
-    private sealed class LobbyFixture(ulong owner, string serverName, string mods) : ISteamLobbyData
+    private sealed class LobbyFixture(string serverName, string mods) : ISteamLobbyData
     {
-        public (ulong GameId, ulong Lobby) GetLocalGame() => (SteamInstallation.AppIdNumber | (1UL << 24), 42);
-        public ulong GetLobbyOwner(ulong lobby)
-        {
-            Assert.Equal(42UL, lobby);
-            return owner;
-        }
+        public (ulong GameId, ulong Lobby) GetLocalGame() => default;
+        public ulong GetLobbyOwner(ulong lobby) =>
+            throw new InvalidOperationException("Steam only provides owner information to lobby members.");
 
         public string GetLobbyData(ulong lobby, string key)
         {
