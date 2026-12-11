@@ -23,6 +23,12 @@
 - Resolve dependencies and pin mod versions.
 - Apply mods and launch DRG through Steam.
 
+## Screenshots
+
+![Molly Mods page showing a populated profile and a mod dependency](docs/screenshots/mods.png)
+
+![Molly Browse mod.io page showing popular Deep Rock Galactic mods](docs/screenshots/browse-mods.png)
+
 ## Installation
 
 The first signed installer is in development. [Build Molly from source](docs/development.md#build-and-run).
