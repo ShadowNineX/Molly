@@ -23,6 +23,8 @@ var stockPath = args[0];
 var work = Path.Combine(Path.GetTempPath(), $"molly-engine-smoke-{Guid.NewGuid():N}");
 Directory.CreateDirectory(work);
 using var stock = ModArchive.Open(stockPath);
+Molly.Smoke.SteamTooltipAssetProbe.Verify(stock);
+Console.WriteLine("PASS: stock Steam tooltip mod input, viewer grouping, mod.io lookup, and row limit.");
 const string controller = "FSD/Content/Game/BP_PlayerControllerBase";
 var originalBytes = stock.Read(registryPath);
 var first = Path.Combine(work, "first.pak");

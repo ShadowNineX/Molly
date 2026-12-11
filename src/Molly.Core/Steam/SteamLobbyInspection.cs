@@ -5,6 +5,8 @@ namespace Molly.Core.Steam;
 
 internal static class SteamLobbyInspection
 {
+    internal const int TooltipRowsPerGroup = 5;
+
     public static ulong FindLocalDrgLobby(ISteamLobbyData steam)
     {
         var (gameId, lobby) = steam.GetLocalGame();
@@ -24,7 +26,6 @@ internal static class SteamLobbyInspection
     {
         if (string.IsNullOrWhiteSpace(mods)) return new([], 0);
 
-        const int rowsPerGroup = 5;
         var entries = JsonSerializer.Deserialize(mods, SteamModListJsonContext.Default.SteamModListEntryArray)
             ?? throw new JsonException("The Steam mod list must be a JSON array.");
         var result = new List<SteamTooltipMod>(entries.Length);
@@ -37,7 +38,7 @@ internal static class SteamLobbyInspection
             }
         }
 
-        return new(result.Take(rowsPerGroup).ToArray(), Math.Max(0, result.Count - rowsPerGroup));
+        return new(result.Take(TooltipRowsPerGroup).ToArray(), Math.Max(0, result.Count - TooltipRowsPerGroup));
     }
 }
 
