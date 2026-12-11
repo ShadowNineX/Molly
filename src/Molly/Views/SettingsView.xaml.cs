@@ -51,6 +51,8 @@ public sealed partial class SettingsView : UserControl
         OAuthState.Text = model.HasOAuthToken ? "Token saved" : "No token saved";
         ApiKeyState.Text = model.HasApiKey ? "API key saved" : "No API key saved";
         ChoosePakButton.IsEnabled = !busy;
+        DisableBuiltInModdingSwitch.IsEnabled = !busy;
+        if (!busy) DisableBuiltInModdingSwitch.IsOn = model.DisableBuiltInModding;
         SaveOAuthButton.IsEnabled = !busy && !string.IsNullOrWhiteSpace(OAuthInput.Password);
         SaveApiKeyButton.IsEnabled = !busy && !string.IsNullOrWhiteSpace(ApiKeyInput.Password);
         RemoveOAuthButton.IsEnabled = !busy && model.HasOAuthToken;
@@ -169,6 +171,16 @@ public sealed partial class SettingsView : UserControl
                 await owner.ViewModel.SelectInstallationAsync(result.Path);
             }
         }, "Molly could not open the game PAK. Select FSD-WindowsNoEditor.pak in the Steam installation.");
+    }
+
+    private async void OnDisableBuiltInModdingToggled(object sender, RoutedEventArgs e)
+    {
+        if (_owner is not { CanShowDialog: true } owner) return;
+        bool disable = DisableBuiltInModdingSwitch.IsOn;
+        if (disable == owner.ViewModel.DisableBuiltInModding) return;
+
+        await owner.RunAsync(() => owner.ViewModel.SetDisableBuiltInModdingAsync(disable),
+            "Molly could not save the launch setting. Check access to the profiles folder.");
     }
 
     private void OnCredentialChanged(object sender, RoutedEventArgs e) => _owner?.RefreshControls();

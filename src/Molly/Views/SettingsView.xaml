@@ -41,6 +41,38 @@
 
                 <Border Height="1" Background="{ThemeResource MollyRuleBrush}" />
 
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="8">
+                        <TextBlock
+                            x:Name="DisableBuiltInModdingLabel"
+                            AutomationProperties.HeadingLevel="Level2"
+                            Style="{StaticResource SectionHeadingStyle}"
+                            Text="Disable DRG’s built-in mod manager"
+                            TextWrapping="Wrap" />
+                        <TextBlock
+                            x:Name="DisableBuiltInModdingHint"
+                            Style="{StaticResource SecondaryTextStyle}"
+                            Text="Add -disablemodding only when launching DRG with an applied Molly profile. Your saved Steam launch options stay unchanged."
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                    <ToggleSwitch
+                        x:Name="DisableBuiltInModdingSwitch"
+                        Grid.Column="1"
+                        MinWidth="0"
+                        VerticalAlignment="Center"
+                        AutomationProperties.HelpText="{Binding Text, ElementName=DisableBuiltInModdingHint}"
+                        AutomationProperties.LabeledBy="{Binding ElementName=DisableBuiltInModdingLabel}"
+                        OffContent=""
+                        OnContent=""
+                        Toggled="OnDisableBuiltInModdingToggled" />
+                </Grid>
+
+                <Border Height="1" Background="{ThemeResource MollyRuleBrush}" />
+
                 <StackPanel Spacing="8">
                     <TextBlock
                         AutomationProperties.HeadingLevel="Level2"

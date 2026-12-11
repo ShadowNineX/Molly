@@ -9,6 +9,31 @@ public sealed class ProfileStoreTests : IDisposable
     private readonly DirectoryInfo _dataDirectory = Directory.CreateTempSubdirectory("molly-profile-tests-");
 
     [Fact]
+    public async Task BuiltInModdingOverrideIsOptInAndPersistsAcrossProfilesAndRestarts()
+    {
+        var cancellation = TestContext.Current.CancellationToken;
+        var store = new ProfileStore(_dataDirectory.FullName);
+        Assert.False((await store.LoadAsync(cancellation)).DisableBuiltInModding);
+        var id = Guid.NewGuid();
+        var legacy = $$"""
+            {"ActiveProfileId":"{{id}}","Profiles":[{"Id":"{{id}}","Name":"Existing","Mods":[]}]}
+            """;
+        await File.WriteAllTextAsync(Path.Combine(_dataDirectory.FullName, "profiles.json"), legacy, cancellation);
+        var existing = await store.LoadAsync(cancellation);
+        Assert.False(existing.DisableBuiltInModding);
+
+        var enabled = existing with { DisableBuiltInModding = true };
+        await store.SaveAsync(enabled.Create("Second", copyCurrent: false), cancellation);
+        var reopened = new ProfileStore(_dataDirectory.FullName);
+        var saved = await reopened.LoadAsync(cancellation);
+        Assert.True(saved.DisableBuiltInModding);
+        Assert.True(saved.Select(id).DisableBuiltInModding);
+
+        await reopened.SaveAsync(saved with { DisableBuiltInModding = false }, cancellation);
+        Assert.False((await store.LoadAsync(cancellation)).DisableBuiltInModding);
+    }
+
+    [Fact]
     public void CreateRejectsDuplicateProfileNamesAfterTrimming()
     {
         var profiles = ModProfileCollection.CreateDefault().Create("Hazard 5", copyCurrent: false);

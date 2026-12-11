@@ -14,6 +14,10 @@ public sealed record ModProfileCollection(
     List<SavedModProfile> Profiles,
     AppliedModProfile? AppliedProfile = null)
 {
+    public bool DisableBuiltInModding { get; init; }
+
+    public bool ShouldDisableBuiltInModding(bool modsApplied) => modsApplied && DisableBuiltInModding;
+
     [JsonIgnore]
     public SavedModProfile ActiveProfile => Profiles.Single(profile => profile.Id == ActiveProfileId);
 
@@ -65,7 +69,8 @@ public sealed record ModProfileCollection(
         remaining.RemoveAt(index);
         if (remaining.Count == 0)
         {
-            return CreateDefault() with { GamePakPath = GamePakPath, AppliedProfile = AppliedProfile };
+            var fallback = CreateDefault();
+            return this with { ActiveProfileId = fallback.ActiveProfileId, Profiles = fallback.Profiles };
         }
 
         var next = remaining[Math.Min(index, remaining.Count - 1)];

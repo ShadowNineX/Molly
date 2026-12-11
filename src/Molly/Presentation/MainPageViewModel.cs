@@ -44,6 +44,7 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         string.Equals(InstallationPath, applied.GamePakPath, StringComparison.OrdinalIgnoreCase) ? applied.Name : string.Empty;
     public string InstallationPath => _installation?.GamePakPath ?? string.Empty;
     public bool HasInstallation => _installation is not null;
+    public bool DisableBuiltInModding => _collection.DisableBuiltInModding;
     internal bool IsInitialized { get; private set; }
     public bool HasOAuthToken => _credentials.Contains(ModIoCredentialKind.OAuthToken);
     public bool HasApiKey => _credentials.Contains(ModIoCredentialKind.ApiKey);
@@ -113,6 +114,14 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         _isApplied = isApplied;
         RefreshGameState();
         Status = "Steam installation selected.";
+    });
+
+    public Task SetDisableBuiltInModdingAsync(bool disable) => RunAsync(async () =>
+    {
+        await SaveCollectionAsync(_collection with { DisableBuiltInModding = disable });
+        Status = disable
+            ? "Molly will add -disablemodding when launching DRG with an applied profile."
+            : "Molly will launch DRG without adding -disablemodding.";
     });
 
     public Task SelectProfileAsync(Guid profileId) => RunAsync(async () =>
@@ -346,10 +355,11 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
             }
 
             _isApplied = await Task.Run(() => _deployment.PrepareLaunch(installation));
-            installation.Launch(disableBuiltInModding: _isApplied);
-            Status = _isApplied
-                ? "Launch requested in Steam with Molly mods. Built-in modding is off for this launch."
-                : "Launch requested with your Steam launch options.";
+            bool disableBuiltInModding = _collection.ShouldDisableBuiltInModding(_isApplied);
+            installation.Launch(disableBuiltInModding);
+            Status = disableBuiltInModding
+                ? "Launch requested in Steam with Molly mods and -disablemodding."
+                : _isApplied ? "Launch requested in Steam with Molly mods." : "Launch requested with your Steam launch options.";
         }
 
         _pendingGameState = !stopping;
@@ -749,6 +759,7 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         }
         Notify(nameof(ActiveProfileId));
         Notify(nameof(ActiveProfileName));
+        Notify(nameof(DisableBuiltInModding));
         Notify(nameof(AppliedProfileName));
     }
 

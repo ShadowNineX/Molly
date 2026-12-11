@@ -54,9 +54,15 @@ To import a Mint list, select the destination profile and paste the list into **
 
 Both Molly formats reference local archives by filename and, when available, a content hash. Molly verifies the SHA-256 hash before reusing a matching local archive. If a cached copy is missing or damaged, choose the original PAK or ZIP when prompted.
 
+## Steam launch options
+
+By default, Molly leaves DRG’s built-in mod manager alone. To turn it off for launches with an applied profile, enable **Settings → Disable DRG’s built-in mod manager**. Molly adds `-disablemodding` to that launch only. This setting applies across all profiles and takes effect on the next launch without reapplying your mods.
+
+Molly never edits your saved Steam launch options. If you already set `-disablemodding` in Steam, turning this switch off leaves that argument in place.
+
 ## The in-game Modding tab
 
-When Molly launches DRG with an applied profile, the built-in mod manager is disabled for that Steam launch. The in-game **Modding** tab shows the applied profile and its thumbnails. Make changes in Molly with the game closed. Use the trash button to remove one mod from the profile, or check rows and choose **Remove selected**. Applying a profile with no enabled mods removes Molly’s PAK and restores the original Modding tab. **Disable Molly mods** does the same while keeping your profile selections.
+The in-game **Modding** tab shows the applied profile and its thumbnails. Make changes in Molly with the game closed. Use the trash button to remove one mod from the profile, or check rows and choose **Remove selected**. Applying a profile with no enabled mods removes Molly’s PAK and restores the original Modding tab. **Disable Molly mods** does the same while keeping your profile selections.
 
 ## Multiplayer
 

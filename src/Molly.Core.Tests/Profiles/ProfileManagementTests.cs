@@ -190,7 +190,7 @@ public sealed class ProfileManagementTests : IDisposable
         var outside = new ProfileMod(Guid.NewGuid(), "External archive", original);
         var originalProfile = ModProfileCollection.CreateDefault(new ModProfile("Original", "stock.pak",
             [cached, other, outside, outside with { Id = Guid.NewGuid(), ArchivePath = Path.Combine(Cache.FullName, "..", file) }]))
-            with { AppliedProfile = new AppliedModProfile("stock.pak", "Original") };
+            with { AppliedProfile = new AppliedModProfile("stock.pak", "Original"), DisableBuiltInModding = true };
         var copy = originalProfile.Create("Duplicate", copyCurrent: true);
         await store.SaveAsync(copy, Cancellation);
 
@@ -208,6 +208,7 @@ public sealed class ProfileManagementTests : IDisposable
         Assert.Equal("Default profile", Assert.Single(reopened.Profiles).Name);
         Assert.Empty(reopened.ActiveProfile.Mods);
         Assert.Equal(originalProfile.AppliedProfile, reopened.AppliedProfile);
+        Assert.True(reopened.DisableBuiltInModding);
         Assert.Equal("stock.pak", reopened.GamePakPath);
     }
 

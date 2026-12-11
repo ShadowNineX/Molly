@@ -1,42 +1,30 @@
+using Molly.Core.Profiles;
 using Molly.Core.Steam;
 
 namespace Molly.Core.Tests.Steam;
 
 public sealed class SteamLaunchTests
 {
-    [Fact]
-    public void MollyModeDisablesBuiltInModdingForSteamLaunch()
-    {
-        var installation = new SteamInstallation("game.pak", "steam.exe", null);
-
-        var launch = installation.CreateLaunchStartInfo(disableBuiltInModding: true);
-
-        Assert.False(launch.UseShellExecute);
-        Assert.Equal(["-applaunch", SteamInstallation.AppId, "-disablemodding"], launch.ArgumentList);
-    }
-
-    [Fact]
-    public void NormalModeUsesSteamWithoutAModdingOverride()
-    {
-        var installation = new SteamInstallation("game.pak", "steam.exe", null);
-
-        var launch = installation.CreateLaunchStartInfo(disableBuiltInModding: false);
-
-        Assert.False(launch.UseShellExecute);
-        Assert.Equal(["-applaunch", SteamInstallation.AppId], launch.ArgumentList);
-    }
-
     [Theory]
-    [InlineData(true, "steam://run/548430//-disablemodding/")]
-    [InlineData(false, "steam://run/548430")]
-    public void SteamProtocolFallbackUsesTheSelectedMode(bool disableBuiltInModding, string expectedUrl)
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    public void OnlyAnOptedInLaunchWithAppliedModsAddsTheFlag(bool optedIn, bool applied, bool expected)
     {
-        var installation = new SteamInstallation("game.pak", null, null);
+        var profiles = ModProfileCollection.CreateDefault() with { DisableBuiltInModding = optedIn };
+        var installation = new SteamInstallation("game.pak", "steam.exe", null);
+        bool disable = profiles.ShouldDisableBuiltInModding(applied);
+        var launch = installation.CreateLaunchStartInfo(disable);
+        var fallback = (installation with { SteamExecutablePath = null }).CreateLaunchStartInfo(disable);
 
-        var launch = installation.CreateLaunchStartInfo(disableBuiltInModding);
-
-        Assert.True(launch.UseShellExecute);
-        Assert.Equal(expectedUrl, launch.FileName);
-        Assert.Empty(launch.ArgumentList);
+        Assert.False(launch.UseShellExecute);
+        string[] arguments = expected
+            ? ["-applaunch", SteamInstallation.AppId, "-disablemodding"]
+            : ["-applaunch", SteamInstallation.AppId];
+        Assert.Equal(arguments, launch.ArgumentList);
+        Assert.True(fallback.UseShellExecute);
+        Assert.Equal(expected ? "steam://run/548430//-disablemodding/" : "steam://run/548430", fallback.FileName);
+        Assert.Empty(fallback.ArgumentList);
     }
 }
