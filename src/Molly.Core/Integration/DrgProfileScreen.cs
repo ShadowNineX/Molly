@@ -406,7 +406,8 @@ internal static class DrgProfileScreen
 
     private static void DisableHandler(FunctionExport function)
     {
-        if (function.ScriptBytecode is not [.., EX_Return { ReturnExpression: EX_Nothing }, EX_EndOfScript])
+        if (function.ScriptBytecode is not [.., EX_Return returnInstruction, EX_EndOfScript] ||
+            returnInstruction.ReturnExpression is not EX_Nothing)
             throw UnsupportedScreen();
         function.ScriptBytecode = ReturnOnly();
     }

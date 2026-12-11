@@ -13,7 +13,8 @@
   <a href="https://github.com/ShadowNineX/Molly/releases">Releases</a> ·
   <a href="docs/user-guide.md">User guide</a> ·
   <a href="docs/development.md">Build from source</a> ·
-  <a href="https://github.com/ShadowNineX/Molly/issues">Issues</a>
+  <a href="https://github.com/ShadowNineX/Molly/issues">Issues</a> ·
+  <a href="LICENSE">MIT license</a>
 </p>
 
 ## Features
