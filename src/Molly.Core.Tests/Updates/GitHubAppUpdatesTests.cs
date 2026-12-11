@@ -8,7 +8,7 @@ namespace Molly.Core.Tests.Updates;
 public sealed class GitHubAppUpdatesTests
 {
     private const string Api = "https://api.github.com/repos/ShadowNineX/Molly/releases/latest";
-    private const string Asset = "https://github.com/ShadowNineX/Molly/releases/download/v1.2.3/Molly-win-x64.msix";
+    private const string Asset = "https://github.com/ShadowNineX/Molly/releases/download/v1.2.3/Molly-win-x64.exe";
     private static readonly byte[] Package = "fixture package"u8.ToArray();
     private static readonly string Digest = Convert.ToHexString(SHA256.HashData(Package));
 
@@ -62,9 +62,10 @@ public sealed class GitHubAppUpdatesTests
     }
 
     [Theory]
-    [InlineData("https://github.com/AnotherOwner/Molly/releases/download/v1.2.3/Molly-win-x64.msix")]
-    [InlineData("http://github.com/ShadowNineX/Molly/releases/download/v1.2.3/Molly-win-x64.msix")]
-    [InlineData("https://github.com/ShadowNineX/Molly/releases/download/v1.2.4/Molly-win-x64.msix")]
+    [InlineData("https://github.com/AnotherOwner/Molly/releases/download/v1.2.3/Molly-win-x64.exe")]
+    [InlineData("http://github.com/ShadowNineX/Molly/releases/download/v1.2.3/Molly-win-x64.exe")]
+    [InlineData("https://github.com/ShadowNineX/Molly/releases/download/v1.2.4/Molly-win-x64.exe")]
+    [InlineData("https://github.com/ShadowNineX/Molly/releases/download/v1.2.3/Molly-win-x64.msix")]
     [InlineData(Asset + "?download=1")]
     public async Task UnexpectedAssetLocationsCannotBeInstalled(string asset)
     {
@@ -244,12 +245,12 @@ public sealed class GitHubAppUpdatesTests
         static string Boolean(bool value) => value ? "true" : "false";
         string assetDigest = digest ?? $"\"sha256:{Digest}\"";
         string additional = extraAsset
-            ? """{"name":"Molly-win-arm64.msix","state":"uploaded","size":100},"""
+            ? """{"name":"Molly-win-arm64.exe","state":"uploaded","size":100},"""
             : "";
         string json = $$"""
             {"tag_name":"{{tag}}","draft":{{Boolean(draft)}},"prerelease":{{Boolean(prerelease)}},"assets":[
                 {{additional}}
-                {"name":"Molly-win-x64.msix","state":"uploaded","size":{{Package.LongLength}},"digest":{{assetDigest}},"browser_download_url":"{{asset}}"}
+                {"name":"Molly-win-x64.exe","state":"uploaded","size":{{Package.LongLength}},"digest":{{assetDigest}},"browser_download_url":"{{asset}}"}
             ]}
             """;
         return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };

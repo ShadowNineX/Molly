@@ -39,21 +39,15 @@ On Steam build `27284476`, live checks verified a localization replacement, both
 
 ## Package a release
 
-Push a stable tag such as `v1.1.0` to start the [Molly release workflow](../.github/workflows/release.yml). It runs the .NET 11 tests, builds the self-contained x64 MSIX with manifest version `1.1.0.0`, and uploads the package as an Actions artifact. To try the same build without publishing, use **Actions → Molly release → Run workflow** and enter a version tag.
+Push a stable tag such as `v1.1.0` to start the [Molly release workflow](../.github/workflows/release.yml). It runs the .NET 11 tests and builds the unsigned, self-contained Windows x64 executable. A tag build uploads `Molly-win-x64.exe` to a draft and publishes it after GitHub reports the expected size and SHA-256 digest. To build without publishing, use **Actions → Molly release → Run workflow** and enter a version tag.
 
-To publish from CI, set the repository Actions variable `MOLLY_RELEASE_PUBLISHER` to the certificate's exact subject and set the Actions secrets `MOLLY_SIGNING_PFX_BASE64` and `MOLLY_SIGNING_PFX_PASSWORD`. Use a signing certificate trusted by target devices and keep the publisher consistent across upgrades. A signed tag build verifies the Windows signature, uploads `Molly-win-x64.msix` to a draft, and publishes it as latest after GitHub reports the matching size and SHA-256 digest. Without signing credentials, the workflow uploads an unsigned artifact only.
-
-Use the WinApp CLI to produce a self-contained x64 MSIX. [WinApp CLI setup](../AGENTS.md#use-the-winapp-cli)
+To run the same release build locally:
 
 ```powershell
-$packageDir = Join-Path (Get-Location) 'artifacts/release-verification'
-New-Item -ItemType Directory -Force -Path $packageDir | Out-Null
-winapp package ./src/Molly/Molly.csproj -c Release --arch x64 --self-contained --property SelfContained=true --no-sign --output (Join-Path $packageDir 'Molly-win-x64.msix')
+./.github/scripts/Build-Release.ps1 -Tag v1.1.0 -OutputPath ./artifacts/release/Molly-win-x64.exe
 ```
 
-Sign `Molly-win-x64.msix` with a certificate trusted by the target installation. Keep the package name and signing publisher consistent across upgrades. Match the GitHub tag to the MSIX manifest version, such as `v1.1.0` for `1.1.0.0`, and upload the signed package as a stable release asset with a GitHub SHA-256 digest.
-
-Signed installations check GitHub Releases at startup and under **Settings → Molly updates**. **Update now** verifies the downloaded MSIX and asks Windows to install it and reopen the new version. The updater reads public release assets.
+The portable build checks GitHub Releases at startup and under **Settings → Molly updates**. **Update now** verifies the asset size and SHA-256 digest against the release on GitHub before replacing Molly and reopening it. If the replacement fails to start, Molly restores and reopens the previous executable. Windows may show a publisher warning because the executable is unsigned.
 
 ## Reporting a bug
 

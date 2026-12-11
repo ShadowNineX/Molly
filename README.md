@@ -31,4 +31,4 @@
 
 ## Installation
 
-The first signed installer is in development. [Build Molly from source](docs/development.md#build-and-run).
+Download `Molly-win-x64.exe` from [GitHub Releases](https://github.com/ShadowNineX/Molly/releases/latest) and run it from a folder you can write to. The executable is unsigned, so Windows may show a publisher warning.

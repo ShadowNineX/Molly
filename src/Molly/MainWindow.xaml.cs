@@ -11,7 +11,9 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
 
         ExtendsContentIntoTitleBar = true;
-        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico"));
+        var assetsDirectory = Path.GetDirectoryName(typeof(MainWindow).Assembly.Location) ?? AppContext.BaseDirectory;
+        var icon = Path.Combine(assetsDirectory, "Assets", "AppIcon.ico");
+        if (File.Exists(icon)) AppWindow.SetIcon(icon);
         AppWindow.TitleBar.PreferredTheme = TitleBarTheme.Dark;
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
 

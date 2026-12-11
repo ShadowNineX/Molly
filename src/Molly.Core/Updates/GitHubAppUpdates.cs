@@ -137,9 +137,9 @@ public sealed class GitHubAppUpdates(HttpClient httpClient)
 
     private static string AssetName(string architecture) => architecture switch
     {
-        "x64" => "Molly-win-x64.msix",
-        "x86" => "Molly-win-x86.msix",
-        "arm64" => "Molly-win-arm64.msix",
+        "x64" => "Molly-win-x64.exe",
+        "x86" => "Molly-win-x86.exe",
+        "arm64" => "Molly-win-arm64.exe",
         _ => throw new ArgumentOutOfRangeException(nameof(architecture), "This package architecture cannot be updated."),
     };
 

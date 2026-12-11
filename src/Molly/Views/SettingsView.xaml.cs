@@ -12,7 +12,6 @@ namespace Molly.Views;
 
 public sealed partial class SettingsView : UserControl
 {
-    private const string RestartMessage = "Update ready. Reopen Molly to finish.";
     private readonly AppUpdateInstaller _installer = new();
     private MainPage? _owner;
     private CancellationTokenSource? _activeCheck;
@@ -56,7 +55,7 @@ public sealed partial class SettingsView : UserControl
 
         AppUpdateVersion.Text = _installer.InstalledVersion is { } version
             ? $"Installed version {DisplayVersion(version)}"
-            : "App updates are available in installed Molly release packages on Windows 10 version 2004 or later.";
+            : "App updates are available in the portable Molly release.";
         AppUpdateStatus.Text = _updateStatus ?? "";
         AppUpdateStatus.Visibility = _updateStatus is null ? Visibility.Collapsed : Visibility.Visible;
         CheckAppUpdateButton.IsEnabled = !busy && _installer.IsAvailable && _activeCheck is null && !_restartPending;
@@ -78,6 +77,13 @@ public sealed partial class SettingsView : UserControl
         }
 
         _startupCheckStarted = true;
+        if (PortableUpdateWorker.Recovered)
+        {
+            _updateStatus = "Molly kept your previous version after an update failed.";
+            _owner?.RefreshControls();
+            return;
+        }
+
         await CheckForUpdateAsync(automatically: true);
     }
 
@@ -270,7 +276,7 @@ public sealed partial class SettingsView : UserControl
                 await _installer.InstallAsync(release, progress);
                 _pendingUpdate = null;
                 _restartPending = true;
-                _updateStatus = RestartMessage;
+                _updateStatus = "Restarting Molly…";
                 updateStatus.Text = _updateStatus;
                 dialog.PrimaryButtonText = "";
                 dialog.CloseButtonText = "Done";
@@ -290,6 +296,8 @@ public sealed partial class SettingsView : UserControl
                 updateProgress.Visibility = Visibility.Collapsed;
                 deferral.Complete();
             }
+
+            if (_restartPending) Application.Current.Exit();
         };
 
         await dialog.ShowAsync();
