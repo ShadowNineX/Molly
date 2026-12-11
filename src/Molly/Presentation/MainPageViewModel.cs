@@ -32,6 +32,7 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
     private DateTimeOffset _gameActionDeadline;
     private string _status = "Loading profiles…";
     private bool _isBusy;
+    private bool _cacheCleanupIncomplete;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -723,8 +724,16 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
     private async Task SaveCollectionAsync(ModProfileCollection collection)
     {
         if (!IsInitialized) throw new InvalidOperationException("Load the saved profiles before making changes.");
-        await _profiles.SaveAsync(collection);
-        UpdateCollection(collection);
+        await _profileArtwork.WaitAsync();
+        try
+        {
+            if (!await _profiles.SaveAsync(collection)) _cacheCleanupIncomplete = true;
+            UpdateCollection(collection);
+        }
+        finally
+        {
+            _profileArtwork.Release();
+        }
     }
 
     private void UpdateCollection(ModProfileCollection collection)
@@ -753,6 +762,11 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         }
         finally
         {
+            if (_cacheCleanupIncomplete)
+            {
+                _cacheCleanupIncomplete = false;
+                Status += " Some unused files remain. Retry cleanup in Settings.";
+            }
             if (previousDownloadFailureVersion != DownloadFailureVersion) Notify(nameof(DownloadFailureVersion));
             Notify(nameof(HasInstallation));
             Notify(nameof(InstallationPath));

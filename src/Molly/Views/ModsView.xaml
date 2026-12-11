@@ -29,38 +29,69 @@
                 FontWeight="SemiBold"
                 Foreground="{ThemeResource MollyTextBrush}"
                 Text="Mods" />
-            <StackPanel x:Name="ProfileHeadline" Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <Grid x:Name="ProfileHeadline" Grid.Column="1" MaxWidth="485" ColumnSpacing="6" VerticalAlignment="Center">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
                 <ComboBox
                     x:Name="ActiveProfileSelector"
-                    Width="156"
+                    HorizontalAlignment="Stretch"
                     AutomationProperties.Name="Active profile"
                     IsEnabled="False"
                     PlaceholderText="Choose a profile"
                     SelectionChanged="OnActiveProfileSelectionChanged">
                     <ComboBox.ItemTemplate>
                         <DataTemplate x:DataType="profiles:ModProfileOption">
-                            <TextBlock Text="{x:Bind Name}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{x:Bind Name}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Name}" />
                         </DataTemplate>
                     </ComboBox.ItemTemplate>
                 </ComboBox>
-                <Button x:Name="NewProfileButton" Click="CreateProfile" Content="New profile" IsEnabled="False" />
                 <Button
-                    x:Name="ProfileFileButton"
-                    MinHeight="32"
-                    AutomationProperties.Name="Profile files"
-                    ToolTipService.ToolTip="Import or export profiles and mod lists">
-                    <FontIcon FontSize="14" Glyph="&#xE8B7;" />
+                    x:Name="ManageProfileButton"
+                    Grid.Column="1"
+                    AutomationProperties.Name="Manage profile"
+                    IsEnabled="False"
+                    ToolTipService.ToolTip="Rename, duplicate, share, or delete this profile">
+                    <StackPanel Orientation="Horizontal" Spacing="7">
+                        <TextBlock x:Name="ManageProfileLabel" Text="Manage profile" />
+                        <FontIcon FontSize="10" Glyph="&#xE70D;" />
+                    </StackPanel>
                     <Button.Flyout>
-                        <MenuFlyout>
+                        <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                            <MenuFlyoutItem Click="RenameProfile" Text="Rename profile…">
+                                <MenuFlyoutItem.Icon><SymbolIcon Symbol="Rename" /></MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem Click="DuplicateProfile" Text="Duplicate profile…">
+                                <MenuFlyoutItem.Icon><SymbolIcon Symbol="Copy" /></MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutSeparator />
                             <MenuFlyoutItem Click="ImportProfileFile" Text="Import profile…" />
                             <MenuFlyoutItem Click="ExportProfileFile" Text="Export this profile…" />
                             <MenuFlyoutSeparator />
                             <MenuFlyoutItem Click="ImportModListFile" Text="Import mod list into this profile…" />
                             <MenuFlyoutItem Click="ExportModListFile" Text="Export mod list…" />
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem Click="DeleteProfile" Text="Delete profile…" Foreground="{ThemeResource MollyDangerBrush}">
+                                <MenuFlyoutItem.Icon><SymbolIcon Symbol="Delete" /></MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
                         </MenuFlyout>
                     </Button.Flyout>
                 </Button>
-            </StackPanel>
+                <Button
+                    x:Name="NewProfileButton"
+                    Grid.Column="2"
+                    AutomationProperties.Name="New profile"
+                    Click="CreateProfile"
+                    IsEnabled="False"
+                    ToolTipService.ToolTip="New profile">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon FontSize="14" Glyph="&#xE710;" />
+                        <TextBlock x:Name="NewProfileLabel" Text="New profile" />
+                    </StackPanel>
+                </Button>
+            </Grid>
             <Button
                 x:Name="AddModsButton"
                 Grid.Column="2"

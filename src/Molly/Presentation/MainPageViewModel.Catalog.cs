@@ -8,6 +8,7 @@ namespace Molly.Presentation;
 public sealed partial class MainPageViewModel
 {
     private readonly Dictionary<long, string?> _legacyModSummaries = [];
+    private readonly SemaphoreSlim _profileArtwork = new(1, 1);
 
     internal string? GetProfileModSummary(ProfileMod mod) =>
         mod.Summary ?? (mod.ModIoId is long id ? _legacyModSummaries.GetValueOrDefault(id) : null);
@@ -30,7 +31,16 @@ public sealed partial class MainPageViewModel
                 {
                     var remote = await client.GetModAsync(mod.ModIoId!.Value);
                     _legacyModSummaries[remote.Id] = remote.Summary;
-                    await client.CacheThumbnailAsync(remote, mod.ArchivePath);
+                    // A late metadata response must not recreate artwork after a profile was deleted.
+                    await _profileArtwork.WaitAsync();
+                    try
+                    {
+                        if (ProfileMods.Contains(mod)) await client.CacheThumbnailAsync(remote, mod.ArchivePath);
+                    }
+                    finally
+                    {
+                        _profileArtwork.Release();
+                    }
                 }
                 catch (Exception exception) when (exception is HttpRequestException or JsonException or TaskCanceledException)
                 {

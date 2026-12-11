@@ -20,7 +20,8 @@
 ## Features
 
 - Browse mod.io and import local PAK or ZIP mods.
-- Switch and share profiles with their own load order.
+- Create, duplicate, rename, delete, and share profiles with their own load order.
+- See cache usage and clear unused mod downloads.
 - Resolve dependencies and pin mod versions.
 - Apply mods and launch DRG through Steam.
 

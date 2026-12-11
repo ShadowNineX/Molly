@@ -19,7 +19,12 @@ public sealed class ProfileTransferTests
         Assert.Equal(2, result.AddedCount);
         Assert.Equal([Dependent, Requirement], result.Collection.ActiveProfile.Mods);
         Assert.Collection(result.Collection.Select(destination).ActiveProfile.Mods,
-            mod => Assert.Equal(Dependent with { Id = mod.Id }, mod),
+            mod =>
+            {
+                Assert.Equal(Dependent.RequiredModIoIds, mod.RequiredModIoIds);
+                Assert.NotSame(Dependent.RequiredModIoIds, mod.RequiredModIoIds);
+                Assert.Equal(Dependent with { Id = mod.Id, RequiredModIoIds = mod.RequiredModIoIds }, mod);
+            },
             mod => Assert.Equal(Requirement with { Id = mod.Id }, mod));
         Assert.DoesNotContain(result.Collection.Select(destination).ActiveProfile.Mods,
             mod => mod.Id == Dependent.Id || mod.Id == Requirement.Id);

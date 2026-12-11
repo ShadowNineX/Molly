@@ -30,6 +30,8 @@ Pushes to `main` and pull requests run the Windows build, xUnit tests, and Sonda
 
 For UI regression checks, use a disposable profile folder. Confirm that an unreadable library blocks editing, retrying leaves its bytes unchanged, and restoring a valid copy enables **Try again** to reopen the library. Filter a profile, select visible rows, then switch profiles and check that selection and search reset. With a simulated catalog, fail a new query and verify that **Retry search** reruns it without showing the previous query’s cards.
 
+In the disposable library, use **Manage profile** to rename and duplicate a profile. Verify that canceling deletion leaves the library and cache unchanged. Delete the duplicate, then the original, checking that another profile still has its shared dependencies and disabled mods. Deleting the final profile should leave an empty default profile. Under **Settings → Mod storage**, check that clearing an unused download updates the displayed size and preserves files still in use.
+
 The mod.io client limits each JSON response to 16 MiB and allows 45 seconds for the body after the headers arrive. Archive downloads stream separately. The tests use simulated responses and a manual clock.
 
 ```powershell

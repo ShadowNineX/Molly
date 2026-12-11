@@ -204,7 +204,7 @@ public sealed partial class ModsView : UserControl
             if (entries.Count == 0) throw new InvalidDataException("Paste at least one mod.io link.");
             if (entries.Any(entry => entry.ArchiveFileName is not null))
             {
-                throw new InvalidDataException("Use Import mod list in Profile files for lists with local archives.");
+                throw new InvalidDataException("Use Import mod list in Manage profile for lists with local archives.");
             }
         }
         catch (InvalidDataException exception)
@@ -401,15 +401,29 @@ public sealed partial class ModsView : UserControl
         }
     }
 
-    private async void CreateProfile(object sender, RoutedEventArgs e)
-    {
-        await _owner!.RunAsync(async () =>
+    private enum ProfileAction { Create, Rename, Duplicate }
+
+    private async void CreateProfile(object sender, RoutedEventArgs e) => await EditProfileAsync(ProfileAction.Create);
+
+    private async void RenameProfile(object sender, RoutedEventArgs e) => await EditProfileAsync(ProfileAction.Rename);
+
+    private async void DuplicateProfile(object sender, RoutedEventArgs e) => await EditProfileAsync(ProfileAction.Duplicate);
+
+    private Task EditProfileAsync(ProfileAction action) =>
+        _owner!.RunAsync(async () =>
         {
+            var (title, button, initialName) = action switch
+            {
+                ProfileAction.Rename => ("Rename profile", "Rename", ViewModel.ActiveProfileName),
+                ProfileAction.Duplicate => ("Duplicate profile", "Duplicate", ViewModel.UniqueProfileName(ViewModel.ActiveProfileName)),
+                _ => ("New profile", "Create profile", string.Empty),
+            };
             var nameInput = new TextBox
             {
                 Header = "Profile name",
                 PlaceholderText = "Enter a name",
                 MaxLength = 64,
+                Text = initialName,
             };
             var copyMods = new CheckBox
             {
@@ -418,7 +432,7 @@ public sealed partial class ModsView : UserControl
                     Text = $"Start with the mods from {ViewModel.ActiveProfileName}",
                     TextWrapping = TextWrapping.Wrap,
                 },
-                Visibility = ShowWhen(ViewModel.ProfileMods.Count > 0),
+                Visibility = ShowWhen(action == ProfileAction.Create && ViewModel.ProfileMods.Count > 0),
             };
             var content = new StackPanel { Spacing = 10 };
             content.Children.Add(nameInput);
@@ -427,28 +441,60 @@ public sealed partial class ModsView : UserControl
             var dialog = new ContentDialog
             {
                 XamlRoot = XamlRoot,
-                Title = "New profile",
+                Title = title,
                 Content = content,
-                PrimaryButtonText = "Create profile",
+                PrimaryButtonText = button,
                 CloseButtonText = "Cancel",
                 DefaultButton = ContentDialogButton.Primary,
-                IsPrimaryButtonEnabled = false,
+                IsPrimaryButtonEnabled = action == ProfileAction.Duplicate,
             };
             nameInput.TextChanged += (_, _) =>
             {
                 string requestedName = nameInput.Text.Trim();
                 bool nameInUse = ViewModel.Profiles.Any(profile =>
+                    (action != ProfileAction.Rename || profile.Id != ViewModel.ActiveProfileId) &&
                     string.Equals(profile.Name, requestedName, StringComparison.OrdinalIgnoreCase));
                 nameInput.Description = nameInUse ? "A profile with that name already exists." : null;
-                dialog.IsPrimaryButtonEnabled = requestedName.Length > 0 && !nameInUse;
+                dialog.IsPrimaryButtonEnabled = requestedName.Length > 0 && !requestedName.Any(char.IsControl) &&
+                    !nameInUse && (action != ProfileAction.Rename || requestedName != ViewModel.ActiveProfileName);
             };
-            dialog.Opened += (_, _) => nameInput.Focus(FocusState.Programmatic);
+            dialog.Opened += (_, _) =>
+            {
+                nameInput.Focus(FocusState.Programmatic);
+                nameInput.SelectAll();
+            };
 
             if (await dialog.ShowAsync() == ContentDialogResult.Primary)
             {
-                await ViewModel.CreateProfileAsync(nameInput.Text.Trim(), copyMods.IsChecked == true);
+                if (action == ProfileAction.Rename) await ViewModel.RenameProfileAsync(nameInput.Text);
+                else await ViewModel.CreateProfileAsync(nameInput.Text, action == ProfileAction.Duplicate || copyMods.IsChecked == true);
             }
-        }, "Molly could not create the profile.");
+        }, "Molly could not save the profile. Check that the profile folder is writable.");
+
+    private async void DeleteProfile(object sender, RoutedEventArgs e)
+    {
+        await _owner!.RunAsync(async () =>
+        {
+            var profileId = ViewModel.ActiveProfileId;
+            string message = $"Delete “{ViewModel.ActiveProfileName}”? This can’t be undone.";
+            if (ViewModel.ProfileMods.Count > 0)
+            {
+                message += "\n\nMolly will delete cached mods used only by this profile. Shared mods and original files will stay.";
+            }
+            if (ViewModel.Profiles.Count == 1) message += "\n\nMolly will create an empty default profile.";
+            if (ViewModel.IsApplied) message += "\n\nMods currently applied to DRG will stay active until you apply another profile or disable them.";
+
+            var dialog = new ContentDialog
+            {
+                XamlRoot = XamlRoot,
+                Title = "Delete profile?",
+                Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap },
+                PrimaryButtonText = "Delete profile",
+                CloseButtonText = "Cancel",
+                DefaultButton = ContentDialogButton.Close,
+            };
+            if (await dialog.ShowAsync() == ContentDialogResult.Primary) await ViewModel.DeleteProfileAsync(profileId);
+        }, "Molly could not delete the profile. Check that the profile folder is writable.");
     }
 
     private async Task TransferModAsync(ProfileMod mod, bool move)
@@ -614,7 +660,7 @@ public sealed partial class ModsView : UserControl
     {
         ActiveProfileSelector.IsEnabled = !busy && ViewModel.Profiles.Count > 0;
         NewProfileButton.IsEnabled = !busy;
-        ProfileFileButton.IsEnabled = !busy;
+        ManageProfileButton.IsEnabled = !busy;
         AddModsButton.IsEnabled = !busy;
         ModLinksInput.IsEnabled = !busy && hasCredentials;
         AddLinksButton.IsEnabled = ModLinksInput.IsEnabled && !string.IsNullOrWhiteSpace(ModLinksInput.Text);
@@ -632,7 +678,9 @@ public sealed partial class ModsView : UserControl
         SectionTitle.FontSize = shortViewport ? 24 : 30;
         ProfilePanel.Margin = new Thickness(gutter, 0, gutter, shortViewport ? 6 : 12);
         GameBar.Margin = new Thickness(gutter, 0, gutter, shortViewport ? 6 : 12);
-        bool stackProfile = width < 530;
+        bool stackProfile = width < 720;
+        ManageProfileLabel.Text = width < 430 ? "Manage" : "Manage profile";
+        NewProfileLabel.Visibility = ShowWhen(width >= 480);
         Grid.SetRow(ProfileHeadline, stackProfile ? 1 : 0);
         Grid.SetColumn(ProfileHeadline, stackProfile ? 0 : 1);
         Grid.SetColumnSpan(ProfileHeadline, stackProfile ? 3 : 1);

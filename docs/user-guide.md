@@ -13,6 +13,24 @@ Molly targets the Steam edition of Deep Rock Galactic on Windows x64.
 
 On **Mods**, press **Ctrl+F** to search the current profile and **Esc** in the search box to clear the filter. **Select visible** selects only matching rows. Switching profiles clears the filter and selection.
 
+## Manage profiles
+
+On **Mods**, select a profile and open **Manage profile**.
+
+- **Rename profile** changes the name without changing the mod list.
+- **Duplicate profile** creates and selects an independent copy with the same load order, enabled mods, pinned versions, and dependencies. You can edit the suggested name before saving.
+- **Delete profile** asks for confirmation. Molly selects a neighboring profile or creates an empty default if you delete the last one.
+
+After saving the deletion, Molly removes that profile’s unused cached archives, checksums, and thumbnails. It keeps files needed by other profiles, including disabled mods and shared dependencies. Your original imports stay where they are. Exported profiles contain references, so keep the original files for future imports.
+
+Renaming or deleting a profile leaves the mods already applied to DRG in place. Select **Apply mods** to replace them or **Disable Molly mods** to remove them.
+
+## Keep mod storage small
+
+Open **Settings → Mod storage** to see how much space Molly uses and how much you can reclaim. **Clear unused files** asks for confirmation before removing unused downloads, cached copies of local imports, checksums, and thumbnails. If a file is locked, close the app using it and try again.
+
+When you remove or update a mod, Molly drops the old cached version once no profile needs it. When a profile’s archive list changes, Molly also checks for abandoned mod.io downloads and partial files older than 24 hours. If dependencies are unresolved, Molly keeps potentially needed downloads during this wider cleanup. Fresh partial downloads, unrelated files, and original imports stay in place.
+
 ## Recover a profile library
 
 If Molly can’t load your profiles, it pauses editing and shows the profile folder. Close any program locking the file and select **Try again**. If the file is damaged, copy it somewhere safe before repairing it or restoring a backup. Molly reads `profiles.json` first and only uses the older `profile.json` when `profiles.json` is missing.
@@ -25,14 +43,14 @@ If a search fails, **Retry search** keeps your query and filters. When mod.io pu
 
 ## Share mods and profiles
 
-Open **Profile files** next to **New profile**.
+Open **Manage profile** next to the profile selector.
 
 | Format | What it contains | What importing does |
 | --- | --- | --- |
 | Profile | Name, load order, enabled state, pinned versions, and dependency references | Creates a new profile |
 | Mod list | Ordered links and archive references | Appends new mods to the current profile |
 
-To import a Mint list, select the destination profile and paste the list into **Add mods**, one link per line. Then select **Add links**. You can also import a UTF-8 `.txt` list through **Profile files → Import mod list into this profile…**. Keep the `#modId` suffix to select the current Windows release, or `#modId/fileId` to select a specific release.
+To import a Mint list, select the destination profile and paste the list into **Add mods**, one link per line. Then select **Add links**. You can also import a UTF-8 `.txt` list through **Manage profile → Import mod list into this profile…**. Keep the `#modId` suffix to select the current Windows release, or `#modId/fileId` to select a specific release.
 
 Both Molly formats reference local archives by filename and, when available, a content hash. Molly verifies the SHA-256 hash before reusing a matching local archive. If a cached copy is missing or damaged, choose the original PAK or ZIP when prompted.
 

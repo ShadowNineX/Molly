@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.Windows.Storage.Pickers;
 using Molly.Core.ModIo;
+using Molly.Core.Profiles;
 using Molly.Presentation;
 
 namespace Molly;
@@ -216,7 +217,7 @@ public sealed partial class MainPage : Page
         return string.Join(" · ", label);
     }
 
-    private static string FormatFileSize(long bytes) => bytes switch
+    internal static string FormatFileSize(long bytes) => bytes switch
     {
         >= 1024L * 1024L * 1024L => $"{bytes / (1024d * 1024d * 1024d):0.#} GiB",
         >= 1024L * 1024L => $"{bytes / (1024d * 1024d):0.#} MiB",
@@ -256,6 +257,10 @@ public sealed partial class MainPage : Page
             ViewError = "Action canceled.";
         }
         catch (ModIoException exception)
+        {
+            ViewError = exception.Message;
+        }
+        catch (ProfileLibraryChangedException exception)
         {
             ViewError = exception.Message;
         }

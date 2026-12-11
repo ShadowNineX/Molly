@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Molly.Core.ModIo;
+using Molly.Core.Profiles;
 using Molly.Core.Steam;
 using Molly.Core.Updates;
 using Molly.Presentation;
@@ -19,6 +20,9 @@ public sealed partial class SettingsView : UserControl
     private bool _restartPending;
     private bool _isUpToDate;
     private string? _updateStatus;
+    private ArchiveCacheUsage? _cacheUsage;
+    private bool _showingStorage;
+    private int _storageRequest;
     private (string Source, string Display) _installationPath = (string.Empty, string.Empty);
 
     public SettingsView()
@@ -51,6 +55,13 @@ public sealed partial class SettingsView : UserControl
         SaveApiKeyButton.IsEnabled = !busy && !string.IsNullOrWhiteSpace(ApiKeyInput.Password);
         RemoveOAuthButton.IsEnabled = !busy && model.HasOAuthToken;
         RemoveApiKeyButton.IsEnabled = !busy && model.HasApiKey;
+        bool showStorage = !busy && Visibility == Visibility.Visible;
+        if (showStorage != _showingStorage)
+        {
+            _showingStorage = showStorage;
+            if (showStorage) _ = RefreshStorageAsync(model);
+        }
+        ClearUnusedCacheButton.IsEnabled = showStorage && _cacheUsage is { UnusedFiles: > 0 };
 
         AppUpdateVersion.Text = _installer.InstalledVersion is { } version
             ? $"Installed version {DisplayVersion(version)}"
@@ -66,6 +77,52 @@ public sealed partial class SettingsView : UserControl
             (_, _, true) => "Check again",
             _ => "Check for updates",
         };
+    }
+
+    private async Task RefreshStorageAsync(MainPageViewModel model)
+    {
+        int request = ++_storageRequest;
+        _cacheUsage = null;
+        try
+        {
+            var usage = await model.GetCacheUsageAsync();
+            if (request != _storageRequest) return;
+            _cacheUsage = usage;
+            CacheUsageText.Text = $"{MainPage.FormatFileSize(usage.TotalBytes)} cached  ·  {MainPage.FormatFileSize(usage.UnusedBytes)} unused";
+            CacheHint.Text = usage.HasUnresolvedDependencies
+                ? "Some dependencies are unresolved. Molly is keeping downloaded mods until it can verify which files are safe to remove."
+                : "Molly removes unused versions when you update or remove mods. It keeps shared dependencies and disabled mods in every profile.";
+            ClearUnusedCacheButton.IsEnabled = _showingStorage && usage.UnusedFiles > 0;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            if (request != _storageRequest) return;
+            CacheUsageText.Text = "Molly couldn’t read the mod cache.";
+            CacheHint.Text = "Check access to the Archives folder, then reopen Settings.";
+        }
+    }
+
+    private async void ClearUnusedCache(object sender, RoutedEventArgs e)
+    {
+        if (_owner is not { } owner || _cacheUsage is not { UnusedFiles: > 0 } usage) return;
+        await owner.RunAsync(async () =>
+        {
+            var dialog = new ContentDialog
+            {
+                XamlRoot = XamlRoot,
+                Title = "Clear unused files?",
+                Content = new TextBlock
+                {
+                    Text = $"Free up to {MainPage.FormatFileSize(usage.UnusedBytes)} by removing unused downloads and cached copies of local mods. " +
+                        "Molly will keep files needed by any profile, including disabled mods and dependencies. Your original imports stay where they are.",
+                    TextWrapping = TextWrapping.Wrap,
+                },
+                PrimaryButtonText = "Clear unused files",
+                CloseButtonText = "Cancel",
+                DefaultButton = ContentDialogButton.Close,
+            };
+            if (await dialog.ShowAsync() == ContentDialogResult.Primary) await owner.ViewModel.ClearUnusedCacheAsync();
+        }, "Molly could not clear unused files. Check access to the Archives folder.");
     }
 
     internal void UpdateViewport(double gutter, bool shortViewport)

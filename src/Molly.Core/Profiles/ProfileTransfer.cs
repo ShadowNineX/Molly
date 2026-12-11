@@ -37,7 +37,7 @@ public static class ProfileTransfer
         {
             if (addedBySourceId.TryGetValue(original.Id, out var added))
             {
-                destinationMods.Add(added with { Id = Guid.NewGuid() });
+                destinationMods.Add(added.CopyForProfile());
             }
         }
 

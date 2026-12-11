@@ -45,21 +45,46 @@ public sealed record ModProfileCollection(
 
     public ModProfileCollection Create(string name, bool copyCurrent)
     {
+        name = ValidateName(name);
+        var mods = copyCurrent
+            ? ActiveProfile.Mods.Select(mod => mod.CopyForProfile()).ToList()
+            : [];
+        var created = new SavedModProfile(Guid.NewGuid(), name, mods);
+        return this with { ActiveProfileId = created.Id, Profiles = [..Profiles, created] };
+    }
+
+    public ModProfileCollection RenameActive(string name) =>
+        WithBuildProfile(BuildProfile() with { Name = ValidateName(name, ActiveProfileId) });
+
+    internal ModProfileCollection DeleteActive()
+    {
+        var remaining = Profiles.ToList();
+        int index = remaining.FindIndex(profile => profile.Id == ActiveProfileId);
+        if (index < 0) throw new InvalidOperationException("That profile is no longer available.");
+
+        remaining.RemoveAt(index);
+        if (remaining.Count == 0)
+        {
+            return CreateDefault() with { GamePakPath = GamePakPath, AppliedProfile = AppliedProfile };
+        }
+
+        var next = remaining[Math.Min(index, remaining.Count - 1)];
+        return this with { ActiveProfileId = next.Id, Profiles = remaining };
+    }
+
+    private string ValidateName(string name, Guid? except = null)
+    {
         name = name.Trim();
         if (name.Length is 0 or > 64 || name.Any(char.IsControl))
         {
             throw new ArgumentException("Enter a profile name with 1 to 64 characters.");
         }
 
-        if (Profiles.Any(profile => profile.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+        if (Profiles.Any(profile => profile.Id != except && profile.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
         {
             throw new InvalidOperationException("A profile with that name already exists.");
         }
 
-        var mods = copyCurrent
-            ? ActiveProfile.Mods.Select(mod => mod with { Id = Guid.NewGuid() }).ToList()
-            : [];
-        var created = new SavedModProfile(Guid.NewGuid(), name, mods);
-        return this with { ActiveProfileId = created.Id, Profiles = [..Profiles, created] };
+        return name;
     }
 }

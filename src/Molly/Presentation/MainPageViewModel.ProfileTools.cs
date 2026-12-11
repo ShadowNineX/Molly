@@ -6,6 +6,41 @@ namespace Molly.Presentation;
 
 public sealed partial class MainPageViewModel
 {
+    public Task RenameProfileAsync(string name) => RunAsync(async () =>
+    {
+        await SaveCollectionAsync(_collection.RenameActive(name));
+        Status = $"Renamed the profile to {ActiveProfileName}.";
+    });
+
+    public Task DeleteProfileAsync(Guid profileId) => RunAsync(async () =>
+    {
+        var name = ActiveProfileName;
+        Status = $"Deleting {name}…";
+        await _profileArtwork.WaitAsync();
+        try
+        {
+            var (remaining, cleaned) = await _profiles.DeleteActiveAsync(profileId);
+            UpdateCollection(remaining);
+            _cacheCleanupIncomplete = !cleaned;
+            Status = $"Deleted {name}. Selected {ActiveProfileName}.";
+        }
+        finally
+        {
+            _profileArtwork.Release();
+        }
+    });
+
+    internal Task<ArchiveCacheUsage> GetCacheUsageAsync() => _profiles.GetCacheUsageAsync();
+
+    internal Task ClearUnusedCacheAsync() => RunAsync(async () =>
+    {
+        Status = "Clearing unused mod files…";
+        var result = await _profiles.ClearUnusedCacheAsync();
+        Status = result.UnusedFiles == 0
+            ? "Cleared unused mod files."
+            : "Some files couldn’t be removed. Close any apps using them and try again.";
+    });
+
     public async Task<ModIoUpdateReviewResult> CheckModUpdatesAsync()
     {
         ModIoUpdateReviewResult result = new([], []);
@@ -145,7 +180,7 @@ public sealed partial class MainPageViewModel
                 entry.ModIoFileId, entry.Version, RequiredModIoIds: entry.RequiredModIoIds));
         }
 
-        var name = UniqueImportedProfileName(shared.Name);
+        var name = UniqueProfileName(shared.Name);
         var imported = profile with { Name = name, Mods = mods };
         await SaveCollectionAsync(_collection.Create(name, copyCurrent: false).WithBuildProfile(imported));
         Status = $"Imported {name}. Apply mods when you’re ready.";
@@ -261,7 +296,7 @@ public sealed partial class MainPageViewModel
         return cached;
     }
 
-    private string UniqueImportedProfileName(string name)
+    internal string UniqueProfileName(string name)
     {
         var existing = _collection.Profiles.Select(profile => profile.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var candidate = name;
