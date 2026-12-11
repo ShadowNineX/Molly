@@ -37,9 +37,11 @@ using (var zipper = ZipFile.Open(zip, ZipArchiveMode.Create))
     zipper.CreateEntryFromFile(second, "safe/second.pak");
 }
 
-var firstMod = new ProfileMod(Guid.NewGuid(), "First", first);
-var secondMod = new ProfileMod(Guid.NewGuid(), "Second", zip);
-var profile = new ModProfile("Engine smoke", stockPath, [firstMod, secondMod]);
+var firstMod = new ProfileMod(Guid.NewGuid(), "First", first, ModIoId: 42, Version: "2.1");
+var localMod = new ProfileMod(Guid.NewGuid(), "Local ZIP", zip);
+var disabledMod = new ProfileMod(Guid.NewGuid(), "Disabled", Path.Combine(work, "deleted.pak"),
+    Enabled: false, ModIoId: 73, Version: "3.0");
+var profile = new ModProfile("Engine smoke", stockPath, [firstMod, localMod, disabledMod]);
 var output = Path.Combine(work, "staged.pak");
 var result = new DrgPackageBuilder().Build(stockPath, profile, output);
 using (var outputArchive = ModArchive.Open(output))
@@ -59,17 +61,25 @@ var pretendStock = Path.Combine(game, SteamInstallation.GamePakName);
 File.WriteAllText(pretendStock, "protected stock sentinel");
 var install = new SteamInstallation(pretendStock, null, null);
 var deploy = new ModDeployment(Path.Combine(work, "Ownership"));
+Require(SteamModListReporter.ReadAppliedPayload(install, deploy) is null, "The reporter found a mod list before applying the profile.");
 await deploy.ApplyAsync(install, output);
 Require(deploy.IsApplied(install), "A verified Molly archive did not deploy.");
+Require(SteamModListReporter.ReadAppliedPayload(install, deploy) == """[{"name":"42","version":"2.1","category":3}]""",
+    "The reporter did not read exactly the enabled mod.io entry from Molly's applied PAK.");
+var otherDeployment = new ModDeployment(Path.Combine(work, "OtherOwnership"));
+Require(SteamModListReporter.ReadAppliedPayload(install, otherDeployment) is null,
+    "The reporter read a mod list from a PAK it did not own.");
 var settings = Path.Combine(installRoot, "Saved", "Config", "WindowsNoEditor", "GameUserSettings.ini");
 Require(File.ReadAllText(settings).Contains("LocalGameServerName=[MODDED]", StringComparison.Ordinal),
     "The deployed profile was missing its Game Server Name tag.");
 Require(deploy.PrepareLaunch(install), "The launch did not detect the deployed archive.");
 await deploy.DisableAsync(install);
 Require(!File.Exists(Path.Combine(game, DrgPackageBuilder.OutputFileName)), "The owned PAK was not removed.");
+Require(SteamModListReporter.ReadAppliedPayload(install, deploy) is null, "The reporter found a mod list after disabling the profile.");
 Require(!File.Exists(settings), "Molly did not restore the game's previous Game Server Name settings.");
 Require(File.ReadAllText(pretendStock) == "protected stock sentinel", "The protected stock file changed.");
 Console.WriteLine($"PASS: stock index, PAK and ZIP, file precedence, split replacement, CUE4Parse verification, and apply/disable in {work}.");
+Console.WriteLine("PASS: Steam payload includes only the enabled mod.io entries from the deployed profile.");
 if (args.Length == 2)
 {
     var blueprintPak = Molly.Smoke.BlueprintProbe.BuildAndVerify(stock, stockPath, work);

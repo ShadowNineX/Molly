@@ -99,7 +99,8 @@ dotnet run --project src/Molly.Smoke/Molly.Smoke.csproj -p:Platform=x64 -- "C:\p
 
 The smoke check opens the supplied stock PAK read-only, checks the native
 tooltip's Blueprint wiring, and tests applying and removing a generated PAK in
-a temporary game directory. Add `--blueprints` after the stock PAK path to build
+a temporary game directory. It verifies the Steam report uses the enabled mod.io
+entries from the deployed PAK. Add `--blueprints` after the stock PAK path to build
 a Blueprint probe and verify its patched controller and both Asset Registry
 entries. The optional probe leaves its generated PAK in the smoke output
 directory.

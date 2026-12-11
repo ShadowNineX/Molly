@@ -26,8 +26,8 @@ public static class SteamModListReporter
         try
         {
             if (FindSteamLibrary(installation) is not { } library ||
-                !installation.IsRunning() || !deployment.IsApplied(installation) ||
-                ReadPayload(installation, cancellationToken) is not { } payload)
+                !installation.IsRunning() ||
+                ReadAppliedPayload(installation, deployment, cancellationToken) is not { } payload)
                 return;
 
             using var timer = new PeriodicTimer(RefreshInterval);
@@ -51,8 +51,12 @@ public static class SteamModListReporter
         }
     }
 
-    private static string? ReadPayload(SteamInstallation installation, CancellationToken cancellationToken)
+    internal static string? ReadAppliedPayload(SteamInstallation installation, ModDeployment deployment,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!deployment.IsApplied(installation)) return null;
+
         using var archive = ModArchive.Open(Path.Combine(installation.PackageDirectory, DrgPackageBuilder.OutputFileName), cancellationToken);
         var manifest = JsonSerializer.Deserialize(archive.Read(DrgPackageBuilder.ManifestPath), BundleJsonContext.Default.BundleManifest);
         return manifest is not null ? BuildPayload(manifest.Mods) : null;
