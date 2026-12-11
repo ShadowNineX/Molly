@@ -4,7 +4,7 @@
 
 ## Build and run
 
-Build on Windows with the .NET 11 SDK.
+Build on Windows with the .NET 11 SDK selected by [global.json](../global.json).
 
 ```powershell
 dotnet build Molly.slnx -p:Platform=x64
@@ -23,7 +23,7 @@ Molly's external PAK workflow is inspired by Mint. It builds packages with UAsse
 
 ## Continuous integration
 
-Pushes to `main` and pull requests run the Windows build, xUnit tests, and Sonda's quality gate for changed code. The run summary shows the gate results, and the `sonda-report` artifact contains the full analysis. Dependabot checks for NuGet and GitHub Actions updates weekly and opens security update pull requests as needed.
+Pushes to `main` and pull requests run the Windows build, xUnit tests, and Sonda's quality gate for changed code. The run summary shows the gate results, and the `sonda-report` artifact contains the full analysis. Dependabot checks for NuGet, .NET 11 SDK, and GitHub Actions updates weekly and opens security update pull requests as needed.
 
 ## Smoke tests and Steam verification
 
