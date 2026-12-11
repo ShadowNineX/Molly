@@ -1,10 +1,16 @@
+using System.ComponentModel;
 using Microsoft.UI.Xaml;
 using Molly.Core.ModIo;
 
 namespace Molly.Presentation;
 
-public sealed record CatalogEntry(ModIoMod Remote)
+public sealed class CatalogEntry(ModIoMod remote) : INotifyPropertyChanged
 {
+    private bool _canRetryDownload;
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public ModIoMod Remote { get; } = remote;
     public string Name => Remote.Name;
     public string Summary => Remote.Summary;
     public Uri ProfileUrl => new(Remote.ProfileUrl);
@@ -29,7 +35,19 @@ public sealed record CatalogEntry(ModIoMod Remote)
     public string RatingHint => Remote.RatingCount is int ratings
         ? $"{PositiveRating} positive from {ratings:N0} ratings" : $"{PositiveRating} positive ratings";
     public string RankHint => $"Popularity rank {Remote.PopularityRank:N0}";
-    public string DownloadLabel => $"Download {Name}";
+    public string DownloadAction => _canRetryDownload ? "Retry download" : "Download";
+    public string DownloadLabel => _canRetryDownload ? $"Retry download for {Name}" : $"Download {Name}";
+    public string DownloadTooltip => _canRetryDownload ? "Try this download again" : "Download the latest Windows version";
+
+    internal void UpdateDownloadAction(bool canRetry)
+    {
+        if (_canRetryDownload == canRetry) return;
+
+        _canRetryDownload = canRetry;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DownloadAction)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DownloadLabel)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DownloadTooltip)));
+    }
 
     private static string CompactNumber(long number) => number switch
     {

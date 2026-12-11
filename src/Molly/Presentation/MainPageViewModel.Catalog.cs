@@ -1,9 +1,27 @@
+using System.Net;
 using Molly.Core.ModIo;
 
 namespace Molly.Presentation;
 
 public sealed partial class MainPageViewModel
 {
+    internal Task DownloadCatalogModAsync(long modId, long? fileId, Action<long?> onFailure) => RunAsync(async () =>
+    {
+        using var client = await OpenModIoClientAsync();
+        Status = "Resolving mod version…";
+        try
+        {
+            var selection = await client.ResolveAsync(modId, fileId);
+            fileId = selection.File.Id;
+            await AddSelectionAsync(client, selection, savePendingDownload: true, onFailure: () => onFailure(selection.File.Id));
+        }
+        catch (ModIoException exception) when (exception.StatusCode == HttpStatusCode.TooManyRequests)
+        {
+            onFailure(fileId);
+            throw;
+        }
+    });
+
     public async Task<ModIoCatalogPage> FetchCatalogPageAsync(string query, ModIoCatalogSort sort,
         ModIoApprovalCategory category, int offset, CancellationToken cancellationToken,
         IProgress<TimeSpan>? rateLimitProgress = null)

@@ -15,6 +15,7 @@ public sealed partial class ModDetailsDialog : ContentDialog
     {
         InitializeComponent();
         Title = entry.Name;
+        PrimaryButtonText = entry.DownloadAction;
         DescriptionText.Text = entry.Description;
 
         if (!hasOAuthToken)

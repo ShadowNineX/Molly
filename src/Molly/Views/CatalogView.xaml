@@ -249,13 +249,13 @@
                                     <Button
                                         Margin="0,3,0,0"
                                         Padding="8,4"
-                                        AutomationProperties.Name="{x:Bind DownloadLabel}"
+                                        AutomationProperties.Name="{x:Bind DownloadLabel, Mode=OneWay}"
                                         Click="DownloadCatalogMod"
                                         Style="{StaticResource MollyButtonStyle}"
-                                        ToolTipService.ToolTip="Download the latest Windows version">
+                                        ToolTipService.ToolTip="{x:Bind DownloadTooltip, Mode=OneWay}">
                                         <StackPanel Orientation="Horizontal" Spacing="6">
                                             <FontIcon FontSize="12" Glyph="&#xE896;" />
-                                            <TextBlock FontSize="12" Text="Download" />
+                                            <TextBlock FontSize="12" Text="{x:Bind DownloadAction, Mode=OneWay}" />
                                         </StackPanel>
                                     </Button>
                                 </StackPanel>

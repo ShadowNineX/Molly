@@ -66,7 +66,8 @@ the loadout and its missing dependencies.
 Molly downloads up to three mods at once and retries interrupted or corrupt
 transfers. It waits and retries when mod.io rate-limits a request. Apply checks
 cached archives and fetches damaged mod.io files again. If a pinned download
-still fails, **Retry download** appears on its mod row until the file is verified.
+still fails, **Retry download** appears on its mod row. In Browse, the same
+action replaces **Download** on the failed card and retries the selected file.
 
 ## App updates
 

@@ -408,10 +408,11 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         return client;
     }
 
-    private async Task AddSelectionAsync(ModIoClient client, ModIoResolvedMod selection, bool savePendingDownload)
+    private async Task AddSelectionAsync(ModIoClient client, ModIoResolvedMod selection, bool savePendingDownload,
+        Action? onFailure = null)
     {
         var mods = CurrentProfile.Mods.ToList();
-        var downloaded = await PrepareSelectionAsync(client, selection, mods, savePendingDownload);
+        var downloaded = await PrepareSelectionAsync(client, selection, mods, savePendingDownload, onFailure);
         await SaveProfileAsync(CurrentProfile with { Mods = mods });
         Status = !downloaded ? "Selection saved. Add a read-only OAuth token in Settings, then apply the profile."
             : string.IsNullOrWhiteSpace(selection.File.Version) ? $"{selection.Mod.Name} is in the profile."
@@ -419,11 +420,22 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
     }
 
     private async Task<bool> PrepareSelectionAsync(ModIoClient client, ModIoResolvedMod selection,
-        List<ProfileMod> mods, bool savePendingDownload)
+        List<ProfileMod> mods, bool savePendingDownload, Action? onFailure = null)
     {
         var downloads = new Dictionary<string, ModIoResolvedMod>(StringComparer.OrdinalIgnoreCase);
         await PlanSelectionAsync(client, selection, mods, downloads);
-        return await CacheSelectionsAsync(client, downloads, savePendingDownload);
+        try
+        {
+            return await CacheSelectionsAsync(client, downloads, savePendingDownload);
+        }
+        catch (Exception exception) when (onFailure is not null &&
+            exception is not ModIoException { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests } &&
+            exception is HttpRequestException or IOException or UnauthorizedAccessException or
+                TaskCanceledException { InnerException: TimeoutException })
+        {
+            onFailure();
+            throw;
+        }
     }
 
     private async Task PlanSelectionAsync(ModIoClient client, ModIoResolvedMod selection, List<ProfileMod> mods,

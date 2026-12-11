@@ -32,6 +32,7 @@ public sealed partial class CatalogView : UserControl
     private ModIoApprovalCategory _approvalCategory;
     private string _lastTypedQuery = string.Empty;
     private readonly ObservableCollection<CatalogEntry> _liveEntries = new();
+    private readonly Dictionary<(Guid ProfileId, long ModId), long?> _downloadRetries = new();
     private (ModIoCatalogSort Sort, ModIoApprovalCategory Category, IReadOnlyList<CatalogEntry> Entries, int? NextOffset)? _defaultCatalog;
 
     public CatalogView()
@@ -88,6 +89,10 @@ public sealed partial class CatalogView : UserControl
         _busy = busy;
 
         var entries = _liveEntries;
+        Guid profileId = _owner.ViewModel.ActiveProfileId;
+        foreach (var entry in entries)
+            entry.UpdateDownloadAction(_downloadRetries.ContainsKey((profileId, entry.Remote.Id)));
+
         var searching = _catalogRequest is not null;
         var needsKey = !hasCredentials || _catalogAuthRejected;
         CatalogSectionTitle.Text = $"{entries.Count} {(entries.Count == 1 ? "mod" : "mods")}";
@@ -415,8 +420,7 @@ public sealed partial class CatalogView : UserControl
     {
         if (_owner is not { } owner || sender is not Button { DataContext: CatalogEntry entry }) return;
 
-        await owner.RunAsync(() => owner.ViewModel.AddRemoteAsync(entry.Remote.Id),
-            $"Molly could not download {entry.Name}. Try Download again.");
+        await owner.RunAsync(() => DownloadEntryAsync(owner.ViewModel, entry), $"Molly could not download {entry.Name}.");
     }
 
     private async void OnCatalogEntryClicked(object sender, ItemClickEventArgs e)
@@ -439,8 +443,16 @@ public sealed partial class CatalogView : UserControl
                 return;
             }
 
-            if (action == ContentDialogResult.Primary) await owner.ViewModel.AddRemoteAsync(entry.Remote.Id);
+            if (action == ContentDialogResult.Primary) await DownloadEntryAsync(owner.ViewModel, entry);
         }, "Molly could not open the mod or load its files. Check your connection and mod.io credentials.");
+    }
+
+    private async Task DownloadEntryAsync(MainPageViewModel viewModel, CatalogEntry entry)
+    {
+        var key = (viewModel.ActiveProfileId, entry.Remote.Id);
+        _downloadRetries.TryGetValue(key, out var fileId);
+        await viewModel.DownloadCatalogModAsync(entry.Remote.Id, fileId, failedFileId => _downloadRetries[key] = failedFileId);
+        _downloadRetries.Remove(key);
     }
 
     private static Visibility ShowWhen(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
