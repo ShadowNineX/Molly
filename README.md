@@ -118,3 +118,25 @@ user directory, rendered the Modding tab, ran the cave initializer, and saved
 the edited server name with its `[MODDED]` prefix. Molly detected and stopped
 the Steam game. The stock PAK and 23 existing save files matched their
 before-run SHA-256 checksums.
+
+### Inspect a Steam lobby
+
+```powershell
+dotnet run --project src/Molly.Smoke/Molly.Smoke.csproj -p:Platform=x64 -- --inspect-steam-lobby
+```
+
+The inspector uses your current DRG lobby. Append a numeric Steam lobby ID to
+inspect a specific lobby that Steam makes visible to your account. It reads
+the server name and `Mods_s` without joining or changing the lobby. The
+preview shows the first five entries and any additional count, matching one
+group in DRG's native tooltip for a viewer without the listed mods. Set
+`MOLLY_MODIO_API_KEY` or `MOLLY_MODIO_OAUTH_TOKEN` in the environment to
+resolve display names. The inspector otherwise shows mod.io IDs.
+
+On Steam build `27284476`, Molly published Brighter Objects 2.0 to an isolated
+Friends Only lobby. A separate inspector process read back the mod ID, version,
+and category through the same Steam account. The stock tooltip's native query
+includes informational category 3. Its widget groups entries by the viewer's
+installed mods, looks up mod.io names, and displays up to five entries per group.
+End-to-end display from another player's unmodded DRG client still needs an
+independent Steam account.

@@ -7,9 +7,15 @@ using UAssetAPI;
 
 const string markerPath = "FSD/Content/MollySmoke.bin";
 const string registryPath = "FSD/AssetRegistry.bin";
+if (args is ["--inspect-steam-lobby", ..])
+{
+    return await Molly.Smoke.SteamLobbyProbe.RunAsync(args[1..]);
+}
+
 if (args.Length is < 1 or > 2 || (args.Length == 2 && args[1] != "--blueprints"))
 {
     Console.Error.WriteLine("Usage: Molly.Smoke <path to FSD-WindowsNoEditor.pak> [--blueprints]");
+    Console.Error.WriteLine("       Molly.Smoke --inspect-steam-lobby [lobby-id]");
     return 2;
 }
 

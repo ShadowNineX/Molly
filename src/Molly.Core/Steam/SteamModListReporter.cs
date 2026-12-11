@@ -78,7 +78,7 @@ public static class SteamModListReporter
         return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
     }
 
-    private static string? FindSteamLibrary(SteamInstallation installation)
+    internal static string? FindSteamLibrary(SteamInstallation installation)
     {
         var root = new DirectoryInfo(installation.PackageDirectory).Parent?.Parent?.Parent;
         if (root is null) return null;
@@ -98,4 +98,5 @@ internal sealed record SteamModListEntry(
     [property: JsonPropertyName("category")] int Category);
 
 [JsonSerializable(typeof(SteamModListEntry))]
+[JsonSerializable(typeof(SteamModListEntry[]))]
 internal sealed partial class SteamModListJsonContext : JsonSerializerContext;

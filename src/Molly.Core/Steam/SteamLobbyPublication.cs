@@ -2,14 +2,14 @@ namespace Molly.Core.Steam;
 
 internal sealed class SteamLobbyPublication(ISteamLobbyData steam, ulong localPlayer)
 {
-    private const string ServerNameKey = "DRG_SERVERNAME_s";
-    private const string ModsKey = "Mods_s";
+    internal const string ServerNameKey = "DRG_SERVERNAME_s";
+    internal const string ModsKey = "Mods_s";
     private ulong _requestedLobby;
 
     public LobbyReportState Publish(string payload)
     {
-        var (gameId, lobby) = steam.GetLocalGame();
-        if (lobby == 0 || (gameId & 0xFFFFFF) != SteamInstallation.AppIdNumber)
+        var lobby = SteamLobbyInspection.FindLocalDrgLobby(steam);
+        if (lobby == 0)
         {
             _requestedLobby = 0;
             return LobbyReportState.Waiting;
