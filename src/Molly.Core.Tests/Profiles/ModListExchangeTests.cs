@@ -43,15 +43,20 @@ public sealed class ModListExchangeTests
         Assert.True(stream.CanRead);
     }
 
-    [Fact]
-    public async Task ReadPreservesMintPinsAndListOrderAcrossCommentsAndLineEndings()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ReadPreservesMintPinsAndListOrderAcrossCommentsAndLineEndings(bool fromFile)
     {
         var text = "# Mint list\r\n\r\n  https://www.mod.io/g/drg/m/music/?q=1#31/82   \r\n" +
             "https://mod.io/g/drg/m/caves#47\n  # notes\n" +
             "https://mod.io/g/drg/m/music#31/82\nhttps://mod.io/g/drg/m/palette#comments";
         using var stream = new MemoryStream([0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes(text)]);
 
-        var entries = await ModListExchange.ReadAsync(stream, TestContext.Current.CancellationToken);
+        var cancellation = TestContext.Current.CancellationToken;
+        var entries = fromFile
+            ? await ModListExchange.ReadAsync(stream, cancellation)
+            : await ModListExchange.ReadTextAsync(text, cancellation);
 
         Assert.Equal(new[]
         {

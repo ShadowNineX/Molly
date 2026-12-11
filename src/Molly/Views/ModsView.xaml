@@ -75,18 +75,27 @@
                 <Button.Flyout>
                     <Flyout x:Name="AddModsFlyout" Placement="BottomEdgeAlignedRight">
                         <StackPanel Width="288" Spacing="8">
-                            <Grid ColumnSpacing="6">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBox
-                                    x:Name="ModLinkInput"
-                                    AutomationProperties.Name="mod.io link"
-                                    KeyDown="OnModLinkKeyDown"
-                                    PlaceholderText="Paste a mod.io link" />
-                                <Button x:Name="AddLinkButton" Grid.Column="1" Click="AddModLink" Content="Add link" />
-                            </Grid>
+                            <TextBox
+                                x:Name="ModLinksInput"
+                                Height="104"
+                                AcceptsReturn="True"
+                                AutomationProperties.Name="mod.io links, one per line"
+                                PlaceholderText="Paste mod.io links, one per line"
+                                ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                TextChanged="OnModLinksChanged"
+                                TextWrapping="Wrap" />
+                            <TextBlock
+                                x:Name="ModLinksError"
+                                AutomationProperties.LiveSetting="Polite"
+                                Style="{StaticResource ErrorTextStyle}"
+                                TextWrapping="Wrap"
+                                Visibility="Collapsed" />
+                            <Button
+                                x:Name="AddLinksButton"
+                                HorizontalAlignment="Right"
+                                Click="AddModLinks"
+                                Content="Add links"
+                                IsEnabled="False" />
                             <Button
                                 HorizontalAlignment="Stretch"
                                 HorizontalContentAlignment="Left"

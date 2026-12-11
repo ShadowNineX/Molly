@@ -7,7 +7,7 @@
 Molly targets the Steam edition of Deep Rock Galactic on Windows x64.
 
 1. Open Molly with DRG closed. If Molly does not detect Steam automatically, select `FSD-WindowsNoEditor.pak` under **Settings → Steam installation**.
-2. Select **New profile**, then open **Add mods** to browse mod.io, paste a link, or import a PAK or ZIP.
+2. Select **New profile**, then open **Add mods** to browse mod.io, paste links, or import a PAK or ZIP.
 3. Enable the mods you want. Check **Requires** for dependencies and use each mod’s **…** menu to change its version or priority. Reordering is available in **Load order** with the search cleared.
 4. Select **Apply mods**, then **Launch DRG**. Steam starts the game with the applied profile. **Stop game** requests a normal close.
 
@@ -24,7 +24,7 @@ Open **Profile files** next to **New profile**.
 | Profile | Name, load order, enabled state, pinned versions, and dependency references | Creates a new profile |
 | Mod list | Ordered links and archive references | Appends new mods to the current profile |
 
-To import a Mint list, save its links as a UTF-8 `.txt` file with one link per line. Select the destination profile, then choose **Profile files → Import mod list into this profile…**. Keep the `#modId` suffix. It identifies the mod and selects its current Windows release. A `#modId/fileId` suffix selects a specific release.
+To import a Mint list, select the destination profile and paste the list into **Add mods**, one link per line. Then select **Add links**. You can also import a UTF-8 `.txt` list through **Profile files → Import mod list into this profile…**. Keep the `#modId` suffix to select the current Windows release, or `#modId/fileId` to select a specific release.
 
 Both Molly formats reference local archives by filename and, when available, a content hash. Molly reuses matching cached files or asks you to locate them.
 

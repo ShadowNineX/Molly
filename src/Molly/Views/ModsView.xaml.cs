@@ -1,11 +1,9 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Input;
 using Microsoft.Windows.Storage.Pickers;
 using Molly.Core.Profiles;
 using Molly.Presentation;
-using VirtualKey = Windows.System.VirtualKey;
 
 namespace Molly.Views;
 
@@ -135,36 +133,56 @@ public sealed partial class ModsView : UserControl
         }, "Molly could not import the selected files. Check that they are readable PAK or ZIP files.");
     }
 
-    private async void AddModLink(object sender, RoutedEventArgs e) => await AddLinkAsync();
-
-    private async void OnModLinkKeyDown(object sender, KeyRoutedEventArgs e)
+    private void OnModLinksChanged(object sender, TextChangedEventArgs e)
     {
-        if (e.Key == VirtualKey.Enter)
-        {
-            e.Handled = true;
-            await AddLinkAsync();
-        }
+        if (_owner is null) return;
+
+        ModLinksError.Visibility = Visibility.Collapsed;
+        AddLinksButton.IsEnabled = ModLinksInput.IsEnabled && !string.IsNullOrWhiteSpace(ModLinksInput.Text);
     }
 
-    private async Task AddLinkAsync()
+    private async void AddModLinks(object sender, RoutedEventArgs e)
     {
-        if (!AddLinkButton.IsEnabled) return;
+        if (_owner is not { CanShowDialog: true } owner || !AddLinksButton.IsEnabled) return;
 
-        string link = ModLinkInput.Text.Trim();
-        if (link.Length == 0)
+        IReadOnlyList<SharedModListEntry> entries;
+        try
         {
-            ModLinkInput.Focus(FocusState.Programmatic);
+            entries = await ModListExchange.ReadTextAsync(ModLinksInput.Text);
+            if (entries.Count == 0) throw new InvalidDataException("Paste at least one mod.io link.");
+            if (entries.Any(entry => entry.ArchiveFileName is not null))
+            {
+                throw new InvalidDataException("Use Import mod list in Profile files for lists with local archives.");
+            }
+        }
+        catch (InvalidDataException exception)
+        {
+            ModLinksError.Text = exception.Message;
+            ModLinksError.Visibility = Visibility.Visible;
             return;
         }
 
         AddModsFlyout.Hide();
-        int previousCount = ViewModel.ProfileMods.Count;
-        await _owner!.RunAsync(() => ViewModel.AddLinkAsync(link), "Molly could not add this link. Check the URL and your mod.io credentials.");
-
-        if (ViewModel.ProfileMods.Count > previousCount)
+        await owner.RunAsync(async () =>
         {
-            ModLinkInput.Text = string.Empty;
-        }
+            try
+            {
+                if (entries.Count == 1 && entries[0].ModIoUrl is { } url)
+                {
+                    await ViewModel.AddLinkAsync(url);
+                }
+                else
+                {
+                    await ViewModel.ImportModListAsync(entries, new Dictionary<int, string>());
+                }
+
+                ModLinksInput.Text = string.Empty;
+            }
+            catch (InvalidDataException exception)
+            {
+                owner.ViewError = exception.Message;
+            }
+        }, "Molly could not add these mods. Check your mod.io connection.");
     }
 
     private async void ChangeModVersion(object sender, RoutedEventArgs e)
@@ -490,9 +508,9 @@ public sealed partial class ModsView : UserControl
         NewProfileButton.IsEnabled = !busy;
         ProfileFileButton.IsEnabled = !busy;
         AddModsButton.IsEnabled = !busy;
-        AddLinkButton.IsEnabled = !busy && hasCredentials;
-        ModLinkInput.IsEnabled = !busy && hasCredentials;
-        ModLinkInput.PlaceholderText = hasCredentials ? "Paste a mod.io link" : "Set a mod.io API key in Settings";
+        ModLinksInput.IsEnabled = !busy && hasCredentials;
+        AddLinksButton.IsEnabled = ModLinksInput.IsEnabled && !string.IsNullOrWhiteSpace(ModLinksInput.Text);
+        ModLinksInput.PlaceholderText = hasCredentials ? "Paste mod.io links, one per line" : "Set a mod.io API key in Settings";
         ReviewModUpdatesButton.IsEnabled = !busy && hasCredentials && mods.Any(mod => mod.ModIoId is not null);
         ProfileList.IsEnabled = !busy;
         if (!busy) SyncProfileSelector();

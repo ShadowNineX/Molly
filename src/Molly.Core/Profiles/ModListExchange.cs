@@ -35,22 +35,35 @@ public static class ModListExchange
     {
         using var reader = new StreamReader(source, new UTF8Encoding(true, true), detectEncodingFromByteOrderMarks: false,
             leaveOpen: true);
-        var entries = new List<SharedModListEntry>();
-        var lineNumber = 0;
         try
         {
-            while (await reader.ReadLineAsync(cancellationToken) is { } rawLine)
-            {
-                lineNumber++;
-                var line = rawLine.Trim();
-                if (line.Length == 0 || line[0] == '#') continue;
-
-                entries.Add(ParseEntry(line, lineNumber));
-            }
+            return await ReadEntriesAsync(reader, cancellationToken);
         }
         catch (DecoderFallbackException exception)
         {
             throw new InvalidDataException("The mod list needs to be a valid UTF-8 text file.", exception);
+        }
+    }
+
+    public static async Task<IReadOnlyList<SharedModListEntry>> ReadTextAsync(string text,
+        CancellationToken cancellationToken = default)
+    {
+        using var reader = new StringReader(text);
+        return await ReadEntriesAsync(reader, cancellationToken);
+    }
+
+    private static async Task<IReadOnlyList<SharedModListEntry>> ReadEntriesAsync(TextReader reader,
+        CancellationToken cancellationToken)
+    {
+        var entries = new List<SharedModListEntry>();
+        var lineNumber = 0;
+        while (await reader.ReadLineAsync(cancellationToken) is { } rawLine)
+        {
+            lineNumber++;
+            var line = rawLine.Trim();
+            if (line.Length == 0 || line[0] == '#') continue;
+
+            entries.Add(ParseEntry(line, lineNumber));
         }
 
         return entries;
