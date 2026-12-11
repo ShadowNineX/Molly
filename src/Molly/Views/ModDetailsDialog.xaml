@@ -6,7 +6,7 @@
     CloseButtonStyle="{StaticResource MollyButtonStyle}"
     CloseButtonText="Close"
     CornerRadius="{ThemeResource OverlayCornerRadius}"
-    DefaultButton="Close"
+    DefaultButton="None"
     PrimaryButtonStyle="{StaticResource MollyAccentButtonStyle}"
     PrimaryButtonText="Download"
     SecondaryButtonStyle="{StaticResource MollyButtonStyle}"

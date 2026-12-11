@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Net;
@@ -18,6 +19,8 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
     private readonly CredentialStore _credentials = new(Path.Combine(DataDirectory, "Credentials"));
     private readonly ProfileStore _profiles = new(DataDirectory);
     private readonly ModDeployment _deployment = new(DataDirectory);
+    private readonly ConcurrentDictionary<(long Mod, long File), byte> _failedDownloads = new();
+    private int _downloadFailureVersion;
     private (SteamInstallation Installation, CancellationTokenSource Cancellation, Task Worker)? _lobbyReporting;
     private ModProfileCollection _collection = ModProfileCollection.CreateDefault();
     private SteamInstallation? _installation;
@@ -47,6 +50,7 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
     public bool IsGameActionPending => _isGameActionPending;
 
     private ModProfile CurrentProfile => _collection.BuildProfile();
+    internal int DownloadFailureVersion => Volatile.Read(ref _downloadFailureVersion);
 
     public string Status
     {
@@ -165,23 +169,25 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         await AddSelectionAsync(client, await client.ResolveAsync(modId, fileId), savePendingDownload: true);
     });
 
+    internal bool CanRetryModDownload(ProfileMod mod) =>
+        mod is { ModIoId: long modId, ModIoFileId: long fileId } && _failedDownloads.ContainsKey((modId, fileId));
+
     public Task RetryModDownloadAsync(Guid modId) => RunAsync(async () =>
     {
         var mod = CurrentProfile.Mods.Single(item => item.Id == modId);
-        if (mod.ModIoId is not long remoteId || mod.ModIoFileId is not long fileId) return;
+        if (!CanRetryModDownload(mod)) return;
 
         using var client = await OpenModIoClientAsync();
         Status = $"Downloading {mod.Name} again…";
-        var selection = await client.ResolveAsync(remoteId, fileId);
+        var selection = await ResolveProfileDownloadAsync(client, mod);
         var path = RemoteCachePath(selection);
-        await client.DownloadArchiveAsync(selection, path);
-        await client.CacheThumbnailAsync(selection.Mod, path);
+        await CacheDownloadAsync(client, selection, path, force: true, CancellationToken.None);
         if (!string.Equals(path, mod.ArchivePath, StringComparison.OrdinalIgnoreCase))
         {
             var profile = CurrentProfile;
             await SaveProfileAsync(profile with
             {
-                Mods = profile.Mods.Select(item => item.Id == modId ? item with { ArchivePath = path } : item).ToArray()
+                Mods = profile.Mods.Select(item => item.Id == modId ? item with { ArchivePath = path } : item).ToList()
             });
         }
 
@@ -493,7 +499,7 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
             var current = mods.First(item => item.Id == mod.Id);
             if (downloads.ContainsKey(current.ArchivePath)) continue;
 
-            var selection = await client.ResolveAsync(current.ModIoId!.Value, current.ModIoFileId);
+            var selection = await ResolveProfileDownloadAsync(client, current);
             await PlanSelectionAsync(client, selection, mods, downloads, preserveDisabledDependencies: true);
         }
 
@@ -524,12 +530,7 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         {
             try
             {
-                if (!ModIoArchiveCache.IsUsable(job.Key, token))
-                {
-                    await client.DownloadArchiveAsync(job.Value, job.Key, token);
-                }
-
-                await client.CacheThumbnailAsync(job.Value.Mod, job.Key, token);
+                await CacheDownloadAsync(client, job.Value, job.Key, force: false, token);
             }
             catch (ModIoException exception) when (canDefer &&
                 exception.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
@@ -542,6 +543,49 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
             }
         });
         return deferred == 0;
+    }
+
+    private async Task<ModIoResolvedMod> ResolveProfileDownloadAsync(ModIoClient client, ProfileMod mod)
+    {
+        var id = mod.ModIoId!.Value;
+        try
+        {
+            return await client.ResolveAsync(id, mod.ModIoFileId);
+        }
+        catch (ModIoException) when (mod.ModIoFileId is long fileId)
+        {
+            MarkDownloadFailed(id, fileId);
+            throw;
+        }
+    }
+
+    private async Task CacheDownloadAsync(ModIoClient client, ModIoResolvedMod selection, string path,
+        bool force, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (force || !ModIoArchiveCache.IsUsable(path, cancellationToken))
+            {
+                await client.DownloadArchiveAsync(selection, path, cancellationToken);
+            }
+        }
+        catch (Exception exception) when (exception is HttpRequestException or IOException or UnauthorizedAccessException)
+        {
+            MarkDownloadFailed(selection.Mod.Id, selection.File.Id);
+            throw;
+        }
+
+        if (_failedDownloads.TryRemove((selection.Mod.Id, selection.File.Id), out _))
+        {
+            Interlocked.Increment(ref _downloadFailureVersion);
+        }
+
+        await client.CacheThumbnailAsync(selection.Mod, path, cancellationToken);
+    }
+
+    private void MarkDownloadFailed(long modId, long fileId)
+    {
+        if (_failedDownloads.TryAdd((modId, fileId), 0)) Interlocked.Increment(ref _downloadFailureVersion);
     }
 
     private static string RemoteCachePath(ModIoResolvedMod selection) =>
@@ -645,6 +689,7 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
 
     private async Task RunAsync(Func<Task> action)
     {
+        int previousDownloadFailureVersion = DownloadFailureVersion;
         IsBusy = true;
         try
         {
@@ -652,6 +697,7 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         }
         finally
         {
+            if (previousDownloadFailureVersion != DownloadFailureVersion) Notify(nameof(DownloadFailureVersion));
             Notify(nameof(HasInstallation));
             Notify(nameof(InstallationPath));
             Notify(nameof(HasOAuthToken));

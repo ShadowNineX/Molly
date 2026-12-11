@@ -14,7 +14,7 @@ public sealed partial class ModsView : UserControl
     private MainPage? _owner;
     private bool _syncingProfiles;
     private bool _refreshingList;
-    private ProfileMod[] _visibleMods = [];
+    private ProfileModRow[] _visibleMods = [];
 
     public ModsView()
     {
@@ -22,6 +22,7 @@ public sealed partial class ModsView : UserControl
     }
 
     private MainPageViewModel ViewModel => _owner!.ViewModel;
+    private ProfileMod? SelectedMod => (ProfileList.SelectedItem as ProfileModRow)?.Mod;
 
     internal void Initialize(MainPage owner)
     {
@@ -55,13 +56,14 @@ public sealed partial class ModsView : UserControl
     {
         if (_owner is null) return;
 
-        var selectedId = (ProfileList.SelectedItem as ProfileMod)?.Id;
-        _visibleMods = ProfileModView.Select(ViewModel.ProfileMods, ProfileSearchInput.Text, Sort);
+        var selectedId = SelectedMod?.Id;
+        _visibleMods = ProfileModView.Select(ViewModel.ProfileMods, ProfileSearchInput.Text, Sort)
+            .Select(mod => new ProfileModRow(mod, ViewModel.CanRetryModDownload(mod))).ToArray();
         _refreshingList = true;
         try
         {
             ProfileList.ItemsSource = _visibleMods;
-            ProfileList.SelectedItem = _visibleMods.FirstOrDefault(mod => mod.Id == selectedId);
+            ProfileList.SelectedItem = _visibleMods.FirstOrDefault(row => row.Mod.Id == selectedId);
         }
         finally
         {
@@ -115,7 +117,7 @@ public sealed partial class ModsView : UserControl
 
     private async void ChangeModVersion(object sender, RoutedEventArgs e)
     {
-        if (ProfileList.SelectedItem is not ProfileMod { ModIoId: long modId } current)
+        if (SelectedMod is not ProfileMod { ModIoId: long modId } current)
         {
             return;
         }
@@ -133,14 +135,14 @@ public sealed partial class ModsView : UserControl
             if (fileId is long selectedFileId)
             {
                 await ViewModel.AddRemoteAsync(modId, selectedFileId);
-                ProfileList.SelectedItem = ViewModel.ProfileMods.FirstOrDefault(entry => entry.Id == current.Id);
+                ProfileList.SelectedItem = _visibleMods.FirstOrDefault(row => row.Mod.Id == current.Id);
             }
         }, "Molly could not change this mod’s version. Check your connection and mod.io credentials.");
     }
 
     private async void RetryModDownload(object sender, RoutedEventArgs e)
     {
-        if (ProfileList.SelectedItem is not ProfileMod { ModIoFileId: not null } mod) return;
+        if (sender is not Button { DataContext: ProfileModRow { CanRetryDownload: true, Mod: var mod } }) return;
 
         await _owner!.RunAsync(() => ViewModel.RetryModDownloadAsync(mod.Id),
             $"Molly could not download {mod.Name} again.");
@@ -149,7 +151,7 @@ public sealed partial class ModsView : UserControl
     private async void OnModToggled(object sender, RoutedEventArgs e)
     {
         if (_owner is null || _refreshingList
-            || sender is not ToggleSwitch { DataContext: ProfileMod mod } toggle
+            || sender is not ToggleSwitch { DataContext: ProfileModRow { Mod: var mod } } toggle
             || toggle.IsOn == mod.Enabled)
         {
             return;
@@ -159,7 +161,7 @@ public sealed partial class ModsView : UserControl
             () => ViewModel.SetEnabledAsync(mod.Id, toggle.IsOn),
             "Molly could not save the selected mod’s enabled state.");
 
-        if (toggle.DataContext is ProfileMod current && current.Id == mod.Id)
+        if (toggle.DataContext is ProfileModRow row && row.Mod.Id == mod.Id)
         {
             var updated = ViewModel.ProfileMods.FirstOrDefault(entry => entry.Id == mod.Id);
             if (updated is not null && toggle.IsOn != updated.Enabled)
@@ -177,14 +179,14 @@ public sealed partial class ModsView : UserControl
 
     private async Task MoveSelectedModAsync(int direction)
     {
-        if (!CanReorder || ProfileList.SelectedItem is not ProfileMod mod)
+        if (!CanReorder || SelectedMod is not ProfileMod mod)
         {
             return;
         }
 
         await _owner!.RunAsync(() => ViewModel.MoveAsync(mod.Id, direction), "Molly could not save the new load order.");
 
-        var moved = ViewModel.ProfileMods.FirstOrDefault(entry => entry.Id == mod.Id);
+        var moved = _visibleMods.FirstOrDefault(row => row.Mod.Id == mod.Id);
         if (moved is not null)
         {
             ProfileList.SelectedItem = moved;
@@ -194,7 +196,7 @@ public sealed partial class ModsView : UserControl
 
     private async void RemoveMod(object sender, RoutedEventArgs e)
     {
-        if (ProfileList.SelectedItem is ProfileMod mod)
+        if (SelectedMod is ProfileMod mod)
         {
             await _owner!.RunAsync(() => ViewModel.RemoveAsync(mod.Id), "Molly could not remove this mod from the profile.");
         }
@@ -268,7 +270,7 @@ public sealed partial class ModsView : UserControl
 
     private async Task TransferSelectedModAsync(bool move)
     {
-        if (ProfileList.SelectedItem is not ProfileMod mod)
+        if (SelectedMod is not ProfileMod mod)
         {
             return;
         }
@@ -420,8 +422,7 @@ public sealed partial class ModsView : UserControl
         ReviewModUpdatesButton.IsEnabled = !busy && hasCredentials && mods.Any(mod => mod.ModIoId is not null);
         ProfileList.IsEnabled = !busy;
         RemoveModButton.IsEnabled = !busy && selectedIndex >= 0;
-        ModVersionButton.IsEnabled = !busy && hasCredentials && ProfileList.SelectedItem is ProfileMod { ModIoId: not null };
-        RetryDownloadOption.IsEnabled = ProfileList.SelectedItem is ProfileMod { ModIoFileId: not null };
+        ModVersionButton.IsEnabled = !busy && hasCredentials && SelectedMod is { ModIoId: not null };
         MoveUpButton.IsEnabled = !busy && CanReorder && selectedIndex > 0;
         MoveDownButton.IsEnabled = !busy && CanReorder && selectedIndex >= 0 && selectedIndex < mods.Count - 1;
         TransferModButton.IsEnabled = !busy && selectedIndex >= 0 && ViewModel.Profiles.Count > 1;

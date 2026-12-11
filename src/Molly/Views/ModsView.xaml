@@ -3,6 +3,7 @@
     x:Class="Molly.Views.ModsView"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:presentation="using:Molly.Presentation"
     xmlns:profiles="using:Molly.Core.Profiles">
     <Grid>
         <Grid.RowDefinitions>
@@ -189,19 +190,10 @@
                     </Button>
                     <Button
                         x:Name="ModVersionButton"
-                        AutomationProperties.Name="Selected mod download options"
+                        AutomationProperties.Name="Change selected mod version"
+                        Click="ChangeModVersion"
                         IsEnabled="False"
-                        ToolTipService.ToolTip="Change version or retry download">
-                        <Button.Flyout>
-                            <MenuFlyout>
-                                <MenuFlyoutItem Click="ChangeModVersion" Text="Change version…">
-                                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE81C;" /></MenuFlyoutItem.Icon>
-                                </MenuFlyoutItem>
-                                <MenuFlyoutItem x:Name="RetryDownloadOption" Click="RetryModDownload" Text="Retry download">
-                                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE72C;" /></MenuFlyoutItem.Icon>
-                                </MenuFlyoutItem>
-                            </MenuFlyout>
-                        </Button.Flyout>
+                        ToolTipService.ToolTip="Change selected mod version">
                         <FontIcon FontSize="14" Glyph="&#xE81C;" />
                     </Button>
                     <Button
@@ -294,32 +286,45 @@
                         SelectionChanged="OnProfileSelectionChanged"
                         SelectionMode="Single">
                         <ListView.ItemTemplate>
-                            <DataTemplate x:DataType="profiles:ProfileMod">
+                            <DataTemplate x:DataType="presentation:ProfileModRow">
                                 <Border BorderBrush="{ThemeResource MollyRuleBrush}" BorderThickness="0,0,0,1">
                                     <Grid Padding="16,8" ColumnSpacing="12">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
                                         <StackPanel VerticalAlignment="Center" Spacing="3">
                                             <TextBlock
                                                 FontWeight="SemiBold"
                                                 Foreground="{ThemeResource MollyTextBrush}"
-                                                Text="{x:Bind Name}"
+                                                Text="{x:Bind Mod.Name}"
                                                 TextTrimming="CharacterEllipsis" />
                                             <StackPanel Orientation="Horizontal" Spacing="10">
                                                 <TextBlock
                                                     Style="{StaticResource SecondaryTextStyle}"
-                                                    Text="{x:Bind SourceLabel}" />
+                                                    Text="{x:Bind Mod.SourceLabel}" />
                                                 <TextBlock
                                                     Style="{StaticResource SecondaryTextStyle}"
-                                                    Text="{x:Bind Version}" />
+                                                    Text="{x:Bind Mod.Version}" />
                                             </StackPanel>
                                         </StackPanel>
-                                        <ToggleSwitch
+                                        <Button
                                             Grid.Column="1"
-                                            AutomationProperties.Name="{x:Bind Name}"
-                                            IsOn="{x:Bind Enabled}"
+                                            VerticalAlignment="Center"
+                                            AutomationProperties.Name="{x:Bind RetryLabel}"
+                                            Click="RetryModDownload"
+                                            Style="{StaticResource MollyButtonStyle}"
+                                            Visibility="{x:Bind RetryVisibility}">
+                                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                                <FontIcon FontSize="13" Glyph="&#xE72C;" />
+                                                <TextBlock Text="Retry download" />
+                                            </StackPanel>
+                                        </Button>
+                                        <ToggleSwitch
+                                            Grid.Column="2"
+                                            AutomationProperties.Name="{x:Bind Mod.Name}"
+                                            IsOn="{x:Bind Mod.Enabled}"
                                             MinWidth="0"
                                             OffContent=""
                                             OnContent=""

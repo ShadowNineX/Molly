@@ -252,7 +252,8 @@ public sealed partial class MainPage : Page
 
     private void OnViewModelChanged(object? sender, PropertyChangedEventArgs e)
     {
-        RefreshOnDispatcher(e.PropertyName == nameof(MainPageViewModel.ProfileMods));
+        RefreshOnDispatcher(e.PropertyName is nameof(MainPageViewModel.ProfileMods) or
+            nameof(MainPageViewModel.DownloadFailureVersion));
     }
 
     private void RefreshOnDispatcher(bool refreshMods)

@@ -65,8 +65,8 @@ the loadout and its missing dependencies.
 
 Molly downloads up to three mods at once and retries interrupted or corrupt
 transfers. It waits and retries when mod.io rate-limits a request. Apply checks
-cached archives and fetches damaged mod.io files again. To refresh a pinned
-version manually, use **Retry download** in the selected mod’s download options.
+cached archives and fetches damaged mod.io files again. If a pinned download
+still fails, **Retry download** appears on its mod row until the file is verified.
 
 ## App updates
 
@@ -112,3 +112,9 @@ including artwork from the generated PAK and DRG's fallback thumbnail.
 Unit tests cover lobby ownership checks and publication to Steam's mod-list
 field. Display in the server tooltip on a second Steam client remains a live
 release check.
+
+A second run on build `27284476` mounted a Molly-built PAK from the disposable
+user directory, rendered the Modding tab, ran the cave initializer, and saved
+the edited server name with its `[MODDED]` prefix. Molly detected and stopped
+the Steam game. The stock PAK and 23 existing save files matched their
+before-run SHA-256 checksums.

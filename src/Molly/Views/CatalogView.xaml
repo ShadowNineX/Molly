@@ -242,7 +242,7 @@
                                         <StackPanel Orientation="Horizontal" Spacing="4"
                                             AutomationProperties.Name="{x:Bind RankHint}"
                                             ToolTipService.ToolTip="{x:Bind RankHint}" Visibility="{x:Bind RankVisibility}">
-                                            <FontIcon FontSize="12" Glyph="&#xE724;" />
+                                            <FontIcon FontSize="12" Glyph="&#xEB11;" />
                                             <TextBlock FontSize="12" Text="{x:Bind Rank}" Style="{StaticResource SecondaryTextStyle}" />
                                         </StackPanel>
                                     </StackPanel>
