@@ -232,6 +232,10 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
     public Task SaveCredentialAsync(ModIoCredentialKind kind, string value, CancellationToken cancellationToken = default) => RunAsync(async () =>
     {
         await _credentials.StoreAsync(kind, value, cancellationToken);
+        foreach (var id in _legacyModSummaries.Where(entry => entry.Value is null).Select(entry => entry.Key).ToArray())
+        {
+            _legacyModSummaries.Remove(id);
+        }
         Status = "mod.io credential saved.";
     });
 
@@ -499,7 +503,10 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
             : enableSelection || existing?.Enabled == true;
         var entry = new ProfileMod(existing?.Id ?? Guid.NewGuid(), resolved.Mod.Name, path, enabled,
             resolved.Mod.Id, resolved.File.Id, resolved.File.Version, resolved.Mod.ProfileUrl,
-            resolved.DependencyIds.ToArray(), resolved.Mod.ApprovalCategory);
+            resolved.DependencyIds.ToArray(), resolved.Mod.ApprovalCategory)
+        {
+            Summary = resolved.Mod.Summary,
+        };
         if (index < 0) mods.Add(entry);
         else mods[index] = entry;
         return entry;

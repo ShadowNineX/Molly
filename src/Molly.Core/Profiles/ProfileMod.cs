@@ -14,5 +14,6 @@ public sealed record ProfileMod(
     long[]? RequiredModIoIds = null,
     ModIoApprovalCategory? ApprovalCategory = null)
 {
+    public string? Summary { get; init; }
     public string SourceLabel => ModIoId.HasValue ? "mod.io" : "Local archive";
 }

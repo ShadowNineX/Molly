@@ -7,6 +7,45 @@ namespace Molly.Presentation;
 
 public sealed partial class MainPageViewModel
 {
+    private readonly Dictionary<long, string?> _legacyModSummaries = [];
+
+    internal string? GetProfileModSummary(ProfileMod mod) =>
+        mod.Summary ?? (mod.ModIoId is long id ? _legacyModSummaries.GetValueOrDefault(id) : null);
+
+    internal async Task LoadMissingProfileModSummariesAsync()
+    {
+        if (!HasApiKey && !HasOAuthToken) return;
+
+        var pending = ProfileMods.Where(mod => mod is { ModIoId: > 0, Summary: null })
+            .Where(mod => _legacyModSummaries.TryAdd(mod.ModIoId!.Value, null))
+            .ToArray();
+        if (pending.Length == 0) return;
+
+        try
+        {
+            using var client = await OpenModIoClientAsync();
+            foreach (var mod in pending)
+            {
+                try
+                {
+                    var remote = await client.GetModAsync(mod.ModIoId!.Value);
+                    _legacyModSummaries[remote.Id] = remote.Summary;
+                    await client.CacheThumbnailAsync(remote, mod.ArchivePath);
+                }
+                catch (Exception exception) when (exception is HttpRequestException or JsonException or TaskCanceledException)
+                {
+                    // Description and artwork are optional for an existing profile entry.
+                }
+            }
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            // Credentials may be removed or unavailable while a profile is open.
+        }
+
+        Notify(nameof(ProfileMods));
+    }
+
     private async Task<ModProfile> RefreshApprovalCategoriesAsync(ModProfile profile)
     {
         var enabled = profile.Mods.Where(mod => mod.Enabled).ToArray();

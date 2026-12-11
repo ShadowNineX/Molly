@@ -8,92 +8,99 @@
     Unloaded="OnUnloaded">
 
     <Grid x:Name="Shell" Background="{ThemeResource MollyCanvasBrush}" SizeChanged="OnShellSizeChanged">
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition x:Name="RailColumn" Width="208" />
-            <ColumnDefinition Width="*" />
-        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
 
-        <Grid Background="{ThemeResource MollyRailBrush}">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="*" />
-                <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
-
-            <StackPanel Margin="12,18,12,12" Spacing="6">
-                <ToggleButton
-                    x:Name="ModsNavigation"
-                    AutomationProperties.Name="Mods"
-                    Click="ShowMods"
-                    IsChecked="True"
-                    Style="{StaticResource RailButtonStyle}"
-                    ToolTipService.ToolTip="Mods">
-                    <StackPanel Orientation="Horizontal" Spacing="11">
-                        <FontIcon FontSize="16" Glyph="&#xE8A9;" />
-                        <TextBlock x:Name="ModsNavigationLabel" Text="Mods" />
+        <TitleBar
+            x:Name="AppTitleBar"
+            Height="48"
+            Background="{ThemeResource MollyRailBrush}"
+            Subtitle="Deep Rock Galactic"
+            Title="Molly">
+            <TitleBar.Resources>
+                <HorizontalAlignment x:Key="TitleBarContentHorizontalAlignment">Stretch</HorizontalAlignment>
+            </TitleBar.Resources>
+            <TitleBar.IconSource>
+                <ImageIconSource ImageSource="ms-appx:///Assets/Square44x44Logo.scale-200.png" />
+            </TitleBar.IconSource>
+            <TitleBar.Content>
+                <Grid x:Name="TitleNavigationHost" SizeChanged="OnTitleNavigationSizeChanged">
+                    <StackPanel
+                        x:Name="TitleNavigation"
+                        Orientation="Horizontal"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        SizeChanged="OnTitleNavigationSizeChanged"
+                        Spacing="4">
+                        <ToggleButton
+                            x:Name="ModsNavigation"
+                            AutomationProperties.Name="Mods"
+                            Click="ShowMods"
+                            IsChecked="True"
+                            Style="{StaticResource TitleNavigationButtonStyle}"
+                            ToolTipService.ToolTip="Mods">
+                            <StackPanel Orientation="Horizontal" Spacing="7">
+                                <FontIcon FontSize="14" Glyph="&#xE8A9;" />
+                                <TextBlock x:Name="ModsNavigationLabel" Text="Mods" />
+                            </StackPanel>
+                        </ToggleButton>
+                        <ToggleButton
+                            x:Name="CatalogNavigation"
+                            AutomationProperties.Name="Browse mod.io"
+                            Click="ShowCatalog"
+                            Style="{StaticResource TitleNavigationButtonStyle}"
+                            ToolTipService.ToolTip="Browse mod.io">
+                            <StackPanel Orientation="Horizontal" Spacing="7">
+                                <FontIcon FontSize="14" Glyph="&#xE721;" />
+                                <TextBlock x:Name="CatalogNavigationLabel" Text="Browse mod.io" />
+                            </StackPanel>
+                        </ToggleButton>
+                        <ToggleButton
+                            x:Name="SettingsNavigation"
+                            AutomationProperties.Name="Settings"
+                            Click="ShowSettings"
+                            Style="{StaticResource TitleNavigationButtonStyle}"
+                            ToolTipService.ToolTip="Settings">
+                            <StackPanel Orientation="Horizontal" Spacing="7">
+                                <FontIcon FontSize="14" Glyph="&#xE713;" />
+                                <TextBlock x:Name="SettingsNavigationLabel" Text="Settings" />
+                            </StackPanel>
+                        </ToggleButton>
                     </StackPanel>
-                </ToggleButton>
-                <ToggleButton
-                    x:Name="CatalogNavigation"
-                    AutomationProperties.Name="Browse mod.io"
-                    Click="ShowCatalog"
-                    Style="{StaticResource RailButtonStyle}"
-                    ToolTipService.ToolTip="Browse mod.io">
-                    <StackPanel Orientation="Horizontal" Spacing="11">
-                        <FontIcon FontSize="16" Glyph="&#xE721;" />
-                        <TextBlock x:Name="CatalogNavigationLabel" Text="Browse mod.io" />
-                    </StackPanel>
-                </ToggleButton>
-            </StackPanel>
+                </Grid>
+            </TitleBar.Content>
+        </TitleBar>
 
-            <ToggleButton
-                x:Name="SettingsNavigation"
-                Grid.Row="1"
-                Margin="12,12,12,16"
-                AutomationProperties.Name="Settings"
-                Click="ShowSettings"
-                Style="{StaticResource RailButtonStyle}"
-                ToolTipService.ToolTip="Settings">
-                <StackPanel Orientation="Horizontal" Spacing="11">
-                    <FontIcon FontSize="16" Glyph="&#xE713;" />
-                    <TextBlock x:Name="SettingsNavigationLabel" Text="Settings" />
-                </StackPanel>
-            </ToggleButton>
+        <Grid Grid.Row="1">
+            <views:ModsView x:Name="Mods" />
+            <views:CatalogView x:Name="Catalog" Visibility="Collapsed" />
+            <views:SettingsView x:Name="Settings" Visibility="Collapsed" />
         </Grid>
 
-        <Grid x:Name="Workspace" Grid.Column="1" BorderBrush="{ThemeResource MollyRuleBrush}" BorderThickness="1,0,0,0">
+        <Grid Grid.Row="2" Background="{ThemeResource MollyRailBrush}">
             <Grid.RowDefinitions>
-                <RowDefinition Height="*" />
+                <RowDefinition Height="2" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-
-            <Grid>
-                <views:ModsView x:Name="Mods" />
-                <views:CatalogView x:Name="Catalog" Visibility="Collapsed" />
-                <views:SettingsView x:Name="Settings" Visibility="Collapsed" />
-            </Grid>
-
-            <Grid Grid.Row="1" Background="{ThemeResource MollyRailBrush}">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="2" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-                <Border Background="{ThemeResource MollyRuleBrush}" Height="1" VerticalAlignment="Bottom" />
-                <ProgressBar
-                    x:Name="WorkProgress"
-                    Foreground="{ThemeResource MollyAccentBrush}"
-                    IsIndeterminate="True"
-                    Visibility="Collapsed" />
-                <TextBlock
-                    x:Name="StatusText"
-                    Grid.Row="1"
-                    Margin="30,10,30,11"
-                    AutomationProperties.LiveSetting="Polite"
-                    MaxLines="3"
-                    Style="{StaticResource SecondaryTextStyle}"
-                    Text="Reading the Steam installation…"
-                    TextTrimming="CharacterEllipsis"
-                    TextWrapping="Wrap" />
-            </Grid>
+            <Border Background="{ThemeResource MollyRuleBrush}" Height="1" VerticalAlignment="Bottom" />
+            <ProgressBar
+                x:Name="WorkProgress"
+                Foreground="{ThemeResource MollyAccentBrush}"
+                IsIndeterminate="True"
+                Visibility="Collapsed" />
+            <TextBlock
+                x:Name="StatusText"
+                Grid.Row="1"
+                Margin="30,10,30,11"
+                AutomationProperties.LiveSetting="Polite"
+                MaxLines="3"
+                Style="{StaticResource SecondaryTextStyle}"
+                Text="Reading the Steam installation…"
+                TextTrimming="CharacterEllipsis"
+                TextWrapping="Wrap" />
         </Grid>
     </Grid>
 </Page>

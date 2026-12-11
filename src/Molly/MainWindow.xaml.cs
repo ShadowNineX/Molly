@@ -11,13 +11,13 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
 
         ExtendsContentIntoTitleBar = true;
-        SetTitleBar(AppTitleBar);
-
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico"));
         AppWindow.TitleBar.PreferredTheme = TitleBarTheme.Dark;
+        AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
 
         RootFrame.Loaded += SizeForDisplay;
         RootFrame.Navigate(typeof(MainPage));
+        SetTitleBar(((MainPage)RootFrame.Content).WindowTitleBar);
     }
 
     private void SizeForDisplay(object sender, RoutedEventArgs e)

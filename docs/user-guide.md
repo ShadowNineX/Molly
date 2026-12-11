@@ -7,8 +7,8 @@
 Molly targets the Steam edition of Deep Rock Galactic on Windows x64.
 
 1. Open Molly with DRG closed. If Molly does not detect Steam automatically, select `FSD-WindowsNoEditor.pak` under **Settings → Steam installation**.
-2. Select **New profile**, then add mods from **Browse mod.io**, a pasted mod.io link, or **Import PAK / ZIP**.
-3. Enable the mods you want. Use **Load order** to set priority and **Change version** when you need a specific mod.io file.
+2. Select **New profile**, then open **Add mods** to browse mod.io, paste a link, or import a PAK or ZIP.
+3. Enable the mods you want. Check **Requires** for dependencies and use each mod’s **…** menu to change its version or priority. Reordering is available in **Load order** with the search cleared.
 4. Select **Apply mods**, then **Launch DRG**. Steam starts the game with the applied profile. **Stop game** requests a normal close.
 
 ## mod.io credentials

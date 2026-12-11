@@ -5,6 +5,12 @@ namespace Molly.Core.ModIo;
 
 public static class ModIoArchiveCache
 {
+    public static string? FindThumbnail(string archivePath)
+    {
+        var path = ModIoThumbnail.CachePath(archivePath);
+        return File.Exists(path) ? path : null;
+    }
+
     public static bool IsUsable(string path, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();

@@ -31,7 +31,11 @@ public sealed partial class ModsView : UserControl
         RefreshProfileView();
     }
 
-    private void ShowCatalog(object sender, RoutedEventArgs e) => _owner!.NavigateToCatalog();
+    private void ShowCatalog(object sender, RoutedEventArgs e)
+    {
+        AddModsFlyout.Hide();
+        _owner!.NavigateToCatalog();
+    }
 
     private ProfileModSort Sort => (ProfileModSort)Math.Max(0, ProfileSortSelector.SelectedIndex);
 
@@ -47,18 +51,16 @@ public sealed partial class ModsView : UserControl
         ProfileSearchInput.Focus(FocusState.Programmatic);
     }
 
-    private void OnProfileSelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (!_refreshingList) _owner?.RefreshControls();
-    }
-
     internal void RefreshProfileView()
     {
         if (_owner is null) return;
 
         var selectedId = SelectedMod?.Id;
-        _visibleMods = ProfileModView.Select(ViewModel.ProfileMods, ProfileSearchInput.Text, Sort)
-            .Select(mod => new ProfileModRow(mod, ViewModel.CanRetryModDownload(mod))).ToArray();
+        var mods = ViewModel.ProfileMods;
+        var dependencies = mods.Where(mod => mod.ModIoId is not null).ToLookup(mod => mod.ModIoId!.Value);
+        _visibleMods = ProfileModView.Select(mods, ProfileSearchInput.Text, Sort)
+            .Select(mod => new ProfileModRow(mod, ViewModel.CanRetryModDownload(mod),
+                ViewModel.GetProfileModSummary(mod), DescribeRequirements(mod, dependencies))).ToArray();
         _refreshingList = true;
         try
         {
@@ -73,8 +75,55 @@ public sealed partial class ModsView : UserControl
         _owner.RefreshControls();
     }
 
+    private static string? DescribeRequirements(ProfileMod mod, ILookup<long, ProfileMod> dependencies)
+    {
+        if (mod.RequiredModIoIds is not { Length: > 0 } ids) return null;
+
+        var names = ids.Distinct().Select(id => dependencies[id].FirstOrDefault() switch
+        {
+            { Enabled: true } required => required.Name,
+            { } required => $"{required.Name} (disabled)",
+            _ => $"mod.io #{id} (missing)",
+        });
+        return "Requires " + string.Join(" · ", names);
+    }
+
+    private void ShowModActions(object sender, RoutedEventArgs e)
+    {
+        if (_owner is not { CanShowDialog: true } ||
+            sender is not Button { DataContext: ProfileModRow row } button) return;
+
+        ProfileList.SelectedItem = row;
+        int index = ProfileList.SelectedIndex;
+        bool canTransfer = ViewModel.Profiles.Count > 1;
+        var menu = new MenuFlyout();
+        AddAction("Move up", "\uE74A", MoveModUp, CanReorder && index > 0);
+        AddAction("Move down", "\uE74B", MoveModDown, CanReorder && index < _visibleMods.Length - 1);
+        menu.Items.Add(new MenuFlyoutSeparator());
+        AddAction("Change version…", "\uE81C", ChangeModVersion,
+            row.Mod.ModIoId is not null && (ViewModel.HasApiKey || ViewModel.HasOAuthToken));
+        AddAction("Copy to profile…", "\uE8C8", CopyModToProfile, canTransfer);
+        AddAction("Move to profile…", "\uE8DE", MoveModToProfile, canTransfer);
+        menu.Items.Add(new MenuFlyoutSeparator());
+        AddAction("Remove from profile", "\uE74D", RemoveMod, true);
+        menu.ShowAt(button);
+
+        void AddAction(string label, string glyph, RoutedEventHandler action, bool enabled)
+        {
+            var item = new MenuFlyoutItem
+            {
+                Text = label,
+                Icon = new FontIcon { Glyph = glyph },
+                IsEnabled = enabled,
+            };
+            item.Click += action;
+            menu.Items.Add(item);
+        }
+    }
+
     private async void ImportFiles(object sender, RoutedEventArgs e)
     {
+        AddModsFlyout.Hide();
         await _owner!.RunAsync(async () =>
         {
             var picker = MainPage.CreatePicker("Import mods", ".pak", ".zip");
@@ -99,6 +148,8 @@ public sealed partial class ModsView : UserControl
 
     private async Task AddLinkAsync()
     {
+        if (!AddLinkButton.IsEnabled) return;
+
         string link = ModLinkInput.Text.Trim();
         if (link.Length == 0)
         {
@@ -106,6 +157,7 @@ public sealed partial class ModsView : UserControl
             return;
         }
 
+        AddModsFlyout.Hide();
         int previousCount = ViewModel.ProfileMods.Count;
         await _owner!.RunAsync(() => ViewModel.AddLinkAsync(link), "Molly could not add this link. Check the URL and your mod.io credentials.");
 
@@ -395,30 +447,29 @@ public sealed partial class ModsView : UserControl
     {
         var mods = ViewModel.ProfileMods;
         int enabledCount = mods.Count(mod => mod.Enabled);
-        int selectedIndex = ProfileList.SelectedIndex;
         bool gameActionPending = ViewModel.IsGameActionPending;
         bool running = ViewModel.IsGameRunning;
         bool canChangeInstallation = !busy && ViewModel.HasInstallation && !running && !gameActionPending;
 
         RefreshGameControls(gameActionPending, running);
-        ProfileListHeading.Text = Sort == ProfileModSort.LoadOrder ? "Load order" : "Installed mods";
-        ProfileCount.Text = _visibleMods.Length == mods.Count ? $"{enabledCount} enabled" : $"{_visibleMods.Length} of {mods.Count} shown";
+        ProfileCount.Text = $"{enabledCount} of {mods.Count} mods enabled in profile";
         ProfileEmptyState.Visibility = ShowWhen(mods.Count == 0);
         ProfileNoMatchesState.Visibility = ShowWhen(mods.Count > 0 && _visibleMods.Length == 0);
 
         ApplyButton.IsEnabled = canChangeInstallation && enabledCount > 0;
+        DisableButton.Visibility = ShowWhen(ViewModel.IsApplied);
         DisableButton.IsEnabled = canChangeInstallation && ViewModel.IsApplied;
         LaunchButton.IsEnabled = !busy && ViewModel.HasInstallation && !gameActionPending;
-        RefreshProfileControls(busy, hasCredentials, selectedIndex, mods);
+        RefreshProfileControls(busy, hasCredentials, mods);
     }
 
     private void RefreshGameControls(bool gameActionPending, bool running)
     {
         AppliedState.Text = ViewModel.IsApplied switch
         {
-            false => "No Molly mods installed",
-            true when string.IsNullOrEmpty(ViewModel.AppliedProfileName) => "Molly mods installed",
-            _ => $"Installed: {ViewModel.AppliedProfileName}",
+            false => "No profile applied",
+            true when string.IsNullOrEmpty(ViewModel.AppliedProfileName) => "Molly mods applied",
+            _ => $"Applied to DRG: {ViewModel.AppliedProfileName}",
         };
         ToolTipService.SetToolTip(AppliedState, AppliedState.Text);
         GameActionText.Text = (gameActionPending, running) switch
@@ -433,43 +484,39 @@ public sealed partial class ModsView : UserControl
         AutomationProperties.SetName(LaunchButton, GameActionText.Text);
     }
 
-    private void RefreshProfileControls(bool busy, bool hasCredentials, int selectedIndex, IReadOnlyList<ProfileMod> mods)
+    private void RefreshProfileControls(bool busy, bool hasCredentials, IReadOnlyList<ProfileMod> mods)
     {
         ActiveProfileSelector.IsEnabled = !busy && ViewModel.Profiles.Count > 0;
         NewProfileButton.IsEnabled = !busy;
         ProfileFileButton.IsEnabled = !busy;
+        AddModsButton.IsEnabled = !busy;
         AddLinkButton.IsEnabled = !busy && hasCredentials;
-        ImportButton.IsEnabled = !busy;
+        ModLinkInput.IsEnabled = !busy && hasCredentials;
+        ModLinkInput.PlaceholderText = hasCredentials ? "Paste a mod.io link" : "Set a mod.io API key in Settings";
         ReviewModUpdatesButton.IsEnabled = !busy && hasCredentials && mods.Any(mod => mod.ModIoId is not null);
         ProfileList.IsEnabled = !busy;
-        RemoveModButton.IsEnabled = !busy && selectedIndex >= 0;
-        ModVersionButton.IsEnabled = !busy && hasCredentials && SelectedMod is { ModIoId: not null };
-        MoveUpButton.IsEnabled = !busy && CanReorder && selectedIndex > 0;
-        MoveDownButton.IsEnabled = !busy && CanReorder && selectedIndex >= 0 && selectedIndex < mods.Count - 1;
-        TransferModButton.IsEnabled = !busy && selectedIndex >= 0 && ViewModel.Profiles.Count > 1;
-
         if (!busy) SyncProfileSelector();
+        if (!busy && hasCredentials) _ = ViewModel.LoadMissingProfileModSummariesAsync();
     }
 
     internal void UpdateViewport(double width, double gutter, bool shortViewport)
     {
-        WorkspaceHeader.Margin = new Thickness(gutter, shortViewport ? 13 : 25, gutter, shortViewport ? 11 : 22);
-        WorkspaceHeader.RowSpacing = shortViewport ? 7 : 12;
-        SectionTitle.FontSize = shortViewport ? 27 : 33;
-        ProfilePanel.Margin = new Thickness(gutter, 0, gutter, shortViewport ? 8 : 14);
-        ProfilePanel.RowSpacing = shortViewport ? 8 : 14;
-        ProfileEmptyState.Padding = new Thickness(shortViewport ? 16 : 28);
-        SetToolbarLayout(ProfileActions, width < 650);
-        SetToolbarLayout(ModActions, width < 630);
-        TransferModLabel.Visibility = ShowWhen(width >= 740);
-        ReviewModUpdatesLabel.Visibility = ShowWhen(width >= 640);
-        bool stackAppliedStatus = width < 1000;
-        Grid.SetRow(AppliedState, stackAppliedStatus ? 1 : 0);
-        Grid.SetColumn(AppliedState, stackAppliedStatus ? 0 : 2);
-        Grid.SetColumnSpan(AppliedState, stackAppliedStatus ? 3 : 1);
-        ProfileHeadline.RowSpacing = shortViewport ? 4 : 7;
-        Grid.SetRow(ImportButton, width < 510 ? 1 : 0);
-        Grid.SetColumn(ImportButton, width < 510 ? 0 : 2);
+        WorkspaceHeader.Margin = new Thickness(gutter, shortViewport ? 8 : 18, gutter, shortViewport ? 8 : 16);
+        SectionTitle.FontSize = shortViewport ? 24 : 30;
+        ProfilePanel.Margin = new Thickness(gutter, 0, gutter, shortViewport ? 6 : 12);
+        GameBar.Margin = new Thickness(gutter, 0, gutter, shortViewport ? 6 : 12);
+        bool stackProfile = width < 530;
+        Grid.SetRow(ProfileHeadline, stackProfile ? 1 : 0);
+        Grid.SetColumn(ProfileHeadline, stackProfile ? 0 : 1);
+        Grid.SetColumnSpan(ProfileHeadline, stackProfile ? 3 : 1);
+        SetToolbarLayout(ProfileActions, width < 710);
+        ReviewModUpdatesLabel.Visibility = ShowWhen(width >= 730);
+        AddModsLabel.Visibility = ShowWhen(width >= 560);
+        AddModsChevron.Visibility = AddModsLabel.Visibility;
+        Grid.SetColumnSpan(ProfileSearchInput, width < 420 ? 3 : 1);
+        int toolRow = width < 420 ? 1 : 0;
+        Grid.SetRow(ProfileSortSelector, toolRow);
+        Grid.SetRow(ReviewModUpdatesButton, toolRow);
     }
 
     private static void SetToolbarLayout(FrameworkElement toolbar, bool stack)
@@ -477,7 +524,7 @@ public sealed partial class ModsView : UserControl
         Grid.SetRow(toolbar, stack ? 1 : 0);
         Grid.SetColumn(toolbar, stack ? 0 : 1);
         Grid.SetColumnSpan(toolbar, stack ? 2 : 1);
-        toolbar.HorizontalAlignment = stack ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+        toolbar.HorizontalAlignment = stack ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
     }
 
     private static Visibility ShowWhen(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;

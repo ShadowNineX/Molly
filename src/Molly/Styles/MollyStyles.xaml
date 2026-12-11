@@ -17,12 +17,12 @@
     <Style TargetType="Button" BasedOn="{StaticResource MollyButtonStyle}" />
     <Style TargetType="ToggleButton" BasedOn="{StaticResource MollyToggleButtonStyle}" />
     <Style TargetType="HyperlinkButton" BasedOn="{StaticResource MollyHyperlinkButtonStyle}" />
-    <Style x:Key="RailButtonStyle" TargetType="ToggleButton" BasedOn="{StaticResource MollyToggleButtonStyle}">
-        <Setter Property="HorizontalAlignment" Value="Stretch" />
-        <Setter Property="HorizontalContentAlignment" Value="Left" />
-        <Setter Property="MinHeight" Value="42" />
-        <Setter Property="Padding" Value="11,8" />
-        <Setter Property="BorderThickness" Value="1" />
+    <Style x:Key="TitleNavigationButtonStyle" TargetType="ToggleButton" BasedOn="{StaticResource MollyToggleButtonStyle}">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="MinWidth" Value="40" />
+        <Setter Property="MinHeight" Value="36" />
+        <Setter Property="Padding" Value="10,5" />
     </Style>
     <Style x:Key="SectionHeadingStyle" TargetType="TextBlock">
         <Setter Property="FontSize" Value="18" />
@@ -39,9 +39,10 @@
     <Style x:Key="StopGameButtonStyle" TargetType="Button" BasedOn="{StaticResource MollyButtonStyle}">
         <Setter Property="Foreground" Value="{ThemeResource MollyDangerBrush}" />
     </Style>
-    <Style x:Key="MollyListItemStyle" TargetType="ListViewItem">
+    <Style x:Key="MollyListItemStyle" TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         <Setter Property="Padding" Value="0" />
-        <Setter Property="MinHeight" Value="60" />
+        <Setter Property="Margin" Value="0,1" />
+        <Setter Property="MinHeight" Value="56" />
     </Style>
 </ResourceDictionary>

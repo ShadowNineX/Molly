@@ -27,6 +27,7 @@ public sealed partial class MainPage : Page
     }
 
     public MainPageViewModel ViewModel { get; } = new();
+    internal TitleBar WindowTitleBar => AppTitleBar;
 
     internal string? ViewError { get; set; }
     internal bool CanShowDialog => _pageLoaded && _initialized && !_handlingAction && !ViewModel.IsBusy;
@@ -282,13 +283,35 @@ public sealed partial class MainPage : Page
         if (_initialized) UpdateViewport(e.NewSize.Width, e.NewSize.Height);
     }
 
+    private void OnTitleNavigationSizeChanged(object sender, SizeChangedEventArgs e) =>
+        _ = DispatcherQueue.TryEnqueue(CenterTitleNavigation);
+
+    private void CenterTitleNavigation()
+    {
+        double hostWidth = TitleNavigationHost.ActualWidth;
+        double navigationWidth = TitleNavigation.ActualWidth;
+        if (XamlRoot is null || hostWidth <= 0 || navigationWidth <= 0) return;
+
+        double hostStart = TitleNavigationHost.TransformToVisual(Shell).TransformPoint(default).X;
+        double offset = Shell.ActualWidth / 2 - (hostStart + hostWidth / 2);
+        double room = Math.Max(0, (hostWidth - navigationWidth) / 2);
+        offset = Math.Clamp(offset, -room, room);
+
+        // Center against the window while keeping the buttons within the title bar's content area.
+        var margin = new Thickness(Math.Max(0, 2 * offset), 0, Math.Max(0, -2 * offset), 0);
+        if (TitleNavigation.Margin != margin)
+        {
+            TitleNavigation.Margin = margin;
+        }
+    }
+
     private void UpdateViewport(double width, double height)
     {
-        bool compactRail = width < 820;
-        RailColumn.Width = new GridLength(compactRail ? 60 : 208);
-        ModsNavigationLabel.Visibility = ShowWhen(!compactRail);
-        CatalogNavigationLabel.Visibility = ShowWhen(!compactRail);
-        SettingsNavigationLabel.Visibility = ShowWhen(!compactRail);
+        var navigationLabels = ShowWhen(width >= 560);
+        ModsNavigationLabel.Visibility = navigationLabels;
+        CatalogNavigationLabel.Visibility = navigationLabels;
+        SettingsNavigationLabel.Visibility = navigationLabels;
+        AppTitleBar.Subtitle = width >= 680 ? "Deep Rock Galactic" : string.Empty;
 
         bool shortViewport = height is > 0 and < 460;
         double gutter = width < 700 ? 16 : 30;

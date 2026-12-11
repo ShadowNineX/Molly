@@ -9,9 +9,12 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <Grid x:Name="WorkspaceHeader" Margin="30,25,30,22" ColumnSpacing="16" RowSpacing="12">
+
+        <Grid x:Name="WorkspaceHeader" Margin="30,18,30,16" ColumnSpacing="16" RowSpacing="6">
             <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
@@ -19,103 +22,104 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <StackPanel x:Name="WorkspaceTitleBlock" Spacing="3">
-                <TextBlock
-                    x:Name="SectionTitle"
-                    AutomationProperties.HeadingLevel="Level1"
-                    FontSize="33"
-                    FontWeight="SemiBold"
-                    Foreground="{ThemeResource MollyTextBrush}"
-                    Text="Mods" />
-                <Grid x:Name="ProfileHeadline" ColumnSpacing="8" RowSpacing="6">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-                    <ComboBox
-                        x:Name="ActiveProfileSelector"
-                        MinWidth="138"
-                        MaxWidth="220"
-                        AutomationProperties.Name="Active profile"
-                        IsEnabled="False"
-                        PlaceholderText="Choose a profile"
-                        SelectionChanged="OnActiveProfileSelectionChanged">
-                        <ComboBox.ItemTemplate>
-                            <DataTemplate x:DataType="profiles:ModProfileOption">
-                                <TextBlock Text="{x:Bind Name}" TextTrimming="CharacterEllipsis" />
-                            </DataTemplate>
-                        </ComboBox.ItemTemplate>
-                    </ComboBox>
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5">
-                        <Button x:Name="NewProfileButton" Click="CreateProfile" Content="New profile" IsEnabled="False" />
-                        <Button
-                            x:Name="ProfileFileButton"
-                            AutomationProperties.Name="Profile files"
-                            ToolTipService.ToolTip="Import or export a profile">
-                            <FontIcon FontSize="14" Glyph="&#xE8B7;" />
-                            <Button.Flyout>
-                                <MenuFlyout>
-                                    <MenuFlyoutItem Click="ImportProfileFile" Text="Import profile…" />
-                                    <MenuFlyoutItem Click="ExportProfileFile" Text="Export this profile…" />
-                                    <MenuFlyoutSeparator />
-                                    <MenuFlyoutItem Click="ImportModListFile" Text="Import mod list into this profile…" />
-                                    <MenuFlyoutItem Click="ExportModListFile" Text="Export mod list…" />
-                                </MenuFlyout>
-                            </Button.Flyout>
-                        </Button>
-                    </StackPanel>
-                    <TextBlock
-                        x:Name="AppliedState"
-                        Grid.Column="2"
-                        VerticalAlignment="Center"
-                        Style="{StaticResource SecondaryTextStyle}"
-                        Text="No Molly mods installed"
-                        TextTrimming="CharacterEllipsis" />
-                </Grid>
+            <TextBlock
+                x:Name="SectionTitle"
+                AutomationProperties.HeadingLevel="Level1"
+                FontSize="30"
+                FontWeight="SemiBold"
+                Foreground="{ThemeResource MollyTextBrush}"
+                Text="Mods" />
+            <StackPanel x:Name="ProfileHeadline" Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <ComboBox
+                    x:Name="ActiveProfileSelector"
+                    Width="156"
+                    AutomationProperties.Name="Active profile"
+                    IsEnabled="False"
+                    PlaceholderText="Choose a profile"
+                    SelectionChanged="OnActiveProfileSelectionChanged">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="profiles:ModProfileOption">
+                            <TextBlock Text="{x:Bind Name}" TextTrimming="CharacterEllipsis" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+                <Button x:Name="NewProfileButton" Click="CreateProfile" Content="New profile" IsEnabled="False" />
+                <Button
+                    x:Name="ProfileFileButton"
+                    MinHeight="32"
+                    AutomationProperties.Name="Profile files"
+                    ToolTipService.ToolTip="Import or export profiles and mod lists">
+                    <FontIcon FontSize="14" Glyph="&#xE8B7;" />
+                    <Button.Flyout>
+                        <MenuFlyout>
+                            <MenuFlyoutItem Click="ImportProfileFile" Text="Import profile…" />
+                            <MenuFlyoutItem Click="ExportProfileFile" Text="Export this profile…" />
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem Click="ImportModListFile" Text="Import mod list into this profile…" />
+                            <MenuFlyoutItem Click="ExportModListFile" Text="Export mod list…" />
+                        </MenuFlyout>
+                    </Button.Flyout>
+                </Button>
             </StackPanel>
-            <StackPanel
-                x:Name="ProfileActions"
-                Grid.Column="1"
-                Orientation="Horizontal"
+            <Button
+                x:Name="AddModsButton"
+                Grid.Column="2"
                 VerticalAlignment="Center"
-                Spacing="8">
-                <Button
-                    x:Name="LaunchButton"
-                    AutomationProperties.Name="Launch DRG"
-                    Click="ToggleGame"
-                    IsEnabled="False"
-                    Style="{StaticResource MollyButtonStyle}">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <FontIcon x:Name="GameActionIcon" FontSize="13" Glyph="&#xE768;" />
-                        <TextBlock x:Name="GameActionText" Text="Launch DRG" />
-                    </StackPanel>
-                </Button>
-                <Button
-                    x:Name="ApplyButton"
-                    Click="ApplyProfile"
-                    IsEnabled="False"
-                    Style="{StaticResource MollyAccentButtonStyle}">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <FontIcon FontSize="14" Glyph="&#xE73E;" />
-                        <TextBlock Text="Apply mods" />
-                    </StackPanel>
-                </Button>
-            </StackPanel>
+                AutomationProperties.Name="Add mods"
+                ToolTipService.ToolTip="Add mods">
+                <StackPanel Orientation="Horizontal" Spacing="7">
+                    <FontIcon FontSize="14" Glyph="&#xE710;" />
+                    <TextBlock x:Name="AddModsLabel" Text="Add mods" />
+                    <FontIcon x:Name="AddModsChevron" FontSize="10" Glyph="&#xE70D;" />
+                </StackPanel>
+                <Button.Flyout>
+                    <Flyout x:Name="AddModsFlyout" Placement="BottomEdgeAlignedRight">
+                        <StackPanel Width="288" Spacing="8">
+                            <Grid ColumnSpacing="6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox
+                                    x:Name="ModLinkInput"
+                                    AutomationProperties.Name="mod.io link"
+                                    KeyDown="OnModLinkKeyDown"
+                                    PlaceholderText="Paste a mod.io link" />
+                                <Button x:Name="AddLinkButton" Grid.Column="1" Click="AddModLink" Content="Add link" />
+                            </Grid>
+                            <Button
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Left"
+                                AutomationProperties.Name="Browse mod.io"
+                                Click="ShowCatalog">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <FontIcon FontSize="14" Glyph="&#xE721;" />
+                                    <TextBlock Text="Browse mod.io" />
+                                </StackPanel>
+                            </Button>
+                            <Button
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Left"
+                                AutomationProperties.Name="Import PAK / ZIP"
+                                Click="ImportFiles">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <FontIcon FontSize="14" Glyph="&#xE8E5;" />
+                                    <TextBlock Text="Import PAK / ZIP" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </Flyout>
+                </Button.Flyout>
+            </Button>
         </Grid>
 
-        <Grid x:Name="ProfilePanel" Grid.Row="1" Margin="30,0,30,14" RowSpacing="14">
+        <Grid x:Name="ProfilePanel" Grid.Row="1" Margin="30,0,30,12" RowSpacing="8">
             <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <Grid x:Name="ImportToolbar" ColumnSpacing="8" RowSpacing="8">
+            <Grid x:Name="ProfileToolbar" ColumnSpacing="8" RowSpacing="8">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
@@ -126,154 +130,37 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <TextBox
-                    x:Name="ModLinkInput"
-                    AutomationProperties.Name="Mod.io link"
-                    KeyDown="OnModLinkKeyDown"
-                    PlaceholderText="Paste a mod.io link" />
-                <Button x:Name="AddLinkButton" Grid.Column="1" Click="AddModLink">
-                    <StackPanel Orientation="Horizontal" Spacing="7">
-                        <FontIcon FontSize="14" Glyph="&#xE71B;" />
-                        <TextBlock Text="Add link" />
-                    </StackPanel>
-                </Button>
-                <Button x:Name="ImportButton" Grid.Column="2" Click="ImportFiles">
-                    <StackPanel Orientation="Horizontal" Spacing="7">
-                        <FontIcon FontSize="14" Glyph="&#xE8E5;" />
-                        <TextBlock Text="Import PAK / ZIP" />
-                    </StackPanel>
-                </Button>
-            </Grid>
-
-            <Grid x:Name="ProfileToolbar" Grid.Row="1" ColumnSpacing="8" RowSpacing="8">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="10">
-                        <TextBlock
-                            x:Name="ProfileListHeading"
-                        AutomationProperties.HeadingLevel="Level2"
-                        Style="{StaticResource SectionHeadingStyle}"
-                        Text="Load order" />
-                    <TextBlock
-                        x:Name="ProfileCount"
-                        VerticalAlignment="Center"
-                        Style="{StaticResource SecondaryTextStyle}"
-                        Text="0 enabled" />
-                </StackPanel>
-                <StackPanel
-                    x:Name="ModActions"
+                    x:Name="ProfileSearchInput"
+                    AutomationProperties.Name="Search mods in profile"
+                    PlaceholderText="Search profile"
+                    TextChanged="OnProfileSearchChanged" />
+                <ComboBox
+                    x:Name="ProfileSortSelector"
                     Grid.Column="1"
-                    HorizontalAlignment="Right"
-                    Orientation="Horizontal"
-                    Spacing="5">
-                    <Button
-                        x:Name="MoveUpButton"
-                        AutomationProperties.Name="Move selected mod up"
-                        Click="MoveModUp"
-                        IsEnabled="False"
-                        ToolTipService.ToolTip="Move selected mod up">
-                        <FontIcon FontSize="14" Glyph="&#xE74A;" />
-                    </Button>
-                    <Button
-                        x:Name="MoveDownButton"
-                        AutomationProperties.Name="Move selected mod down"
-                        Click="MoveModDown"
-                        IsEnabled="False"
-                        ToolTipService.ToolTip="Move selected mod down">
-                        <FontIcon FontSize="14" Glyph="&#xE74B;" />
-                    </Button>
-                    <Button
-                        x:Name="ModVersionButton"
-                        AutomationProperties.Name="Change selected mod version"
-                        Click="ChangeModVersion"
-                        IsEnabled="False"
-                        ToolTipService.ToolTip="Change selected mod version">
-                        <FontIcon FontSize="14" Glyph="&#xE81C;" />
-                    </Button>
-                    <Button
-                        x:Name="RemoveModButton"
-                        AutomationProperties.Name="Remove selected mod from profile"
-                        Click="RemoveMod"
-                        IsEnabled="False"
-                        ToolTipService.ToolTip="Remove selected mod from profile">
-                        <FontIcon FontSize="14" Glyph="&#xE74D;" />
-                    </Button>
-                    <Button
-                        x:Name="TransferModButton"
-                        AutomationProperties.Name="Copy or move selected mod"
-                        IsEnabled="False"
-                        ToolTipService.ToolTip="Copy or move selected mod to another profile">
-                        <Button.Flyout>
-                            <MenuFlyout>
-                                <MenuFlyoutItem Click="CopyModToProfile" Text="Copy to profile…">
-                                    <MenuFlyoutItem.Icon>
-                                        <SymbolIcon Symbol="Copy" />
-                                    </MenuFlyoutItem.Icon>
-                                </MenuFlyoutItem>
-                                <MenuFlyoutItem Click="MoveModToProfile" Text="Move to profile…">
-                                    <MenuFlyoutItem.Icon>
-                                        <SymbolIcon Symbol="MoveToFolder" />
-                                    </MenuFlyoutItem.Icon>
-                                </MenuFlyoutItem>
-                            </MenuFlyout>
-                        </Button.Flyout>
-                        <StackPanel Orientation="Horizontal" Spacing="7">
-                            <FontIcon FontSize="14" Glyph="&#xE8C8;" />
-                            <TextBlock x:Name="TransferModLabel" Text="Copy or move" />
-                        </StackPanel>
-                    </Button>
-                    <Button
-                        x:Name="DisableButton"
-                        Click="DisableProfile"
-                        IsEnabled="False"
-                        Margin="4,0,0,0"
-                        Content="Disable Molly mods" />
-                </StackPanel>
-                <Grid Grid.Row="2" Grid.ColumnSpan="2" ColumnSpacing="8">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBox
-                        x:Name="ProfileSearchInput"
-                        AutomationProperties.Name="Search installed mods"
-                        PlaceholderText="Search installed mods"
-                        TextChanged="OnProfileSearchChanged" />
-                    <ComboBox
-                        x:Name="ProfileSortSelector"
-                        Grid.Column="1"
-                        AutomationProperties.Name="Sort installed mods"
-                        SelectedIndex="0"
-                        SelectionChanged="OnProfileSortChanged">
-                        <ComboBoxItem Content="Load order" />
-                        <ComboBoxItem Content="Name A–Z" />
-                        <ComboBoxItem Content="Name Z–A" />
-                        <ComboBoxItem Content="Enabled first" />
-                    </ComboBox>
-                    <Button
-                        x:Name="ReviewModUpdatesButton"
-                        Grid.Column="2"
-                        AutomationProperties.Name="Check for mod updates"
-                        Click="ReviewModUpdates"
-                        IsEnabled="False"
-                        ToolTipService.ToolTip="Check this profile for mod updates">
-                        <StackPanel Orientation="Horizontal" Spacing="7">
-                            <FontIcon FontSize="14" Glyph="&#xE72C;" />
-                            <TextBlock x:Name="ReviewModUpdatesLabel" Text="Mod updates" />
-                        </StackPanel>
-                    </Button>
-                </Grid>
+                    AutomationProperties.Name="Sort mods in profile"
+                    SelectedIndex="0"
+                    SelectionChanged="OnProfileSortChanged">
+                    <ComboBoxItem Content="Load order" />
+                    <ComboBoxItem Content="Name A–Z" />
+                    <ComboBoxItem Content="Name Z–A" />
+                    <ComboBoxItem Content="Enabled first" />
+                </ComboBox>
+                <Button
+                    x:Name="ReviewModUpdatesButton"
+                    Grid.Column="2"
+                    AutomationProperties.Name="Check for mod updates"
+                    Click="ReviewModUpdates"
+                    IsEnabled="False"
+                    ToolTipService.ToolTip="Check for mod updates">
+                    <StackPanel Orientation="Horizontal" Spacing="7">
+                        <FontIcon FontSize="14" Glyph="&#xE72C;" />
+                        <TextBlock x:Name="ReviewModUpdatesLabel" Text="Check updates" />
+                    </StackPanel>
+                </Button>
             </Grid>
 
             <Border
-                Grid.Row="2"
+                Grid.Row="1"
                 Background="{ThemeResource MollyPanelBrush}"
                 BorderBrush="{ThemeResource MollyRuleBrush}"
                 BorderThickness="1"
@@ -281,76 +168,105 @@
                 <Grid>
                     <ListView
                         x:Name="ProfileList"
-                        AutomationProperties.Name="Installed mods"
+                        Padding="4"
+                        AutomationProperties.Name="Mods in profile"
                         ItemContainerStyle="{StaticResource MollyListItemStyle}"
-                        SelectionChanged="OnProfileSelectionChanged"
                         SelectionMode="Single">
+                        <ListView.Resources>
+                            <CornerRadius x:Key="ListViewItemCornerRadius">8</CornerRadius>
+                        </ListView.Resources>
                         <ListView.ItemTemplate>
                             <DataTemplate x:DataType="presentation:ProfileModRow">
-                                <Border BorderBrush="{ThemeResource MollyRuleBrush}" BorderThickness="0,0,0,1">
-                                    <Grid Padding="16,8" ColumnSpacing="12">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel VerticalAlignment="Center" Spacing="3">
-                                            <TextBlock
-                                                FontWeight="SemiBold"
-                                                Foreground="{ThemeResource MollyTextBrush}"
-                                                Text="{x:Bind Mod.Name}"
-                                                TextTrimming="CharacterEllipsis" />
-                                            <StackPanel Orientation="Horizontal" Spacing="10">
-                                                <TextBlock
-                                                    Style="{StaticResource SecondaryTextStyle}"
-                                                    Text="{x:Bind Mod.SourceLabel}" />
-                                                <TextBlock
-                                                    Style="{StaticResource SecondaryTextStyle}"
-                                                    Text="{x:Bind Mod.Version}" />
-                                            </StackPanel>
-                                        </StackPanel>
-                                        <Button
-                                            Grid.Column="1"
-                                            VerticalAlignment="Center"
-                                            AutomationProperties.Name="{x:Bind RetryLabel}"
-                                            Click="RetryModDownload"
-                                            Style="{StaticResource MollyButtonStyle}"
-                                            Visibility="{x:Bind RetryVisibility}">
-                                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                                <FontIcon FontSize="13" Glyph="&#xE72C;" />
-                                                <TextBlock Text="Retry download" />
-                                            </StackPanel>
-                                        </Button>
-                                        <ToggleSwitch
-                                            Grid.Column="2"
-                                            AutomationProperties.Name="{x:Bind Mod.Name}"
-                                            IsOn="{x:Bind Mod.Enabled}"
-                                            MinWidth="0"
-                                            OffContent=""
-                                            OnContent=""
-                                            Toggled="OnModToggled" />
+                                <Grid Padding="10,6" ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid Width="80" Height="45" VerticalAlignment="Center">
+                                        <Border Background="{ThemeResource MollyCanvasBrush}" CornerRadius="6">
+                                            <FontIcon FontSize="17" Foreground="{ThemeResource MollySecondaryBrush}" Glyph="&#xE8B9;" />
+                                        </Border>
+                                        <Border CornerRadius="6">
+                                            <Border.Background>
+                                                <ImageBrush Stretch="UniformToFill">
+                                                    <ImageBrush.ImageSource>
+                                                        <BitmapImage DecodePixelWidth="192" UriSource="{x:Bind ThumbnailUri}" />
+                                                    </ImageBrush.ImageSource>
+                                                </ImageBrush>
+                                            </Border.Background>
+                                        </Border>
                                     </Grid>
-                                </Border>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                        <TextBlock
+                                            FontWeight="SemiBold"
+                                            Foreground="{ThemeResource MollyTextBrush}"
+                                            Text="{x:Bind Mod.Name}"
+                                            TextTrimming="CharacterEllipsis"
+                                            ToolTipService.ToolTip="{x:Bind Mod.Name}" />
+                                        <TextBlock
+                                            Style="{StaticResource SecondaryTextStyle}"
+                                            Text="{x:Bind Summary}"
+                                            TextTrimming="CharacterEllipsis"
+                                            ToolTipService.ToolTip="{x:Bind Summary}"
+                                            Visibility="{x:Bind SummaryVisibility}" />
+                                        <TextBlock
+                                            Style="{StaticResource SecondaryTextStyle}"
+                                            Text="{x:Bind Requirements}"
+                                            TextTrimming="CharacterEllipsis"
+                                            ToolTipService.ToolTip="{x:Bind Requirements}"
+                                            Visibility="{x:Bind RequirementsVisibility}" />
+                                    </StackPanel>
+                                    <TextBlock
+                                        Grid.Column="2"
+                                        MaxWidth="100"
+                                        VerticalAlignment="Center"
+                                        Style="{StaticResource SecondaryTextStyle}"
+                                        Text="{x:Bind VersionLabel}"
+                                        TextTrimming="CharacterEllipsis"
+                                        ToolTipService.ToolTip="{x:Bind VersionLabel}" />
+                                    <Button
+                                        Grid.Column="3"
+                                        VerticalAlignment="Center"
+                                        AutomationProperties.Name="{x:Bind RetryLabel}"
+                                        Click="RetryModDownload"
+                                        Content="Retry"
+                                        ToolTipService.ToolTip="{x:Bind RetryLabel}"
+                                        Visibility="{x:Bind RetryVisibility}" />
+                                    <ToggleSwitch
+                                        Grid.Column="4"
+                                        MinWidth="0"
+                                        VerticalAlignment="Center"
+                                        AutomationProperties.Name="{x:Bind Mod.Name}"
+                                        IsOn="{x:Bind Mod.Enabled}"
+                                        OffContent=""
+                                        OnContent=""
+                                        Toggled="OnModToggled" />
+                                    <Button
+                                        Grid.Column="5"
+                                        MinHeight="32"
+                                        VerticalAlignment="Center"
+                                        AutomationProperties.Name="{x:Bind ActionsLabel}"
+                                        Click="ShowModActions"
+                                        ToolTipService.ToolTip="{x:Bind ActionsLabel}">
+                                        <FontIcon FontSize="14" Glyph="&#xE712;" />
+                                    </Button>
+                                </Grid>
                             </DataTemplate>
                         </ListView.ItemTemplate>
                     </ListView>
 
                     <StackPanel
                         x:Name="ProfileEmptyState"
-                        Width="440"
-                        MaxWidth="{Binding ActualWidth, ElementName=ProfileList}"
-                        Padding="28"
+                        Padding="24"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center"
-                        Spacing="9">
-                        <TextBlock
-                            Style="{StaticResource SectionHeadingStyle}"
-                            Text="No mods in this profile" />
-                        <TextBlock
-                            Style="{StaticResource SecondaryTextStyle}"
-                            Text="Browse mod.io, paste a mod link, or import a PAK or ZIP. Apply the profile when your load order is ready."
-                            TextWrapping="Wrap" />
-                        <Button Margin="0,5,0,0" Click="ShowCatalog" Content="Browse mod.io" />
+                        Spacing="8">
+                        <TextBlock Style="{StaticResource SectionHeadingStyle}" Text="No mods in this profile" />
+                        <Button Click="ShowCatalog" Content="Browse mod.io" />
                     </StackPanel>
                     <StackPanel
                         x:Name="ProfileNoMatchesState"
@@ -364,6 +280,59 @@
                     </StackPanel>
                 </Grid>
             </Border>
+        </Grid>
+
+        <Grid x:Name="GameBar" Grid.Row="2" Margin="30,0,30,12" ColumnSpacing="12" RowSpacing="6">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <StackPanel VerticalAlignment="Center" Spacing="2">
+                <TextBlock
+                    x:Name="AppliedState"
+                    Foreground="{ThemeResource MollyTextBrush}"
+                    Text="No profile applied"
+                    TextTrimming="CharacterEllipsis" />
+                <TextBlock
+                    x:Name="ProfileCount"
+                    Style="{StaticResource SecondaryTextStyle}"
+                    Text="0 mods enabled"
+                    TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+            <StackPanel x:Name="ProfileActions" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="8">
+                <Button
+                    x:Name="DisableButton"
+                    Click="DisableProfile"
+                    Content="Disable Molly mods"
+                    IsEnabled="False"
+                    Visibility="Collapsed" />
+                <Button
+                    x:Name="ApplyButton"
+                    AutomationProperties.Name="Apply mods"
+                    Click="ApplyProfile"
+                    IsEnabled="False"
+                    Style="{StaticResource MollyAccentButtonStyle}">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon FontSize="14" Glyph="&#xE73E;" />
+                        <TextBlock Text="Apply mods" />
+                    </StackPanel>
+                </Button>
+                <Button
+                    x:Name="LaunchButton"
+                    AutomationProperties.Name="Launch DRG"
+                    Click="ToggleGame"
+                    IsEnabled="False"
+                    Style="{StaticResource MollyButtonStyle}">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon x:Name="GameActionIcon" FontSize="13" Glyph="&#xE768;" />
+                        <TextBlock x:Name="GameActionText" Text="Launch DRG" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
         </Grid>
     </Grid>
 </UserControl>
