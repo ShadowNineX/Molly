@@ -21,6 +21,10 @@ dotnet run --project src/Molly/Molly.csproj -p:Platform=x64
 
 Molly's external PAK workflow is inspired by Mint. It builds packages with UAssetAPI and verifies them with CUE4Parse. [Mint](https://github.com/trumank/mint) · [UAssetAPI](https://github.com/atenfyr/UAssetAPI) · [CUE4Parse](https://github.com/FabianFG/CUE4Parse)
 
+## Continuous integration
+
+Pushes to `main` and pull requests run the Windows build, xUnit tests, and Sonda's quality gate for changed code. The run summary shows the gate results, and the `sonda-report` artifact contains the full analysis. Dependabot checks for NuGet and GitHub Actions updates weekly and opens security update pull requests as needed.
+
 ## Smoke tests and Steam verification
 
 ```powershell

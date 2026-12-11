@@ -1,0 +1,70 @@
+name: Molly CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test (.NET 11)
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          dotnet-version: '11.0.x'
+      - name: Build the solution
+        run: dotnet build Molly.slnx -p:Platform=x64 --configuration Release
+      - name: Run xUnit tests
+        run: dotnet test --solution Molly.slnx -p:Platform=x64 --configuration Release --no-build
+
+  sonda:
+    name: Sonda quality gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      SONDA_VERSION: '0.4.1'
+      SONDA_SHA256: d5d0978f22c14492a5d180fa1c10c623c9af44fece80d33782fb587a6a27c2bd
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install pinned Sonda
+        shell: bash
+        run: |
+          asset="sonda-${SONDA_VERSION}-x86_64-linux"
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://github.com/lvaoliveira/sonda/releases/download/v${SONDA_VERSION}/${asset}" \
+            --output "$RUNNER_TEMP/sonda"
+          printf '%s  %s\n' "$SONDA_SHA256" "$RUNNER_TEMP/sonda" | sha256sum --check
+          chmod +x "$RUNNER_TEMP/sonda"
+      - name: Analyze source changes
+        id: scan
+        shell: bash
+        run: |
+          report="$RUNNER_TEMP/sonda-report.json"
+          scan_status=0
+          "$RUNNER_TEMP/sonda" scan . --sandbox require --format json --output "$report" || scan_status=$?
+          if [[ -s "$report" ]]; then
+            jq -r '.gate.conditions[] | "- \(.metric) — \(.status) (value \(.actual // "none"), threshold \(.threshold))"' "$report" \
+              | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$scan_status"
+      - name: Attach Sonda report
+        if: ${{ !cancelled() && (steps.scan.outcome == 'success' || steps.scan.outcome == 'failure') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: sonda-report
+          path: ${{ runner.temp }}/sonda-report.json
