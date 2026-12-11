@@ -1,6 +1,8 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.Windows.Storage.Pickers;
 using Molly.Core.Profiles;
 using Molly.Presentation;
@@ -12,6 +14,7 @@ public sealed partial class ModsView : UserControl
     private MainPage? _owner;
     private bool _syncingProfiles;
     private bool _refreshingList;
+    private Guid _selectionProfileId;
     private ProfileModRow[] _visibleMods = [];
 
     public ModsView()
@@ -20,7 +23,6 @@ public sealed partial class ModsView : UserControl
     }
 
     private MainPageViewModel ViewModel => _owner!.ViewModel;
-    private ProfileMod? SelectedMod => (ProfileList.SelectedItem as ProfileModRow)?.Mod;
 
     internal void Initialize(MainPage owner)
     {
@@ -53,7 +55,10 @@ public sealed partial class ModsView : UserControl
     {
         if (_owner is null) return;
 
-        var selectedId = SelectedMod?.Id;
+        var selectedIds = _selectionProfileId == ViewModel.ActiveProfileId
+            ? ProfileList.SelectedItems.Cast<ProfileModRow>().Select(row => row.Mod.Id).ToHashSet()
+            : [];
+        _selectionProfileId = ViewModel.ActiveProfileId;
         var mods = ViewModel.ProfileMods;
         var dependencies = mods.Where(mod => mod.ModIoId is not null).ToLookup(mod => mod.ModIoId!.Value);
         _visibleMods = ProfileModView.Select(mods, ProfileSearchInput.Text, Sort)
@@ -63,7 +68,10 @@ public sealed partial class ModsView : UserControl
         try
         {
             ProfileList.ItemsSource = _visibleMods;
-            ProfileList.SelectedItem = _visibleMods.FirstOrDefault(row => row.Mod.Id == selectedId);
+            foreach (var row in _visibleMods.Where(row => selectedIds.Contains(row.Mod.Id)))
+            {
+                ProfileList.SelectedItems.Add(row);
+            }
         }
         finally
         {
@@ -91,22 +99,46 @@ public sealed partial class ModsView : UserControl
         if (_owner is not { CanShowDialog: true } ||
             sender is not Button { DataContext: ProfileModRow row } button) return;
 
-        ProfileList.SelectedItem = row;
-        int index = ProfileList.SelectedIndex;
+        CreateModMenu(row).ShowAt(button);
+    }
+
+    private void ShowModContextMenu(object sender, ContextRequestedEventArgs e)
+    {
+        if (_owner is not { CanShowDialog: true } ||
+            sender is not FrameworkElement { DataContext: ProfileModRow row } element) return;
+
+        e.Handled = true;
+        var options = new FlyoutShowOptions { Placement = FlyoutPlacementMode.Bottom, ShowMode = FlyoutShowMode.Standard };
+        if (e.TryGetPosition(element, out var position)) options.Position = position;
+        CreateModMenu(row).ShowAt(element, options);
+    }
+
+    private MenuFlyout CreateModMenu(ProfileModRow row)
+    {
+        var mod = row.Mod;
+        int index = Array.IndexOf(_visibleMods, row);
         bool canTransfer = ViewModel.Profiles.Count > 1;
         var menu = new MenuFlyout();
-        AddAction("Move up", "\uE74A", MoveModUp, CanReorder && index > 0);
-        AddAction("Move down", "\uE74B", MoveModDown, CanReorder && index < _visibleMods.Length - 1);
+        AddAction(mod.Enabled ? "Disable mod" : "Enable mod", mod.Enabled ? "\uE711" : "\uE73E",
+            () => SetModEnabledAsync(mod, !mod.Enabled));
+        if (row.CanRetryDownload)
+        {
+            AddAction("Retry download", "\uE72C", () => RetryModDownloadAsync(mod));
+        }
         menu.Items.Add(new MenuFlyoutSeparator());
-        AddAction("Change version…", "\uE81C", ChangeModVersion,
-            row.Mod.ModIoId is not null && (ViewModel.HasApiKey || ViewModel.HasOAuthToken));
-        AddAction("Copy to profile…", "\uE8C8", CopyModToProfile, canTransfer);
-        AddAction("Move to profile…", "\uE8DE", MoveModToProfile, canTransfer);
+        AddAction("Move up", "\uE74A", () => MoveModAsync(mod, -1), CanReorder && index > 0);
+        AddAction("Move down", "\uE74B", () => MoveModAsync(mod, 1),
+            CanReorder && index >= 0 && index < _visibleMods.Length - 1);
         menu.Items.Add(new MenuFlyoutSeparator());
-        AddAction("Remove from profile", "\uE74D", RemoveMod, true);
-        menu.ShowAt(button);
+        AddAction("Change version…", "\uE81C", () => ChangeModVersionAsync(mod),
+            mod.ModIoId is not null && (ViewModel.HasApiKey || ViewModel.HasOAuthToken));
+        AddAction("Copy to profile…", "\uE8C8", () => TransferModAsync(mod, move: false), canTransfer);
+        AddAction("Move to profile…", "\uE8DE", () => TransferModAsync(mod, move: true), canTransfer);
+        menu.Items.Add(new MenuFlyoutSeparator());
+        AddAction("Remove from profile", "\uE74D", () => RemoveModsAsync([mod.Id]));
+        return menu;
 
-        void AddAction(string label, string glyph, RoutedEventHandler action, bool enabled)
+        void AddAction(string label, string glyph, Func<Task> action, bool enabled = true)
         {
             var item = new MenuFlyoutItem
             {
@@ -114,7 +146,7 @@ public sealed partial class ModsView : UserControl
                 Icon = new FontIcon { Glyph = glyph },
                 IsEnabled = enabled,
             };
-            item.Click += action;
+            item.Click += async (_, _) => await action();
             menu.Items.Add(item);
         }
     }
@@ -185,9 +217,9 @@ public sealed partial class ModsView : UserControl
         }, "Molly could not add these mods. Check your mod.io connection.");
     }
 
-    private async void ChangeModVersion(object sender, RoutedEventArgs e)
+    private async Task ChangeModVersionAsync(ProfileMod current)
     {
-        if (SelectedMod is not ProfileMod { ModIoId: long modId } current)
+        if (current.ModIoId is not long modId)
         {
             return;
         }
@@ -205,7 +237,6 @@ public sealed partial class ModsView : UserControl
             if (fileId is long selectedFileId)
             {
                 await ViewModel.AddRemoteAsync(modId, selectedFileId);
-                ProfileList.SelectedItem = _visibleMods.FirstOrDefault(row => row.Mod.Id == current.Id);
             }
         }, "Molly could not change this mod’s version. Check your connection and mod.io credentials.");
     }
@@ -214,9 +245,11 @@ public sealed partial class ModsView : UserControl
     {
         if (sender is not Button { DataContext: ProfileModRow { CanRetryDownload: true, Mod: var mod } }) return;
 
-        await _owner!.RunAsync(() => ViewModel.RetryModDownloadAsync(mod.Id),
-            $"Molly could not download {mod.Name} again.");
+        await RetryModDownloadAsync(mod);
     }
+
+    private Task RetryModDownloadAsync(ProfileMod mod) =>
+        _owner!.RunAsync(() => ViewModel.RetryModDownloadAsync(mod.Id), $"Molly could not download {mod.Name} again.");
 
     private async void OnModToggled(object sender, RoutedEventArgs e)
     {
@@ -227,9 +260,7 @@ public sealed partial class ModsView : UserControl
             return;
         }
 
-        await _owner!.RunAsync(
-            () => ViewModel.SetEnabledAsync(mod.Id, toggle.IsOn),
-            "Molly could not save the selected mod’s enabled state.");
+        await SetModEnabledAsync(mod, toggle.IsOn);
 
         if (toggle.DataContext is ProfileModRow row && row.Mod.Id == mod.Id)
         {
@@ -243,13 +274,22 @@ public sealed partial class ModsView : UserControl
         }
     }
 
-    private async void MoveModUp(object sender, RoutedEventArgs e) => await MoveSelectedModAsync(-1);
+    private Task SetModEnabledAsync(ProfileMod mod, bool enabled) =>
+        _owner!.RunAsync(async () =>
+        {
+            try
+            {
+                await ViewModel.SetEnabledAsync(mod.Id, enabled);
+            }
+            catch (InvalidOperationException exception)
+            {
+                _owner.ViewError = exception.Message;
+            }
+        }, "Molly could not save the mod’s enabled state.");
 
-    private async void MoveModDown(object sender, RoutedEventArgs e) => await MoveSelectedModAsync(1);
-
-    private async Task MoveSelectedModAsync(int direction)
+    private async Task MoveModAsync(ProfileMod mod, int direction)
     {
-        if (!CanReorder || SelectedMod is not ProfileMod mod)
+        if (!CanReorder)
         {
             return;
         }
@@ -259,17 +299,73 @@ public sealed partial class ModsView : UserControl
         var moved = _visibleMods.FirstOrDefault(row => row.Mod.Id == mod.Id);
         if (moved is not null)
         {
-            ProfileList.SelectedItem = moved;
             ProfileList.ScrollIntoView(moved);
         }
     }
 
     private async void RemoveMod(object sender, RoutedEventArgs e)
     {
-        if (SelectedMod is ProfileMod mod)
+        if (sender is Button { DataContext: ProfileModRow row })
         {
-            await _owner!.RunAsync(() => ViewModel.RemoveAsync(mod.Id), "Molly could not remove this mod from the profile.");
+            await RemoveModsAsync([row.Mod.Id]);
         }
+    }
+
+    private void OnModSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_owner is not null && !_refreshingList) RefreshModSelection(!_owner.CanShowDialog);
+    }
+
+    private void SelectAllMods(object sender, RoutedEventArgs e) => ProfileList.SelectAll();
+
+    private void ClearModSelection(object sender, RoutedEventArgs e) => ProfileList.SelectedItems.Clear();
+
+    private async void RemoveSelectedMods(object sender, RoutedEventArgs e)
+    {
+        var modIds = ProfileList.SelectedItems.Cast<ProfileModRow>().Select(row => row.Mod.Id).ToArray();
+        if (modIds.Length > 0) await RemoveModsAsync(modIds, confirm: true);
+    }
+
+    private Task RemoveModsAsync(Guid[] modIds, bool confirm = false) =>
+        _owner!.RunAsync(async () =>
+        {
+            if (confirm)
+            {
+                string label = modIds.Length == 1 ? "mod" : "mods";
+                var dialog = new ContentDialog
+                {
+                    XamlRoot = XamlRoot,
+                    Title = "Remove selected mods?",
+                    Content = new TextBlock
+                    {
+                        Text = $"Remove {modIds.Length} {label} from {ViewModel.ActiveProfileName}? Apply the profile to update the game.",
+                        TextWrapping = TextWrapping.Wrap,
+                    },
+                    PrimaryButtonText = "Remove selected",
+                    CloseButtonText = "Cancel",
+                    DefaultButton = ContentDialogButton.Close,
+                };
+                if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            }
+
+            try
+            {
+                await ViewModel.RemoveAsync(modIds);
+            }
+            catch (InvalidOperationException exception)
+            {
+                _owner.ViewError = exception.Message;
+            }
+        }, "Molly could not remove the selected mods from the profile.");
+
+    private void RefreshModSelection(bool busy)
+    {
+        int count = ProfileList.SelectedItems.Count;
+        ModSelectionBar.Visibility = ShowWhen(count > 0);
+        ModSelectionCount.Text = $"{count} selected";
+        SelectAllModsButton.IsEnabled = !busy && count < _visibleMods.Length;
+        ClearSelectionButton.IsEnabled = !busy && count > 0;
+        RemoveSelectedButton.IsEnabled = !busy && count > 0;
     }
 
     private async void OnActiveProfileSelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -334,17 +430,8 @@ public sealed partial class ModsView : UserControl
         }, "Molly could not create the profile.");
     }
 
-    private async void CopyModToProfile(object sender, RoutedEventArgs e) => await TransferSelectedModAsync(move: false);
-
-    private async void MoveModToProfile(object sender, RoutedEventArgs e) => await TransferSelectedModAsync(move: true);
-
-    private async Task TransferSelectedModAsync(bool move)
+    private async Task TransferModAsync(ProfileMod mod, bool move)
     {
-        if (SelectedMod is not ProfileMod mod)
-        {
-            return;
-        }
-
         await _owner!.RunAsync(async () =>
         {
             var destination = CreateDestinationProfileSelector();
@@ -474,7 +561,7 @@ public sealed partial class ModsView : UserControl
         ProfileEmptyState.Visibility = ShowWhen(mods.Count == 0);
         ProfileNoMatchesState.Visibility = ShowWhen(mods.Count > 0 && _visibleMods.Length == 0);
 
-        ApplyButton.IsEnabled = canChangeInstallation && enabledCount > 0;
+        ApplyButton.IsEnabled = canChangeInstallation && (enabledCount > 0 || ViewModel.IsApplied);
         DisableButton.Visibility = ShowWhen(ViewModel.IsApplied);
         DisableButton.IsEnabled = canChangeInstallation && ViewModel.IsApplied;
         LaunchButton.IsEnabled = !busy && ViewModel.HasInstallation && !gameActionPending;
@@ -513,6 +600,7 @@ public sealed partial class ModsView : UserControl
         ModLinksInput.PlaceholderText = hasCredentials ? "Paste mod.io links, one per line" : "Set a mod.io API key in Settings";
         ReviewModUpdatesButton.IsEnabled = !busy && hasCredentials && mods.Any(mod => mod.ModIoId is not null);
         ProfileList.IsEnabled = !busy;
+        RefreshModSelection(busy);
         if (!busy) SyncProfileSelector();
         if (!busy && hasCredentials) _ = ViewModel.LoadMissingProfileModSummariesAsync();
     }

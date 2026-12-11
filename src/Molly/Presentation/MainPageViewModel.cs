@@ -203,18 +203,21 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         var index = mods.FindIndex(mod => mod.Id == modId);
         if (index < 0) return;
 
-        if (!enabled) EnsureNotRequired(mods, mods[index]);
+        if (!enabled) CurrentProfile.EnsureModIsNotRequired(mods[index]);
         mods[index] = mods[index] with { Enabled = enabled };
         if (enabled) EnableKnownDependencies(mods, mods[index]);
     });
 
-    public Task RemoveAsync(Guid modId) => EditModsAsync(mods =>
+    public Task RemoveAsync(IReadOnlyCollection<Guid> modIds) => RunAsync(async () =>
     {
-        var index = mods.FindIndex(mod => mod.Id == modId);
-        if (index < 0) return;
+        var current = CurrentProfile;
+        var updated = current.WithoutMods(modIds);
+        int removed = current.Mods.Count - updated.Mods.Count;
+        if (removed == 0) return;
 
-        EnsureNotRequired(mods, mods[index]);
-        mods.RemoveAt(index);
+        await SaveProfileAsync(updated);
+        string label = removed == 1 ? "mod" : "mods";
+        Status = $"Removed {removed} {label} from the profile. Apply to update the game.";
     });
 
     public Task MoveAsync(Guid modId, int offset) => EditModsAsync(mods =>
@@ -249,6 +252,12 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
     public Task ApplyAsync() => RunAsync(async () =>
     {
         var installation = RequireInstallation();
+        if (!CurrentProfile.Mods.Any(mod => mod.Enabled))
+        {
+            await RemoveAppliedModsAsync(installation);
+            return;
+        }
+
         SteamInstallation.EnsureGameClosed();
         await CompletePendingDownloadsAsync();
         var staging = Path.Combine(DataDirectory, "Staging");
@@ -277,9 +286,10 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         }
     });
 
-    public Task DisableAsync() => RunAsync(async () =>
+    public Task DisableAsync() => RunAsync(() => RemoveAppliedModsAsync(RequireInstallation()));
+
+    private async Task RemoveAppliedModsAsync(SteamInstallation installation)
     {
-        var installation = RequireInstallation();
         await _deployment.DisableAsync(installation);
         _isApplied = false;
         if (_collection.AppliedProfile is { } applied &&
@@ -288,8 +298,8 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
             await SaveCollectionAsync(_collection with { AppliedProfile = null });
         }
 
-        Status = "Molly’s mod archive is disabled.";
-    });
+        Status = "Removed Molly mods from DRG.";
+    }
 
     public Task ToggleGameAsync() => RunAsync(async () =>
     {
@@ -670,18 +680,6 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
     private static void ValidateArchive(string path)
     {
         using var archive = ModArchive.Open(path);
-    }
-
-    private static void EnsureNotRequired(List<ProfileMod> mods, ProfileMod selected)
-    {
-        if (selected.ModIoId is not long id) return;
-
-        var dependent = mods.FirstOrDefault(mod => mod.Id != selected.Id && mod.Enabled &&
-            mod.RequiredModIoIds?.Contains(id) == true);
-        if (dependent is not null)
-        {
-            throw new InvalidOperationException($"{dependent.Name} requires {selected.Name}. Disable the dependent mod first.");
-        }
     }
 
     private static void EnableKnownDependencies(List<ProfileMod> mods, ProfileMod selected)

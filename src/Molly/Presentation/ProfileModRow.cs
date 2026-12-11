@@ -17,6 +17,7 @@ public sealed record ProfileModRow(ProfileMod Mod, bool CanRetryDownload, string
     public Visibility RetryVisibility => CanRetryDownload ? Visibility.Visible : Visibility.Collapsed;
     public string RetryLabel => $"Retry download for {Mod.Name}";
     public string ActionsLabel => $"Actions for {Mod.Name}";
+    public string RemoveLabel => $"Remove {Mod.Name} from profile";
     public override string ToString() => Mod.Name;
 
     private static Visibility ShowWhen(string? text) =>

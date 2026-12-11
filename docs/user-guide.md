@@ -8,7 +8,7 @@ Molly targets the Steam edition of Deep Rock Galactic on Windows x64.
 
 1. Open Molly with DRG closed. If Molly does not detect Steam automatically, select `FSD-WindowsNoEditor.pak` under **Settings → Steam installation**.
 2. Select **New profile**, then open **Add mods** to browse mod.io, paste links, or import a PAK or ZIP.
-3. Enable the mods you want. Check **Requires** for dependencies and use each mod’s **…** menu to change its version or priority. Reordering is available in **Load order** with the search cleared.
+3. Enable the mods you want. Check **Requires** for dependencies. Right-click a mod or open its **…** menu to change its version or priority. Reordering is available in **Load order** with the search cleared.
 4. Select **Apply mods**, then **Launch DRG**. Steam starts the game with the applied profile. **Stop game** requests a normal close.
 
 ## mod.io credentials
@@ -30,7 +30,7 @@ Both Molly formats reference local archives by filename and, when available, a c
 
 ## The in-game Modding tab
 
-When Molly launches DRG with an applied profile, the built-in mod manager is disabled for that Steam launch. The in-game **Modding** tab shows the applied profile and its thumbnails. Make changes in Molly with the game closed. **Disable Molly mods** removes the managed PAK and restores the original Modding tab.
+When Molly launches DRG with an applied profile, the built-in mod manager is disabled for that Steam launch. The in-game **Modding** tab shows the applied profile and its thumbnails. Make changes in Molly with the game closed. Use the trash button to remove one mod from the profile, or check rows and choose **Remove selected**. Applying a profile with no enabled mods removes Molly’s PAK and restores the original Modding tab. **Disable Molly mods** does the same while keeping your profile selections.
 
 ## Multiplayer
 

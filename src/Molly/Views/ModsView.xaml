@@ -175,18 +175,24 @@
                 BorderThickness="1"
                 CornerRadius="10">
                 <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
                     <ListView
                         x:Name="ProfileList"
                         Padding="4"
                         AutomationProperties.Name="Mods in profile"
+                        IsMultiSelectCheckBoxEnabled="True"
                         ItemContainerStyle="{StaticResource MollyListItemStyle}"
-                        SelectionMode="Single">
+                        SelectionChanged="OnModSelectionChanged"
+                        SelectionMode="Multiple">
                         <ListView.Resources>
                             <CornerRadius x:Key="ListViewItemCornerRadius">8</CornerRadius>
                         </ListView.Resources>
                         <ListView.ItemTemplate>
                             <DataTemplate x:DataType="presentation:ProfileModRow">
-                                <Grid Padding="10,6" ColumnSpacing="10">
+                                <Grid Padding="10,6" Background="Transparent" ColumnSpacing="10" ContextRequested="ShowModContextMenu">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
@@ -254,15 +260,22 @@
                                         OffContent=""
                                         OnContent=""
                                         Toggled="OnModToggled" />
-                                    <Button
-                                        Grid.Column="5"
-                                        MinHeight="32"
-                                        VerticalAlignment="Center"
-                                        AutomationProperties.Name="{x:Bind ActionsLabel}"
-                                        Click="ShowModActions"
-                                        ToolTipService.ToolTip="{x:Bind ActionsLabel}">
-                                        <FontIcon FontSize="14" Glyph="&#xE712;" />
-                                    </Button>
+                                    <StackPanel Grid.Column="5" VerticalAlignment="Center" Orientation="Horizontal" Spacing="6">
+                                        <Button
+                                            MinHeight="32"
+                                            AutomationProperties.Name="{x:Bind RemoveLabel}"
+                                            Click="RemoveMod"
+                                            ToolTipService.ToolTip="{x:Bind RemoveLabel}">
+                                            <FontIcon FontSize="14" Glyph="&#xE74D;" />
+                                        </Button>
+                                        <Button
+                                            MinHeight="32"
+                                            AutomationProperties.Name="{x:Bind ActionsLabel}"
+                                            Click="ShowModActions"
+                                            ToolTipService.ToolTip="{x:Bind ActionsLabel}">
+                                            <FontIcon FontSize="14" Glyph="&#xE712;" />
+                                        </Button>
+                                    </StackPanel>
                                 </Grid>
                             </DataTemplate>
                         </ListView.ItemTemplate>
@@ -287,6 +300,30 @@
                         <TextBlock Style="{StaticResource SectionHeadingStyle}" Text="No matching mods" />
                         <Button HorizontalAlignment="Center" Click="ClearProfileSearch" Content="Clear search" />
                     </StackPanel>
+                    <Border
+                        x:Name="ModSelectionBar"
+                        Grid.Row="1"
+                        Padding="12,8"
+                        BorderBrush="{ThemeResource MollyRuleBrush}"
+                        BorderThickness="0,1,0,0"
+                        Visibility="Collapsed">
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock
+                                x:Name="ModSelectionCount"
+                                VerticalAlignment="Center"
+                                AutomationProperties.LiveSetting="Polite"
+                                Style="{StaticResource SecondaryTextStyle}" />
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                                <Button x:Name="SelectAllModsButton" Click="SelectAllMods" Content="Select all" ToolTipService.ToolTip="Select all visible mods" />
+                                <Button x:Name="ClearSelectionButton" Click="ClearModSelection" Content="Clear" AutomationProperties.Name="Clear selection" />
+                                <Button x:Name="RemoveSelectedButton" Click="RemoveSelectedMods" Content="Remove selected" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
                 </Grid>
             </Border>
         </Grid>

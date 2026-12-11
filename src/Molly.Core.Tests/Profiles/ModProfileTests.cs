@@ -48,6 +48,31 @@ public sealed class ModProfileTests
     }
 
     [Fact]
+    public void RemovesSelectedModsAndTheirDependenciesTogether()
+    {
+        var first = new ProfileMod(Guid.NewGuid(), "First", "first.pak");
+        var last = new ProfileMod(Guid.NewGuid(), "Last", "last.pak");
+        var profile = new ModProfile("Test", null, [first, Dependent, Requirement, last]);
+
+        var updated = profile.WithoutMods([Dependent.Id, Requirement.Id]);
+
+        Assert.Equal([first, last], updated.Mods);
+        Assert.Equal([first, Dependent, Requirement, last], profile.Mods);
+    }
+
+    [Fact]
+    public void RejectsTheWholeRemovalIfAnEnabledModRequiresASelectedDependency()
+    {
+        var extra = new ProfileMod(Guid.NewGuid(), "Extra", "extra.pak");
+        var profile = new ModProfile("Test", null, [extra, Dependent, Requirement]);
+
+        var error = Assert.Throws<InvalidOperationException>(() => profile.WithoutMods([extra.Id, Requirement.Id]));
+
+        Assert.Contains("Dependent requires Requirement", error.Message, StringComparison.Ordinal);
+        Assert.Equal([extra, Dependent, Requirement], profile.Mods);
+    }
+
+    [Fact]
     public void UnlistedPrerequisitesUseFirstReferenceOrderAcrossEnabledMods()
     {
         var first = Dependent with { RequiredModIoIds = [73, 42, 61] };
