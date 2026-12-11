@@ -1,91 +1,98 @@
-# Molly
+<p align="center">
+  <img src="src/Molly/Assets/Square150x150Logo.scale-200.png" width="104" alt="Molly app icon">
+</p>
 
-Molly is a .NET 11 WinUI mod manager for Deep Rock Galactic on Windows Steam.
-It brings mod.io search, pasted mod links, and local PAK or ZIP imports into
-ordered profiles. You can switch profiles or copy and move mods between them
-with their required dependencies. Search the installed list or sort it by name
-or enabled state. The **Load order** view is where you change which mod wins an
-asset conflict.
+<h1 align="center">Molly</h1>
 
-New mod.io installs default to the current Windows release. Select a mod and use
-**Change version** in its download options to pin another release, including a downgrade, or use **Mod updates**
-to review available versions and select which ones to download. Use **Apply mods**
-to install the selected loadout. **Launch DRG** checks the applied archive and turns off
-DRG's built-in modding for that Steam launch while Molly mods are installed.
-When any enabled mod lacks Verified approval, DRG advertises the **Game Server
-Name** with a `[MODDED]` prefix. The in-game field shows just the editable name
-and preserves the prefix when you rename the server. Applying a Verified-only
-profile or disabling Molly’s PAK removes Molly’s prefix and keeps your latest
-server name. Molly uses the approval category published on mod.io for this
-check. These are game settings, separate from player saves.
-Keep Molly open while hosting a tagged lobby to report the applied profile’s
-mod.io entries through Steam. DRG’s existing server-browser tooltip resolves
-those IDs. Verified-only lobbies omit the mod list. Local archives have no
-mod.io ID for the stock tooltip to look up.
-The in-game **Modding** tab shows the applied profile in DRG's original
-scrollable row style, with thumbnails, source labels, and available versions.
-Molly caches artwork when you add a mod.io mod or pick a version. Local
-archives and mods without cached artwork use a stock thumbnail. Manage the
-loadout in Molly and restart DRG after applying changes.
-**Disable Molly mods** restores the original Modding tab and subsequent Molly
-launches use your Steam launch options. Steam's Safe Mode keeps built-in modding
-off independently. **Launch DRG** switches to
-**Stop game** while the game is running and requests a normal close when clicked.
-Molly builds its own priority PAK with
-UAssetAPI and verifies the result with CUE4Parse. It works with cooked assets
-supplied by the game and the selected mods. New mod assets use the stock
-capitalization of any existing parent directories.
+<p align="center">A Windows mod manager for the Steam edition of <strong>Deep Rock Galactic</strong>.</p>
 
-## Share mods and profiles
+<p align="center">
+  <a href="#getting-started">Getting started</a> ·
+  <a href="#multiplayer">Multiplayer</a> ·
+  <a href="#development">Development</a> ·
+  <a href="https://github.com/ShadowNineX/Molly/releases">Releases</a>
+</p>
+
+## Features
+
+- Browse mod.io by popularity or approval category, preview screenshots, and install from the catalog or a pasted link.
+- Import local PAKs and ZIPs containing a PAK. Molly resolves mod.io dependencies, validates cached archives, and retries interrupted downloads.
+- Switch between profiles, copy or move mods with their dependencies, and set which mod wins a file conflict in **Load order**.
+- Install the latest Windows mod file by default, pin a specific version, or review updates before applying them.
+- Apply a profile and launch through Steam. Molly builds a separate priority PAK and preserves the stock game archive.
+
+## Getting started
+
+Molly targets the Steam edition of Deep Rock Galactic on Windows x64. The first signed installer is pending. To try the current version, [build from source](#development).
+
+1. Open Molly with DRG closed. If Molly does not detect Steam automatically, select `FSD-WindowsNoEditor.pak` under **Settings → Steam installation**.
+2. Select **New profile**, then add mods from **Browse mod.io**, a pasted mod.io link, or **Import PAK / ZIP**.
+3. Enable the mods you want. Use **Load order** to set priority and **Change version** when you need a specific mod.io file.
+4. Select **Apply mods**, then **Launch DRG**. Steam starts the game with the applied profile. **Stop game** requests a normal close.
+
+Browse and search accept a mod.io API key or a read-only OAuth token. Some downloads require OAuth. Molly saves the selected versions so you can add a token in **Settings** and finish with **Apply mods**. Local imports work without mod.io credentials.
+
+When Molly launches DRG with an applied profile, the built-in mod manager is disabled for that Steam launch. The in-game **Modding** tab shows the applied profile and its thumbnails. Make changes in Molly with the game closed. **Disable Molly mods** removes the managed PAK and restores the original Modding tab.
+
+### Share mods and profiles
 
 Open **Profile files** next to **New profile**.
 
-- **Profile** exports a JSON snapshot with the profile name, saved load order,
-  enabled state, pinned mod.io releases, and dependency references. Importing it
-  creates a new profile.
-- **Mod list** exports ordered text references. Importing appends new entries to
-  the current profile and keeps the existing entries and their order. Plain DRG
-  mod.io links use the current release. Mint links with an explicit file pin
-  preserve that selection.
+| Format | What it contains | What importing does |
+| --- | --- | --- |
+| Profile | Name, load order, enabled state, pinned versions, and dependency references | Creates a new profile |
+| Mod list | Ordered links and archive references | Appends new mods to the current profile |
 
-Both formats refer to local PAK and ZIP files by filename and, when available, a
-content hash. Molly reuses matching local cache entries or asks for the archive.
+Plain mod.io links resolve to the current Windows release. Mint links with an explicit file pin keep that selection. Both formats reference local archives by filename and, when available, a content hash. Molly reuses matching cached files or asks you to locate them.
 
-## Browse mod.io
+## Multiplayer
 
-Browse prompts for an API key before loading the live mod.io catalog. Molly
-validates the key and resumes the search that opened the prompt. You can also
-use a read-only OAuth token from Settings. The grid fits the window, starts
-with the most downloaded mods, and supports other sorts and DRG approval
-filters. More results load as you scroll. Cards show the author, download count,
-popularity rank, and percentage of positive ratings when mod.io supplies them.
-Select a card to read the description and browse its screenshots and media links,
-or select **Download** to add the latest Windows version directly to your profile.
+An enabled mod without Verified approval adds `[MODDED]` to the advertised server name. Your lobby name remains editable in DRG, and Molly preserves the prefix when you rename it. A Verified-only profile leaves the lobby name untagged and omits the mod list.
 
-If a download requires OAuth, Molly saves the mod selection and the versions
-it has resolved. Add the token and select **Apply mods** to finish downloading
-the loadout and its missing dependencies.
+Keep Molly open while hosting to advertise the applied profile’s mod.io entries in DRG’s server-browser tooltip. The list is informational. Guests install any required client mods themselves. Local PAKs have no mod.io ID for the stock tooltip to resolve.
 
-Molly downloads up to three mods at once and retries interrupted or corrupt
-transfers. It waits and retries when mod.io rate-limits a request. Apply checks
-cached archives and fetches damaged mod.io files again. If a pinned download
-still fails, **Retry download** appears on its mod row. In Browse, the same
-action replaces **Download** on the failed card and retries the selected file.
+## Development
 
-## App updates
+Build on Windows with the .NET 11 SDK.
 
-Signed installations check [Molly’s GitHub Releases](https://github.com/ShadowNineX/Molly/releases)
-at startup. You can also check from **Settings → Molly updates**. **Update now**
-downloads and verifies the MSIX, stages it through Windows, and requests a Molly
-restart. Windows can finish registration when Molly reopens.
+```powershell
+dotnet build Molly.slnx -p:Platform=x64
+dotnet test --solution Molly.slnx -p:Platform=x64
+dotnet run --project src/Molly/Molly.csproj -p:Platform=x64
+```
 
-For a release, match a GitHub tag such as `v1.1.0` to the MSIX manifest version
-`1.1.0.0`. Publish `Molly-win-x64.msix` as a stable release asset with GitHub’s
-SHA-256 digest. The asset must be a signed, self-contained MSIX with the same
-package name and signing publisher as the installed release. Sign with a
-certificate already trusted by the target Windows installation.
+| Project | Purpose |
+| --- | --- |
+| [Molly](src/Molly) | WinUI 3 app, profile management, and Windows credential storage |
+| [Molly.Core](src/Molly.Core) | Steam integration, mod.io client, PAK building, and deployment |
+| [Molly.Core.Tests](src/Molly.Core.Tests) | xUnit v3 tests |
+| [Molly.Smoke](src/Molly.Smoke) | Stock PAK, Blueprint, and Steam lobby verification |
 
-Build the unsigned x64 release package locally with WinApp CLI before signing.
+Molly's external PAK workflow is inspired by Mint. It builds packages with UAssetAPI and verifies them with CUE4Parse. [Mint](https://github.com/trumank/mint) · [UAssetAPI](https://github.com/atenfyr/UAssetAPI) · [CUE4Parse](https://github.com/FabianFG/CUE4Parse)
+
+<details>
+<summary>Smoke tests and Steam verification</summary>
+
+```powershell
+dotnet run --project src/Molly.Smoke/Molly.Smoke.csproj -p:Platform=x64 -- "C:\path\to\FSD-WindowsNoEditor.pak" --blueprints
+```
+
+This reads the stock archive, verifies tooltip wiring, and applies and removes a generated PAK in a temporary game directory. `--blueprints` also checks the patched player controller and Asset Registry entries for new Blueprint packages. The probe prints the generated PAK's location.
+
+```powershell
+dotnet run --project src/Molly.Smoke/Molly.Smoke.csproj -p:Platform=x64 -- --inspect-steam-lobby
+```
+
+The inspector reads the server name and `Mods_s` for your current lobby. Append a numeric lobby ID to inspect a lobby that Steam makes visible to your account. The preview shows five mod entries and the overflow count. Set `MOLLY_MODIO_API_KEY` or `MOLLY_MODIO_OAUTH_TOKEN` in your environment to resolve names, or use the mod IDs shown by default.
+
+On Steam build `27284476`, live checks verified a localization replacement, both Blueprint startup hooks, a 36-row Modding tab, lobby name editing, and Steam launch and stop. The stock PAK and 23 existing save files matched their original SHA-256 hashes after the checks. Friends Only tests confirmed that Steam returned the advertised Brighter Objects entry for a tagged profile and the original server name for a Verified-only profile. These tests used one Steam account.
+
+</details>
+
+<details>
+<summary>Package a release</summary>
+
+Use the WinApp CLI to produce a self-contained x64 MSIX. [WinApp CLI setup](AGENTS.md#use-the-winapp-cli)
 
 ```powershell
 $packageDir = Join-Path (Get-Location) 'artifacts/release-verification'
@@ -93,66 +100,12 @@ New-Item -ItemType Directory -Force -Path $packageDir | Out-Null
 winapp package ./src/Molly/Molly.csproj -c Release --arch x64 --self-contained --property SelfContained=true --no-sign --output (Join-Path $packageDir 'Molly-win-x64.msix')
 ```
 
-## Project layout
+Sign `Molly-win-x64.msix` with a certificate trusted by the target installation. Keep the package name and signing publisher consistent across upgrades. Match the GitHub tag to the MSIX manifest version, such as `v1.1.0` for `1.1.0.0`, and upload the signed package as a stable release asset with a GitHub SHA-256 digest.
 
-- `src/Molly` contains the WinUI navigation shell, separate Mods, Browse, and Settings views, and Windows credential storage.
-- `src/Molly.Core` contains mod.io access, Steam discovery, PAK integration, and deployment.
-- `src/Molly.Core.Tests` contains xUnit v3 tests for profiles, mod.io, Steam launch arguments, and PAK deployment recovery.
-- `src/Molly.Smoke` contains the read-only stock-archive and disposable deployment check.
+Signed installations check GitHub Releases at startup and under **Settings → Molly updates**. **Update now** verifies the downloaded MSIX, stages it through Windows, and restarts Molly. The updater reads public release assets.
 
-## Build and verify
+</details>
 
-```powershell
-dotnet build Molly.slnx -p:Platform=x64
-dotnet test --project src/Molly.Core.Tests/Molly.Core.Tests.csproj -p:Platform=x64
-dotnet run --project src/Molly/Molly.csproj -p:Platform=x64
-dotnet run --project src/Molly.Smoke/Molly.Smoke.csproj -p:Platform=x64 -- "C:\path\to\FSD-WindowsNoEditor.pak"
-```
+## Feedback
 
-The smoke check opens the supplied stock PAK read-only, checks the native
-tooltip's Blueprint wiring, and tests applying and removing a generated PAK in
-a temporary game directory. It verifies the Steam report uses the enabled mod.io
-entries from the deployed PAK. Add `--blueprints` after the stock PAK path to build
-a Blueprint probe and verify its patched controller and both Asset Registry
-entries. The optional probe leaves its generated PAK in the smoke output
-directory.
-
-Steam launched Windows build `27284476` with disposable game user directories.
-The game displayed a title-screen localization replacement from a Molly-built
-PAK. The Space Rig and the single-player tutorial cave each ran their matching
-Blueprint initializer, which wrote a distinct probe save in its test directory.
-The read-only Modding tab rendered a 36-mod profile through the last row,
-including artwork from the generated PAK and DRG's fallback thumbnail.
-Unit tests cover lobby ownership checks and publication to Steam's mod-list
-field. The stock-asset smoke test checks how DRG uses that field to populate
-the server tooltip.
-
-A second run on build `27284476` mounted a Molly-built PAK from the disposable
-user directory, rendered the Modding tab, ran the cave initializer, and saved
-the edited server name with its `[MODDED]` prefix. Molly detected and stopped
-the Steam game. The stock PAK and 23 existing save files matched their
-before-run SHA-256 checksums.
-
-### Inspect a Steam lobby
-
-```powershell
-dotnet run --project src/Molly.Smoke/Molly.Smoke.csproj -p:Platform=x64 -- --inspect-steam-lobby
-```
-
-The inspector uses your current DRG lobby. Append a numeric Steam lobby ID to
-inspect a specific lobby that Steam makes visible to your account. It reads
-the server name and `Mods_s` even when your account hasn't joined the lobby. The
-preview shows the first five entries and any additional count, matching one
-group in DRG's native tooltip for a viewer without the listed mods. Set
-`MOLLY_MODIO_API_KEY` or `MOLLY_MODIO_OAUTH_TOKEN` in the environment to
-resolve display names. The inspector otherwise shows mod.io IDs.
-
-On Steam build `27284476`, Molly published Brighter Objects 2.0 to an isolated
-Friends Only lobby. A separate inspector process read back the mod ID, version,
-and category through the same Steam account. The stock tooltip's native query
-includes informational category 3. Its widget groups entries by the viewer's
-installed mods, looks up mod.io names, and displays up to five entries per group.
-In a second Friends Only test, the inspector read back the original, untagged
-server name with a Verified-only PAK applied. After removing that PAK, the stock
-PAK and 23 existing save files matched their original hashes. The smoke check
-also verifies that Verified-only profiles omit the Steam mod list.
+For a bug report, include the Molly version, Steam game build, affected mods, and the steps to reproduce it. [Open an issue](https://github.com/ShadowNineX/Molly/issues)
