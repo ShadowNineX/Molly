@@ -31,7 +31,7 @@ public sealed class DrgPackageBuilder
         }
 
         using var stock = ModArchive.Open(stockPakPath, cancellationToken);
-        var stockPaths = stock.Paths.ToDictionary(path => path, StringComparer.OrdinalIgnoreCase);
+        var stockPaths = IndexStockPaths(stock.Paths);
         var archives = new List<ModArchive>();
         var warnings = new List<string>();
         try
@@ -58,7 +58,7 @@ public sealed class DrgPackageBuilder
 
                     foreach (var member in group)
                     {
-                        files.Add(stockPaths.GetValueOrDefault(member, member), archive);
+                        files.Add(MatchStockPath(member, stockPaths), archive);
                     }
                 }
             }
@@ -72,6 +72,37 @@ public sealed class DrgPackageBuilder
                 archive.Dispose();
             }
         }
+    }
+
+    private static Dictionary<string, string> IndexStockPaths(IEnumerable<string> paths)
+    {
+        var stockPaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in paths)
+        {
+            stockPaths.Add(path, path);
+            for (var slash = path.LastIndexOf('/'); slash > 0; slash = path.LastIndexOf('/', slash - 1))
+            {
+                // Keep the slash to distinguish directory prefixes from file entries.
+                var directory = path[..(slash + 1)];
+                if (!stockPaths.TryAdd(directory, directory)) break;
+            }
+        }
+
+        return stockPaths;
+    }
+
+    private static string MatchStockPath(string path, Dictionary<string, string> stockPaths)
+    {
+        if (stockPaths.TryGetValue(path, out var existing)) return existing;
+
+        for (var slash = path.LastIndexOf('/'); slash > 0; slash = path.LastIndexOf('/', slash - 1))
+        {
+            var prefixLength = slash + 1;
+            if (stockPaths.TryGetValue(path[..prefixLength], out var directory))
+                return string.Concat(directory, path.AsSpan(prefixLength));
+        }
+
+        return path;
     }
 
     private static PackageBuildResult WriteBundle(ModArchive stock, Dictionary<string, ModArchive> files,

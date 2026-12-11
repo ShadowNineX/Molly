@@ -16,6 +16,7 @@ internal static class BlueprintProbe
     private const string TemplatePath = "FSD/Content/GameElements/Drone/BP_BoscoStateDisplay";
     private const string TemplateName = "BP_BoscoStateDisplay";
     private const string ProbeFolder = "MollyProbe";
+    private const string ProbeDirectory = "GameElements/Drone/" + ProbeFolder;
     private const string ControllerExports = "FSD/Content/Game/BP_PlayerControllerBase" + CookedPackage.ExportsExtension;
 
     public static void VerifyServerNameEditor(ModArchive stock, ModArchive built)
@@ -37,6 +38,8 @@ internal static class BlueprintProbe
 
     public static string BuildAndVerify(ModArchive stock, string stockPath, string workDirectory)
     {
+        const string spaceRig = "InitSpaceRig";
+        const string cave = "InitCave";
         var sourcePak = Path.Combine(workDirectory, "blueprint-probe-input.pak");
         using (var stream = File.Open(sourcePak, FileMode.CreateNew, FileAccess.Write))
         using (var builder = new PakBuilder())
@@ -44,8 +47,8 @@ internal static class BlueprintProbe
         {
             var header = stock.Read(TemplatePath + CookedPackage.AssetExtension);
             var exports = stock.Read(TemplatePath + CookedPackage.ExportsExtension);
-            WriteInitializer(writer, header, exports, "InitSpaceRig", "MollyBlueprintRigProbe");
-            WriteInitializer(writer, header, exports, "InitCave", "MollyBlueprintCaveProbe");
+            WriteInitializer(writer, header, exports, spaceRig, "MollyBlueprintRigProbe");
+            WriteInitializer(writer, header, exports, cave, "MollyBlueprintCaveProbe");
             writer.WriteIndex();
         }
 
@@ -62,8 +65,18 @@ internal static class BlueprintProbe
         using var registryBytes = new FByteArchive("AssetRegistry.bin", pack.Read("FSD/AssetRegistry.bin"), versions);
         var registry = new FAssetRegistryState(registryBytes);
         var packages = registry.PreallocatedAssetDataBuffers.Select(asset => asset.PackageName.ToString()).ToHashSet(StringComparer.Ordinal);
-        if (!packages.Contains($"/Game/{ProbeFolder}/InitSpaceRig") || !packages.Contains($"/Game/{ProbeFolder}/InitCave"))
-            throw new InvalidDataException("The generated registry is missing a Blueprint probe package.");
+        foreach (var initializer in new[] { spaceRig, cave })
+        {
+            var path = $"FSD/Content/{ProbeDirectory}/{initializer}";
+            if (!pack.Paths.Contains(path + CookedPackage.AssetExtension, StringComparer.Ordinal) ||
+                !pack.Paths.Contains(path + CookedPackage.ExportsExtension, StringComparer.Ordinal))
+            {
+                throw new InvalidDataException($"The generated PAK did not match stock directory casing for {initializer}.");
+            }
+
+            if (!packages.Contains($"/Game/{ProbeDirectory}/{initializer}"))
+                throw new InvalidDataException($"The generated registry is missing the {initializer} probe package.");
+        }
 
         return output;
     }
@@ -75,7 +88,7 @@ internal static class BlueprintProbe
         for (var index = 0; index < names.Count; index++)
         {
             var name = names[index].ToString();
-            var renamed = name.Replace($"/Game/GameElements/Drone/{TemplateName}", $"/Game/{ProbeFolder}/{initializer}", StringComparison.Ordinal)
+            var renamed = name.Replace($"/Game/GameElements/Drone/{TemplateName}", $"/Game/{ProbeDirectory}/{initializer}", StringComparison.Ordinal)
                 .Replace(TemplateName, initializer, StringComparison.Ordinal);
             if (name != renamed) asset.SetNameReference(index, new FString(renamed));
         }
@@ -101,7 +114,7 @@ internal static class BlueprintProbe
         using (markerExports)
         {
             if (markerExports is null) throw new InvalidDataException("The Blueprint probe is missing its split exports.");
-            var target = $"FSD/Content/{ProbeFolder}/{initializer}";
+            var target = $"fsd/content/gameelements/drone/{ProbeFolder}/{initializer}";
             writer.WriteFile(target + CookedPackage.AssetExtension, markerHeader.ToArray());
             writer.WriteFile(target + CookedPackage.ExportsExtension, markerExports.ToArray());
         }

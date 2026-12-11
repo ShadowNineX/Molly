@@ -33,7 +33,8 @@ off independently. **Launch DRG** switches to
 **Stop game** while the game is running and requests a normal close when clicked.
 Molly builds its own priority PAK with
 UAssetAPI and verifies the result with CUE4Parse. It works with cooked assets
-supplied by the game and the selected mods.
+supplied by the game and the selected mods. New mod assets use the stock
+capitalization of any existing parent directories.
 
 ## Share mods and profiles
 
