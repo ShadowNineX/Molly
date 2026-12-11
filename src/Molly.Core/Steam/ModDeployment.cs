@@ -22,23 +22,26 @@ public sealed class ModDeployment
         _ensureGameClosed = ensureGameClosed;
     }
 
-    public bool IsApplied(SteamInstallation installation)
+    public bool IsApplied(SteamInstallation installation) => GetAppliedLobbyTag(installation).HasValue;
+
+    internal bool? GetAppliedLobbyTag(SteamInstallation installation) => GetAppliedLobbyTag(GetPaths(installation));
+
+    private static bool? GetAppliedLobbyTag(DeploymentPaths deployment)
     {
-        var deployment = GetPaths(installation);
         var state = ReadState(deployment.Journal);
         using var pack = TryOpenRead(deployment.Target);
         if (pack is null)
-            return false;
+            return null;
 
         var installedHash = Convert.ToHexString(SHA256.HashData(pack));
         if (installedHash == state.CurrentHash)
-            return true;
+            return !state.CurrentVerifiedOnly;
         if (installedHash != state.PendingHash || state.TransactionId is not { } transactionId)
-            return false;
+            return null;
 
         using var backup = TryOpenRead(deployment.Backup(transactionId));
         var backupHash = backup is null ? null : Convert.ToHexString(SHA256.HashData(backup));
-        return backupHash == state.CurrentHash;
+        return backupHash == state.CurrentHash ? !state.PendingVerifiedOnly : null;
     }
 
     public bool PrepareLaunch(SteamInstallation installation)
@@ -46,12 +49,15 @@ public sealed class ModDeployment
         var deployment = GetPaths(installation);
         _ensureGameClosed();
         using var deploymentLock = AcquireLock(deployment);
-        var applied = IsApplied(installation);
-        SynchronizeLobbyName(deployment, applied);
-        return applied;
+        var lobbyTag = GetAppliedLobbyTag(deployment);
+        SynchronizeLobbyName(deployment, tagged: lobbyTag == true);
+        return lobbyTag.HasValue;
     }
 
-    public async Task ApplyAsync(SteamInstallation installation, string stagedPakPath,
+    public Task ApplyAsync(SteamInstallation installation, string stagedPakPath, CancellationToken cancellationToken = default) =>
+        ApplyAsync(installation, stagedPakPath, verifiedOnly: false, cancellationToken);
+
+    public async Task ApplyAsync(SteamInstallation installation, string stagedPakPath, bool verifiedOnly,
         CancellationToken cancellationToken = default)
     {
         var deployment = GetPaths(installation);
@@ -73,11 +79,14 @@ public sealed class ModDeployment
                 ?? throw new IOException("The staged PAK disappeared before deployment.");
             if (nextHash == previousHash)
             {
-                SynchronizeLobbyName(deployment, applied: true);
+                if (state.CurrentVerifiedOnly != verifiedOnly)
+                    await WriteStateAsync(deployment.Journal, state with { CurrentVerifiedOnly = verifiedOnly }, cancellationToken);
+                SynchronizeLobbyName(deployment, tagged: !verifiedOnly);
                 return;
             }
 
-            var pending = new DeploymentState(previousHash, nextHash, transactionId);
+            var pending = new DeploymentState(previousHash, nextHash, transactionId,
+                state.CurrentVerifiedOnly, verifiedOnly);
             await WriteStateAsync(deployment.Journal, pending, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             _ensureGameClosed();
@@ -88,7 +97,7 @@ public sealed class ModDeployment
                 File.Replace(staging, deployment.Target, deployment.Backup(transactionId));
 
             await RecoverAsync(deployment, pending, CancellationToken.None);
-            SynchronizeLobbyName(deployment, applied: true);
+            SynchronizeLobbyName(deployment, tagged: !verifiedOnly);
         }
         finally
         {
@@ -107,21 +116,21 @@ public sealed class ModDeployment
         {
             if (state.CurrentHash is not null)
                 await WriteStateAsync(deployment.Journal, new DeploymentState(), cancellationToken);
-            SynchronizeLobbyName(deployment, applied: false);
+            SynchronizeLobbyName(deployment, tagged: false);
             return;
         }
 
         var transactionId = Guid.NewGuid().ToString("N");
-        var pending = new DeploymentState(previousHash, TransactionId: transactionId);
+        var pending = new DeploymentState(previousHash, TransactionId: transactionId, CurrentVerifiedOnly: state.CurrentVerifiedOnly);
         await WriteStateAsync(deployment.Journal, pending, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         _ensureGameClosed();
         File.Move(deployment.Target, deployment.Backup(transactionId));
         await RecoverAsync(deployment, pending, CancellationToken.None);
-        SynchronizeLobbyName(deployment, applied: false);
+        SynchronizeLobbyName(deployment, tagged: false);
     }
 
-    private void SynchronizeLobbyName(DeploymentPaths deployment, bool applied)
+    private void SynchronizeLobbyName(DeploymentPaths deployment, bool tagged)
     {
         var paks = new DirectoryInfo(deployment.Directory);
         if (!paks.Name.Equals("Paks", StringComparison.OrdinalIgnoreCase) ||
@@ -131,7 +140,7 @@ public sealed class ModDeployment
 
         _ensureGameClosed();
         var config = Path.Combine(game.FullName, "Saved", "Config", "WindowsNoEditor", "GameUserSettings.ini");
-        DrgLobbyName.Synchronize(config, deployment.Journal + ".lobby.json", applied);
+        DrgLobbyName.Synchronize(config, deployment.Journal + ".lobby.json", tagged);
     }
 
     private async Task<DeploymentState> RecoverAsync(DeploymentPaths deployment, DeploymentState state,
@@ -163,19 +172,19 @@ public sealed class ModDeployment
         DeploymentState completed;
         if (installedHash == state.PendingHash && backupHash == state.CurrentHash)
         {
-            completed = new DeploymentState(state.PendingHash);
+            completed = new DeploymentState(state.PendingHash, CurrentVerifiedOnly: state.PendingVerifiedOnly);
         }
         else if (installedHash == state.CurrentHash && backupHash is null)
         {
             // The journal reached disk, but its file operation did not happen.
-            completed = new DeploymentState(state.CurrentHash);
+            completed = new DeploymentState(state.CurrentHash, CurrentVerifiedOnly: state.CurrentVerifiedOnly);
         }
         else if (installedHash is null && backupHash is not null)
         {
             // Preserve a captured previous version if a replacement did not leave a target behind.
             _ensureGameClosed();
             File.Move(backup, deployment.Target);
-            completed = new DeploymentState(state.CurrentHash);
+            completed = new DeploymentState(state.CurrentHash, CurrentVerifiedOnly: state.CurrentVerifiedOnly);
         }
         else
         {
@@ -348,7 +357,8 @@ public sealed class ModDeployment
     }
 }
 
-internal sealed record DeploymentState(string? CurrentHash = null, string? PendingHash = null, string? TransactionId = null);
+internal sealed record DeploymentState(string? CurrentHash = null, string? PendingHash = null, string? TransactionId = null,
+    bool CurrentVerifiedOnly = false, bool PendingVerifiedOnly = false);
 
 [JsonSerializable(typeof(DeploymentState))]
 [JsonSerializable(typeof(LobbyNameReceipt))]

@@ -5,6 +5,7 @@ using CUE4Parse.UE4.Pak;
 using CUE4Parse.UE4.Pak.Objects;
 using CUE4Parse.UE4.Readers;
 using CUE4Parse.UE4.Versions;
+using Molly.Core.ModIo;
 using Molly.Core.Profiles;
 using UAssetAPI;
 
@@ -135,13 +136,19 @@ public sealed class DrgPackageBuilder
             throw new InvalidDataException("The selected archives contain no DRG mod files.");
         }
 
-        var nameHeader = files.GetValueOrDefault(DrgLobbyNamePatch.HeaderPath, stock);
-        var nameExports = files.GetValueOrDefault(DrgLobbyNamePatch.ExportsPath, stock);
-        if (!ReferenceEquals(nameHeader, nameExports))
-            throw new InvalidDataException("A mod replaces only part of DRG’s server-name editor.");
-        var lobbyName = DrgLobbyNamePatch.Apply(nameHeader.Read(DrgLobbyNamePatch.HeaderPath), nameExports.Read(DrgLobbyNamePatch.ExportsPath));
-        files.Remove(DrgLobbyNamePatch.HeaderPath);
-        files.Remove(DrgLobbyNamePatch.ExportsPath);
+        bool verifiedOnly = mods.All(mod => mod is
+            { ModIoId: > 0, ModIoFileId: > 0, ApprovalCategory: ModIoApprovalCategory.Verified });
+        (byte[] Header, byte[] Exports)? lobbyName = null;
+        if (!verifiedOnly)
+        {
+            var nameHeader = files.GetValueOrDefault(DrgLobbyNamePatch.HeaderPath, stock);
+            var nameExports = files.GetValueOrDefault(DrgLobbyNamePatch.ExportsPath, stock);
+            if (!ReferenceEquals(nameHeader, nameExports))
+                throw new InvalidDataException("A mod replaces only part of DRG’s server-name editor.");
+            lobbyName = DrgLobbyNamePatch.Apply(nameHeader.Read(DrgLobbyNamePatch.HeaderPath), nameExports.Read(DrgLobbyNamePatch.ExportsPath));
+            files.Remove(DrgLobbyNamePatch.HeaderPath);
+            files.Remove(DrgLobbyNamePatch.ExportsPath);
+        }
 
         IReadOnlyDictionary<string, byte[]>? profileScreen = null;
         if (DrgProfileScreen.Paths.Any(files.ContainsKey))
@@ -162,7 +169,7 @@ public sealed class DrgPackageBuilder
 
         var expectedPaths = new HashSet<string>(files.Keys, StringComparer.OrdinalIgnoreCase)
         {
-            RegistryPath, ManifestPath, DrgLobbyNamePatch.HeaderPath, DrgLobbyNamePatch.ExportsPath
+            RegistryPath, ManifestPath
         };
         var outputDirectory = Path.GetDirectoryName(Path.GetFullPath(outputPath))!;
         Directory.CreateDirectory(outputDirectory);
@@ -198,8 +205,13 @@ public sealed class DrgPackageBuilder
                     }
                 }
 
-                writer.WriteFile(DrgLobbyNamePatch.HeaderPath, lobbyName.Header);
-                writer.WriteFile(DrgLobbyNamePatch.ExportsPath, lobbyName.Exports);
+                if (lobbyName is { } patchedName)
+                {
+                    writer.WriteFile(DrgLobbyNamePatch.HeaderPath, patchedName.Header);
+                    writer.WriteFile(DrgLobbyNamePatch.ExportsPath, patchedName.Exports);
+                    expectedPaths.Add(DrgLobbyNamePatch.HeaderPath);
+                    expectedPaths.Add(DrgLobbyNamePatch.ExportsPath);
+                }
                 writer.WriteFile(RegistryPath, registry.Build());
                 var manifest = new BundleManifest(profileName, mods.Select(mod => new BundleMod(mod.Name, mod.Version, mod.ModIoId)).ToArray());
                 writer.WriteFile(ManifestPath, JsonSerializer.SerializeToUtf8Bytes(manifest, BundleJsonContext.Default.BundleManifest));
@@ -209,7 +221,10 @@ public sealed class DrgPackageBuilder
             cancellationToken.ThrowIfCancellationRequested();
             Verify(temporaryPath, expectedPaths);
             File.Move(temporaryPath, outputPath, overwrite: false);
-            return new PackageBuildResult(mods.Length, expectedPaths.Count, initializers.Count, warnings);
+            return new PackageBuildResult(mods.Length, expectedPaths.Count, initializers.Count, warnings)
+            {
+                VerifiedOnly = verifiedOnly
+            };
         }
         finally
         {
@@ -255,7 +270,10 @@ public sealed class DrgPackageBuilder
     };
 }
 
-public sealed record PackageBuildResult(int ModCount, int FileCount, int BlueprintInitializerCount, IReadOnlyList<string> Warnings);
+public sealed record PackageBuildResult(int ModCount, int FileCount, int BlueprintInitializerCount, IReadOnlyList<string> Warnings)
+{
+    public bool VerifiedOnly { get; init; }
+}
 
 internal sealed record BundleManifest(string Profile, BundleMod[] Mods);
 internal sealed record BundleMod(string Name, string? Version, long? ModIoId);

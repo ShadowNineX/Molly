@@ -27,7 +27,7 @@ public static class SteamModListReporter
         {
             if (FindSteamLibrary(installation) is not { } library ||
                 !installation.IsRunning() ||
-                ReadAppliedPayload(installation, deployment, cancellationToken) is not { } payload)
+                ReadAppliedReport(installation, deployment, cancellationToken) is not { } report)
                 return;
 
             using var timer = new PeriodicTimer(RefreshInterval);
@@ -36,7 +36,7 @@ public static class SteamModListReporter
                 if (!installation.IsRunning()) return;
                 cancellationToken.ThrowIfCancellationRequested();
                 client ??= SteamLobbyClient.Open(library);
-                client?.Publish(payload);
+                client?.Publish(report.Payload, report.RequiresModdedTag);
             } while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or
@@ -51,15 +51,16 @@ public static class SteamModListReporter
         }
     }
 
-    internal static string? ReadAppliedPayload(SteamInstallation installation, ModDeployment deployment,
+    internal static AppliedSteamModReport? ReadAppliedReport(SteamInstallation installation, ModDeployment deployment,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!deployment.IsApplied(installation)) return null;
+        if (deployment.GetAppliedLobbyTag(installation) is not bool requiresModdedTag) return null;
 
         using var archive = ModArchive.Open(Path.Combine(installation.PackageDirectory, DrgPackageBuilder.OutputFileName), cancellationToken);
         var manifest = JsonSerializer.Deserialize(archive.Read(DrgPackageBuilder.ManifestPath), BundleJsonContext.Default.BundleManifest);
-        return manifest is not null ? BuildPayload(manifest.Mods) : null;
+        return manifest is not null && BuildPayload(manifest.Mods) is { } payload
+            ? new AppliedSteamModReport(payload, requiresModdedTag) : null;
     }
 
     internal static string? BuildPayload(IEnumerable<BundleMod> mods)
@@ -95,6 +96,8 @@ public static class SteamModListReporter
             .FirstOrDefault(File.Exists);
     }
 }
+
+internal sealed record AppliedSteamModReport(string Payload, bool RequiresModdedTag);
 
 internal sealed record SteamModListEntry(
     [property: JsonPropertyName("name")] string Id,

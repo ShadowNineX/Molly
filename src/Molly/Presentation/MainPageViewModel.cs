@@ -248,13 +248,16 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         var archive = Path.Combine(staging, $"{Guid.NewGuid():N}.pak");
         try
         {
+            var snapshot = await RefreshApprovalCategoriesAsync(CurrentProfile);
             Status = "Building and validating the mod PAK…";
-            var snapshot = CurrentProfile;
             var result = await Task.Run(() => new DrgPackageBuilder().Build(installation.GamePakPath, snapshot, archive));
             Status = "Applying the verified PAK…";
-            await _deployment.ApplyAsync(installation, archive);
+            await _deployment.ApplyAsync(installation, archive, verifiedOnly: result.VerifiedOnly);
             _isApplied = true;
-            await SaveCollectionAsync(_collection with { AppliedProfile = new AppliedModProfile(installation.GamePakPath, snapshot.Name) });
+            await SaveCollectionAsync(_collection.WithBuildProfile(snapshot) with
+            {
+                AppliedProfile = new AppliedModProfile(installation.GamePakPath, snapshot.Name)
+            });
             Status = result.Warnings.Count == 0
                 ? $"Applied {result.ModCount} {(result.ModCount == 1 ? "mod" : "mods")} to Steam."
                 : $"Applied {result.ModCount} mods. {result.Warnings[0]}";
@@ -456,7 +459,7 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
                 : enableSelection || existing?.Enabled == true;
             var entry = new ProfileMod(existing?.Id ?? Guid.NewGuid(), resolved.Mod.Name, path, enabled,
                 resolved.Mod.Id, resolved.File.Id, resolved.File.Version, resolved.Mod.ProfileUrl,
-                resolved.DependencyIds.ToArray());
+                resolved.DependencyIds.ToArray(), resolved.Mod.ApprovalCategory);
             if (index < 0) mods.Add(entry);
             else mods[index] = entry;
 

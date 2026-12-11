@@ -6,7 +6,7 @@ internal sealed class SteamLobbyPublication(ISteamLobbyData steam, ulong localPl
     internal const string ModsKey = "Mods_s";
     private ulong _requestedLobby;
 
-    public LobbyReportState Publish(string payload)
+    public LobbyReportState Publish(string payload, bool requireModdedTag = true)
     {
         var lobby = SteamLobbyInspection.FindLocalDrgLobby(steam);
         if (lobby == 0)
@@ -22,7 +22,7 @@ internal sealed class SteamLobbyPublication(ISteamLobbyData steam, ulong localPl
         }
 
         if (steam.GetLobbyOwner(lobby) != localPlayer ||
-            !steam.GetLobbyData(lobby, ServerNameKey).StartsWith(DrgLobbyName.Prefix, StringComparison.OrdinalIgnoreCase))
+            requireModdedTag && !steam.GetLobbyData(lobby, ServerNameKey).StartsWith(DrgLobbyName.Prefix, StringComparison.OrdinalIgnoreCase))
             return LobbyReportState.Waiting;
 
         var previous = steam.GetLobbyData(lobby, ModsKey);

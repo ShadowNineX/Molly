@@ -12,11 +12,11 @@ New mod.io installs default to the current Windows release. Select a mod and use
 to review available versions and select which ones to download. Use **Apply mods**
 to install the selected loadout. **Launch DRG** checks the applied archive and turns off
 DRG's built-in modding for that Steam launch while Molly mods are installed.
-When Molly mods are applied, DRG advertises the **Game Server Name** with a
-`[MODDED]` prefix. The in-game field shows just the editable name and preserves
-the prefix when you rename the server. Disabling Molly’s PAK removes its
-prefix and keeps your latest server name. These are game settings, separate
-from player saves.
+When any enabled mod lacks Verified approval, DRG advertises the **Game Server
+Name** with a `[MODDED]` prefix. The in-game field shows just the editable name
+and preserves the prefix when you rename the server. Applying a Verified-only
+profile or disabling Molly’s PAK removes Molly’s prefix and keeps your latest
+server name. These are game settings, separate from player saves.
 Keep Molly open while hosting to report the applied profile’s mod.io entries
 through Steam. DRG’s existing server-browser tooltip resolves those mod.io IDs.
 Local archives have no mod.io ID for the stock tooltip to look up.

@@ -67,6 +67,50 @@ public sealed class ModDeploymentTests : IDisposable
         AssertProtectedFiles();
     }
 
+    [Fact]
+    public async Task SwitchingToVerifiedOnlyKeepsTheEditedNameAndLaunchesWithMods()
+    {
+        var cancellation = TestContext.Current.CancellationToken;
+        var tagged = Stage("tagged.pak", "tagged profile");
+        var verified = Stage("verified.pak", "verified profile");
+        var edited = OriginalSettings.Replace("Solo rig", "New name", StringComparison.Ordinal);
+        await _deployment.ApplyAsync(_installation, tagged, cancellation);
+        File.WriteAllText(_settingsPath, edited.Replace("New name", "[MODDED] New name", StringComparison.Ordinal), Encoding.Unicode);
+
+        await _deployment.ApplyAsync(_installation, verified, verifiedOnly: true, cancellation);
+
+        var reopened = new ModDeployment(_dataDirectory, static () => { });
+        Assert.True(reopened.PrepareLaunch(_installation));
+        Assert.Equal(edited, File.ReadAllText(_settingsPath));
+        Assert.Equal("verified profile", File.ReadAllText(DeployedPak));
+        await reopened.ApplyAsync(_installation, tagged, cancellation);
+        Assert.True(reopened.PrepareLaunch(_installation));
+        Assert.Contains("LocalGameServerName=[MODDED] New name", File.ReadAllText(_settingsPath), StringComparison.Ordinal);
+        AssertProtectedFiles();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LaunchUsesTheTagPolicyOfTheArchiveThatActuallyReachedTheGame(bool swapped)
+    {
+        var cancellation = TestContext.Current.CancellationToken;
+        var tagged = Stage("tagged.pak", "tagged profile");
+        var verified = Stage("verified.pak", "verified profile");
+        await _deployment.ApplyAsync(_installation, tagged, cancellation);
+        var transaction = Guid.NewGuid().ToString("N");
+        WriteJournal(new DeploymentState(Hash(tagged), Hash(verified), transaction, PendingVerifiedOnly: true));
+        if (swapped)
+        {
+            File.Move(DeployedPak, Path.Combine(_pakDirectory, $".molly-{transaction}.previous.tmp"));
+            File.Copy(verified, DeployedPak);
+        }
+
+        Assert.True(_deployment.PrepareLaunch(_installation));
+        Assert.Equal(!swapped, File.ReadAllText(_settingsPath).Contains("[MODDED]", StringComparison.Ordinal));
+        AssertProtectedFiles();
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

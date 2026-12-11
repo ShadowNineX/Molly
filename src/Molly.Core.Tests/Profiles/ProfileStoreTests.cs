@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Molly.Core.ModIo;
 using Molly.Core.Profiles;
 
 namespace Molly.Core.Tests.Profiles;
@@ -43,7 +44,8 @@ public sealed class ProfileStoreTests : IDisposable
     public async Task CopiedProfileAndActiveSelectionPersist()
     {
         var cancellation = TestContext.Current.CancellationToken;
-        var mod = new ProfileMod(Guid.NewGuid(), "Pinned mod", "pinned.pak", Enabled: false, ModIoId: 101, ModIoFileId: 11);
+        var mod = new ProfileMod(Guid.NewGuid(), "Pinned mod", "pinned.pak", Enabled: false, ModIoId: 101, ModIoFileId: 11,
+            ApprovalCategory: ModIoApprovalCategory.Verified);
         var original = ModProfileCollection.CreateDefault(new ModProfile("Original", null, [mod]));
         var empty = original.Create("Empty", copyCurrent: false);
         var copied = empty.Select(original.ActiveProfileId).Create(" Copy ", copyCurrent: true);

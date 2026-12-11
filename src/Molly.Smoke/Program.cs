@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Text;
 using Molly.Core.Integration;
+using Molly.Core.ModIo;
 using Molly.Core.Profiles;
 using Molly.Core.Steam;
 using UAssetAPI;
@@ -37,11 +38,13 @@ using (var zipper = ZipFile.Open(zip, ZipArchiveMode.Create))
     zipper.CreateEntryFromFile(second, "safe/second.pak");
 }
 
-var firstMod = new ProfileMod(Guid.NewGuid(), "First", first, ModIoId: 42, Version: "2.1");
-var localMod = new ProfileMod(Guid.NewGuid(), "Local ZIP", zip);
+var firstMod = new ProfileMod(Guid.NewGuid(), "First", first, ModIoId: 42, ModIoFileId: 81, Version: "2.1",
+    ApprovalCategory: ModIoApprovalCategory.Approved);
+var secondMod = new ProfileMod(Guid.NewGuid(), "Second", zip, ModIoId: 55, ModIoFileId: 84,
+    ApprovalCategory: ModIoApprovalCategory.Verified);
 var disabledMod = new ProfileMod(Guid.NewGuid(), "Disabled", Path.Combine(work, "deleted.pak"),
     Enabled: false, ModIoId: 73, Version: "3.0");
-var profile = new ModProfile("Engine smoke", stockPath, [firstMod, localMod, disabledMod]);
+var profile = new ModProfile("Engine smoke", stockPath, [firstMod, secondMod, disabledMod]);
 var output = Path.Combine(work, "staged.pak");
 var result = new DrgPackageBuilder().Build(stockPath, profile, output);
 using (var outputArchive = ModArchive.Open(output))
@@ -52,7 +55,20 @@ using (var outputArchive = ModArchive.Open(output))
     Require(outputArchive.Read(controller + ".uexp").SequenceEqual(stock.Read(controller + ".uexp")), "Stock replacement exports did not survive the PAK merge.");
     Molly.Smoke.BlueprintProbe.VerifyServerNameEditor(stock, outputArchive);
 }
-Require(result.ModCount == 2 && result.Warnings.Count > 0, "Build diagnostics were incomplete.");
+Require(result.ModCount == 2 && result.Warnings.Count > 0 && !result.VerifiedOnly, "Build diagnostics were incomplete.");
+
+var verifiedPath = Path.Combine(work, "verified.pak");
+var verifiedProfile = profile with
+{
+    Mods = [firstMod with { ApprovalCategory = ModIoApprovalCategory.Verified }, disabledMod]
+};
+var verified = new DrgPackageBuilder().Build(stockPath, verifiedProfile, verifiedPath);
+Require(verified.VerifiedOnly, "An enabled Verified mod with a disabled entry still required a tag.");
+using (var verifiedPak = ModArchive.Open(verifiedPath))
+{
+    Require(!verifiedPak.Contains(DrgLobbyNamePatch.HeaderPath) && !verifiedPak.Contains(DrgLobbyNamePatch.ExportsPath),
+        "A Verified-only PAK patched DRG’s server-name editor.");
+}
 
 var installRoot = Path.Combine(work, "SimulatedSteamInstall", "FSD");
 var game = Path.Combine(installRoot, "Content", "Paks");
@@ -61,25 +77,32 @@ var pretendStock = Path.Combine(game, SteamInstallation.GamePakName);
 File.WriteAllText(pretendStock, "protected stock sentinel");
 var install = new SteamInstallation(pretendStock, null, null);
 var deploy = new ModDeployment(Path.Combine(work, "Ownership"));
-Require(SteamModListReporter.ReadAppliedPayload(install, deploy) is null, "The reporter found a mod list before applying the profile.");
-await deploy.ApplyAsync(install, output);
+const string mixedPayload = """[{"name":"42","version":"2.1","category":3},{"name":"55","version":"","category":3}]""";
+const string verifiedPayload = """[{"name":"42","version":"2.1","category":3}]""";
+Require(SteamModListReporter.ReadAppliedReport(install, deploy) is null, "The reporter found a mod list before applying the profile.");
+await deploy.ApplyAsync(install, output, result.VerifiedOnly);
 Require(deploy.IsApplied(install), "A verified Molly archive did not deploy.");
-Require(SteamModListReporter.ReadAppliedPayload(install, deploy) == """[{"name":"42","version":"2.1","category":3}]""",
-    "The reporter did not read exactly the enabled mod.io entry from Molly's applied PAK.");
+Require(SteamModListReporter.ReadAppliedReport(install, deploy) == new AppliedSteamModReport(mixedPayload, true),
+    "The reporter did not read exactly the enabled mod.io entries from Molly's applied PAK.");
 var otherDeployment = new ModDeployment(Path.Combine(work, "OtherOwnership"));
-Require(SteamModListReporter.ReadAppliedPayload(install, otherDeployment) is null,
+Require(SteamModListReporter.ReadAppliedReport(install, otherDeployment) is null,
     "The reporter read a mod list from a PAK it did not own.");
 var settings = Path.Combine(installRoot, "Saved", "Config", "WindowsNoEditor", "GameUserSettings.ini");
 Require(File.ReadAllText(settings).Contains("LocalGameServerName=[MODDED]", StringComparison.Ordinal),
     "The deployed profile was missing its Game Server Name tag.");
 Require(deploy.PrepareLaunch(install), "The launch did not detect the deployed archive.");
+await deploy.ApplyAsync(install, verifiedPath, verified.VerifiedOnly);
+Require(deploy.PrepareLaunch(install), "The launch did not detect the Verified-only profile.");
+Require(!File.Exists(settings), "The Verified-only profile kept the previous lobby tag.");
+Require(SteamModListReporter.ReadAppliedReport(install, deploy) == new AppliedSteamModReport(verifiedPayload, false),
+    "The reporter required a tagged lobby for a Verified-only profile.");
 await deploy.DisableAsync(install);
 Require(!File.Exists(Path.Combine(game, DrgPackageBuilder.OutputFileName)), "The owned PAK was not removed.");
-Require(SteamModListReporter.ReadAppliedPayload(install, deploy) is null, "The reporter found a mod list after disabling the profile.");
+Require(SteamModListReporter.ReadAppliedReport(install, deploy) is null, "The reporter found a mod list after disabling the profile.");
 Require(!File.Exists(settings), "Molly did not restore the game's previous Game Server Name settings.");
 Require(File.ReadAllText(pretendStock) == "protected stock sentinel", "The protected stock file changed.");
 Console.WriteLine($"PASS: stock index, PAK and ZIP, file precedence, split replacement, CUE4Parse verification, and apply/disable in {work}.");
-Console.WriteLine("PASS: Steam payload includes only the enabled mod.io entries from the deployed profile.");
+Console.WriteLine("PASS: Steam reports enabled mod.io entries for both tagged and Verified-only profiles.");
 if (args.Length == 2)
 {
     var blueprintPak = Molly.Smoke.BlueprintProbe.BuildAndVerify(stock, stockPath, work);

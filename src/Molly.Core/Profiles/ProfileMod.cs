@@ -1,3 +1,5 @@
+using Molly.Core.ModIo;
+
 namespace Molly.Core.Profiles;
 
 public sealed record ProfileMod(
@@ -9,7 +11,8 @@ public sealed record ProfileMod(
     long? ModIoFileId = null,
     string? Version = null,
     string? ModIoUrl = null,
-    long[]? RequiredModIoIds = null)
+    long[]? RequiredModIoIds = null,
+    ModIoApprovalCategory? ApprovalCategory = null)
 {
     public string SourceLabel => ModIoId.HasValue ? "mod.io" : "Local archive";
 }

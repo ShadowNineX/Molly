@@ -48,6 +48,29 @@ public sealed class SteamLobbyPublicationTests
     }
 
     [Theory]
+    [InlineData(Player, true)]
+    [InlineData(45, false)]
+    public void VerifiedModsCanBeReportedInAnUntaggedLobbyOnlyByItsOwner(ulong owner, bool shouldPublish)
+    {
+        var steam = new LobbyFixture { Owner = owner, Name = "Solo rig" };
+        var publication = new SteamLobbyPublication(steam, Player);
+
+        Assert.Equal(LobbyReportState.Waiting, publication.Publish(Payload, requireModdedTag: false));
+        var result = publication.Publish(Payload, requireModdedTag: false);
+
+        if (shouldPublish)
+        {
+            Assert.Equal(LobbyReportState.Published, result);
+            Assert.Equal((Lobby, ModsKey, Payload), Assert.Single(steam.Writes));
+        }
+        else
+        {
+            Assert.Equal(LobbyReportState.Waiting, result);
+            Assert.Empty(steam.Writes);
+        }
+    }
+
+    [Theory]
     [InlineData("""[{"name":"11","version":"a","category":1}]""")]
     [InlineData("metadata Molly does not recognize")]
     public void PreservesExistingModMetadata(string existing)
