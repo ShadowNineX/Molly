@@ -98,13 +98,28 @@
                         x:Name="AppUpdateVersion"
                         Style="{StaticResource SecondaryTextStyle}"
                         TextWrapping="Wrap" />
-                    <TextBlock
-                        x:Name="AppUpdateStatus"
-                        AutomationProperties.LiveSetting="Polite"
-                        Style="{StaticResource SecondaryTextStyle}"
-                        TextWrapping="Wrap"
-                        Visibility="Collapsed" />
-                    <Button x:Name="CheckAppUpdateButton" Click="CheckAppUpdate" Content="Check for app updates" IsEnabled="False" />
+                    <Grid x:Name="AppUpdateStatusRow" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon
+                            x:Name="AppUpdateStatusIcon"
+                            Margin="0,0,8,0"
+                            VerticalAlignment="Center"
+                            AutomationProperties.AccessibilityView="Raw"
+                            FontSize="14"
+                            Foreground="{ThemeResource MollyAccentBrush}"
+                            Glyph="&#xE73E;"
+                            Visibility="Collapsed" />
+                        <TextBlock
+                            x:Name="AppUpdateStatus"
+                            Grid.Column="1"
+                            AutomationProperties.LiveSetting="Polite"
+                            Style="{StaticResource SecondaryTextStyle}"
+                            TextWrapping="Wrap" />
+                    </Grid>
+                    <Button x:Name="CheckAppUpdateButton" Click="CheckAppUpdate" Content="Check for updates" IsEnabled="False" />
                 </StackPanel>
             </StackPanel>
         </ScrollViewer>

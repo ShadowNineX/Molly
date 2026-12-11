@@ -1,6 +1,4 @@
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Automation;
-using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Molly.Core.ModIo;
 using Molly.Core.Steam;
@@ -19,6 +17,7 @@ public sealed partial class SettingsView : UserControl
     private bool _startupCheckStarted;
     private bool _updatePromptShown;
     private bool _restartPending;
+    private bool _isUpToDate;
     private string? _updateStatus;
     private (string Source, string Display) _installationPath = (string.Empty, string.Empty);
 
@@ -57,9 +56,16 @@ public sealed partial class SettingsView : UserControl
             ? $"Installed version {DisplayVersion(version)}"
             : "App updates are available in the portable Molly release.";
         AppUpdateStatus.Text = _updateStatus ?? "";
-        AppUpdateStatus.Visibility = _updateStatus is null ? Visibility.Collapsed : Visibility.Visible;
+        AppUpdateStatusRow.Visibility = _updateStatus is null ? Visibility.Collapsed : Visibility.Visible;
+        AppUpdateStatusIcon.Visibility = _isUpToDate ? Visibility.Visible : Visibility.Collapsed;
         CheckAppUpdateButton.IsEnabled = !busy && _installer.IsAvailable && _activeCheck is null && !_restartPending;
-        CheckAppUpdateButton.Content = _pendingUpdate is null ? "Check for app updates" : "Review update";
+        CheckAppUpdateButton.Content = (_activeCheck, _pendingUpdate, _isUpToDate) switch
+        {
+            (not null, _, _) => "Checking…",
+            (_, not null, _) => "Review update",
+            (_, _, true) => "Check again",
+            _ => "Check for updates",
+        };
     }
 
     internal void UpdateViewport(double gutter, bool shortViewport)
@@ -168,19 +174,20 @@ public sealed partial class SettingsView : UserControl
 
         using var check = new CancellationTokenSource();
         _activeCheck = check;
-        if (!automatically)
-        {
-            _updateStatus = "Checking GitHub Releases…";
-        }
+        _isUpToDate = false;
+        _updateStatus = null;
 
         owner.RefreshControls();
         try
         {
-            _pendingUpdate = await _installer.CheckAsync(check.Token);
-            _updateStatus = (_pendingUpdate, automatically) switch
+            var result = await _installer.CheckAsync(check.Token);
+            _pendingUpdate = result?.Update;
+            _isUpToDate = result is { Update: null };
+            _updateStatus = (_pendingUpdate, _isUpToDate, automatically) switch
             {
-                ({ } update, _) => $"Molly {DisplayVersion(update.Version)} is available.",
-                (null, false) => "No newer Molly release found.",
+                ({ } update, _, _) => $"Molly {DisplayVersion(update.Version)} is available.",
+                (_, true, _) => "You're up to date.",
+                (_, _, false) => "No update is available for this install.",
                 _ => null,
             };
         }
@@ -215,25 +222,7 @@ public sealed partial class SettingsView : UserControl
 
     private async Task PromptForUpdateAsync(XamlRoot xamlRoot, AppUpdateRelease release)
     {
-        var description = new TextBlock
-        {
-            Text = $"Molly {DisplayVersion(release.Version)} is ready to download. Molly will restart when the update is ready.",
-            TextWrapping = TextWrapping.Wrap,
-        };
-        var releaseNotes = new HyperlinkButton
-        {
-            Content = "View release notes",
-            NavigateUri = release.ReleaseUri,
-            Padding = new Thickness(0, 2, 0, 2),
-        };
-        var updateProgress = new ProgressBar { Visibility = Visibility.Collapsed };
-        var updateStatus = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
-        AutomationProperties.SetLiveSetting(updateStatus, AutomationLiveSetting.Polite);
-        var content = new StackPanel { Spacing = 8 };
-        content.Children.Add(description);
-        content.Children.Add(releaseNotes);
-        content.Children.Add(updateProgress);
-        content.Children.Add(updateStatus);
+        var content = new AppUpdateDialogContent(release, DisplayVersion(release.Version), xamlRoot.Size.Height);
         var dialog = new ContentDialog
         {
             XamlRoot = xamlRoot,
@@ -253,11 +242,7 @@ public sealed partial class SettingsView : UserControl
             staging = true;
             dialog.IsPrimaryButtonEnabled = false;
             dialog.CloseButtonText = "";
-            releaseNotes.IsEnabled = false;
-            updateProgress.IsIndeterminate = true;
-            updateProgress.Visibility = Visibility.Visible;
-            updateStatus.Visibility = Visibility.Visible;
-            updateStatus.Text = "Preparing to download…";
+            content.BeginDownload();
 
             var progress = new Progress<AppUpdateProgress>(state =>
             {
@@ -266,9 +251,7 @@ public sealed partial class SettingsView : UserControl
                     return;
                 }
 
-                updateStatus.Text = state.Percent is { } percent ? $"{state.Stage} ({percent:0}%)" : state.Stage;
-                updateProgress.IsIndeterminate = state.Percent is null;
-                updateProgress.Value = state.Percent ?? 0;
+                content.ReportProgress(state);
             });
 
             try
@@ -277,23 +260,19 @@ public sealed partial class SettingsView : UserControl
                 _pendingUpdate = null;
                 _restartPending = true;
                 _updateStatus = "Restarting Molly…";
-                updateStatus.Text = _updateStatus;
                 dialog.PrimaryButtonText = "";
-                dialog.CloseButtonText = "Done";
             }
             catch (Exception exception)
             {
                 System.Diagnostics.Debug.WriteLine(exception);
                 _updateStatus = "Molly could not install the update. Try again later.";
-                updateStatus.Text = _updateStatus;
                 dialog.IsPrimaryButtonEnabled = true;
                 dialog.CloseButtonText = "Later";
-                releaseNotes.IsEnabled = true;
             }
             finally
             {
                 staging = false;
-                updateProgress.Visibility = Visibility.Collapsed;
+                content.EndDownload(_updateStatus ?? "");
                 deferral.Complete();
             }
 

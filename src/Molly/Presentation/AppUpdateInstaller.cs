@@ -31,13 +31,13 @@ internal sealed class AppUpdateInstaller
         _ => throw new PlatformNotSupportedException("Molly cannot update this process architecture."),
     };
 
-    public async Task<AppUpdateRelease?> CheckAsync(CancellationToken cancellationToken = default)
+    public async Task<AppUpdateCheck?> CheckAsync(CancellationToken cancellationToken = default)
     {
         if (InstalledVersion is not { } version || _restartPending) return null;
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
-        return await _releases.GetLatestAsync(version, ArchitectureName, timeout.Token);
+        return await _releases.CheckLatestAsync(version, ArchitectureName, timeout.Token);
     }
 
     public async Task InstallAsync(

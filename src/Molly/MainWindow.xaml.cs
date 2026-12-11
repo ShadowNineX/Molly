@@ -1,5 +1,7 @@
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics;
 
 namespace Molly;
@@ -19,7 +21,14 @@ public sealed partial class MainWindow : Window
 
         RootFrame.Loaded += SizeForDisplay;
         RootFrame.Navigate(typeof(MainPage));
-        SetTitleBar(((MainPage)RootFrame.Content).WindowTitleBar);
+        var titleBar = ((MainPage)RootFrame.Content).WindowTitleBar;
+        var titleBarIcon = Path.Combine(assetsDirectory, "Assets", "Square44x44Logo.scale-200.png");
+        if (File.Exists(titleBarIcon))
+        {
+            titleBar.IconSource = new ImageIconSource { ImageSource = new BitmapImage(new Uri(titleBarIcon)) };
+        }
+
+        SetTitleBar(titleBar);
     }
 
     private void SizeForDisplay(object sender, RoutedEventArgs e)

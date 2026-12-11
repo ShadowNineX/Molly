@@ -16,6 +16,12 @@ public sealed class GitHubAppUpdates(HttpClient httpClient)
     public async Task<AppUpdateRelease?> GetLatestAsync(
         Version installedVersion,
         string architecture,
+        CancellationToken cancellationToken = default) =>
+        (await CheckLatestAsync(installedVersion, architecture, cancellationToken))?.Update;
+
+    public async Task<AppUpdateCheck?> CheckLatestAsync(
+        Version installedVersion,
+        string architecture,
         CancellationToken cancellationToken = default)
     {
         string assetName = AssetName(architecture);
@@ -32,9 +38,14 @@ public sealed class GitHubAppUpdates(HttpClient httpClient)
         await response.Content.LoadIntoBufferAsync(MaximumReleaseSize, cancellationToken);
         var release = await response.Content.ReadFromJsonAsync(UpdateJsonContext.Default.GitHubRelease, cancellationToken);
         if (release is not { Draft: false, Prerelease: false, Tag: { } tag, Assets: { } assets } ||
-            ParseTag(tag) is not { } version || version <= installedVersion)
+            ParseTag(tag) is not { } version)
         {
             return null;
+        }
+
+        if (version <= installedVersion)
+        {
+            return new AppUpdateCheck(version, null);
         }
 
         var matches = assets.Where(asset => string.Equals(asset?.Name, assetName, StringComparison.Ordinal)).Take(2).ToArray();
@@ -50,7 +61,11 @@ public sealed class GitHubAppUpdates(HttpClient httpClient)
             return null;
         }
 
-        return new AppUpdateRelease(version, new Uri($"https://github.com/{Repository}/releases/tag/{tag}"), assetUri, asset.Size, sha256);
+        var update = new AppUpdateRelease(version, new Uri($"https://github.com/{Repository}/releases/tag/{tag}"), assetUri, asset.Size, sha256)
+        {
+            ReleaseNotes = release.Body,
+        };
+        return new AppUpdateCheck(version, update);
     }
 
     public async Task DownloadAsync(
@@ -79,7 +94,7 @@ public sealed class GitHubAppUpdates(HttpClient httpClient)
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var buffer = new byte[128 * 1024];
         long total = 0;
-        progress?.Report(new AppUpdateProgress("Downloading update", 0));
+        progress?.Report(new AppUpdateProgress("Downloading update", 0) { DownloadedBytes = 0 });
         int previousPercent = 0;
         int read;
         while ((read = await source.ReadAsync(buffer.AsMemory(), cancellationToken)) > 0)
@@ -95,7 +110,7 @@ public sealed class GitHubAppUpdates(HttpClient httpClient)
             int percent = (int)(100 * total / release.Size);
             if (percent != previousPercent)
             {
-                progress?.Report(new AppUpdateProgress("Downloading update", percent));
+                progress?.Report(new AppUpdateProgress("Downloading update", percent) { DownloadedBytes = total });
                 previousPercent = percent;
             }
         }
@@ -172,7 +187,8 @@ internal sealed record GitHubRelease(
     [property: JsonPropertyName("tag_name")] string? Tag,
     [property: JsonPropertyName("draft")] bool? Draft,
     [property: JsonPropertyName("prerelease")] bool? Prerelease,
-    [property: JsonPropertyName("assets")] GitHubAsset?[]? Assets);
+    [property: JsonPropertyName("assets")] GitHubAsset?[]? Assets,
+    [property: JsonPropertyName("body")] string? Body);
 
 internal sealed record GitHubAsset(
     [property: JsonPropertyName("name")] string? Name,

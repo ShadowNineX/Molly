@@ -1,6 +1,7 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Molly.Core.Updates;
 
 namespace Molly.Core.Tests.Updates;
@@ -15,13 +16,14 @@ public sealed class GitHubAppUpdatesTests
     [Fact]
     public async Task LatestPublishedReleaseSelectsTheMatchingArchitecture()
     {
+        const string notes = "- Added profile sharing\n- Fixed asset loading";
         using var http = Client(request =>
         {
             Assert.Equal(Api, request.RequestUri?.AbsoluteUri);
             Assert.Equal(HttpMethod.Get, request.Method);
             Assert.Null(request.Headers.Authorization);
             Assert.NotEmpty(request.Headers.UserAgent);
-            return Release(extraAsset: true);
+            return Release(extraAsset: true, notes: notes);
         });
         var updates = new GitHubAppUpdates(http);
 
@@ -33,6 +35,7 @@ public sealed class GitHubAppUpdatesTests
         Assert.Equal(Asset, result.AssetUri.AbsoluteUri);
         Assert.Equal(Package.LongLength, result.Size);
         Assert.Equal(Digest, result.Sha256);
+        Assert.Equal(notes, result.ReleaseNotes);
     }
 
     [Theory]
@@ -44,7 +47,11 @@ public sealed class GitHubAppUpdatesTests
         using var http = Client(_ => Release());
         var updates = new GitHubAppUpdates(http);
 
-        Assert.Null(await updates.GetLatestAsync(Version.Parse(installed), "x64", TestContext.Current.CancellationToken));
+        var result = await updates.CheckLatestAsync(Version.Parse(installed), "x64", TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result);
+        Assert.Equal(new Version(1, 2, 3, 0), result.LatestVersion);
+        Assert.Null(result.Update);
     }
 
     [Theory]
@@ -58,7 +65,7 @@ public sealed class GitHubAppUpdatesTests
         using var http = Client(_ => Release(tag: tag));
         var updates = new GitHubAppUpdates(http);
 
-        Assert.Null(await updates.GetLatestAsync(new Version(1, 0, 0, 0), "x64", TestContext.Current.CancellationToken));
+        Assert.Null(await updates.CheckLatestAsync(new Version(1, 0, 0, 0), "x64", TestContext.Current.CancellationToken));
     }
 
     [Theory]
@@ -140,10 +147,14 @@ public sealed class GitHubAppUpdatesTests
         });
         var updates = new GitHubAppUpdates(http);
         using var destination = new MemoryStream();
+        var progress = new DownloadProgress();
 
-        await updates.DownloadAsync(Candidate(), "x64", destination, cancellationToken: TestContext.Current.CancellationToken);
+        await updates.DownloadAsync(Candidate(), "x64", destination, progress, TestContext.Current.CancellationToken);
 
         Assert.Equal(Package, destination.ToArray());
+        Assert.Equal(0L, progress.Updates[0].DownloadedBytes);
+        Assert.Equal(Package.LongLength, progress.Updates[^1].DownloadedBytes);
+        Assert.Equal(100d, progress.Updates[^1].Percent);
     }
 
     [Theory]
@@ -240,7 +251,8 @@ public sealed class GitHubAppUpdatesTests
         string? digest = null,
         bool draft = false,
         bool prerelease = false,
-        bool extraAsset = false)
+        bool extraAsset = false,
+        string? notes = null)
     {
         static string Boolean(bool value) => value ? "true" : "false";
         string assetDigest = digest ?? $"\"sha256:{Digest}\"";
@@ -248,12 +260,19 @@ public sealed class GitHubAppUpdatesTests
             ? """{"name":"Molly-win-arm64.exe","state":"uploaded","size":100},"""
             : "";
         string json = $$"""
-            {"tag_name":"{{tag}}","draft":{{Boolean(draft)}},"prerelease":{{Boolean(prerelease)}},"assets":[
+            {"tag_name":"{{tag}}","draft":{{Boolean(draft)}},"prerelease":{{Boolean(prerelease)}},"body":{{JsonSerializer.Serialize(notes)}},"assets":[
                 {{additional}}
                 {"name":"Molly-win-x64.exe","state":"uploaded","size":{{Package.LongLength}},"digest":{{assetDigest}},"browser_download_url":"{{asset}}"}
             ]}
             """;
         return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+    }
+
+    private sealed class DownloadProgress : IProgress<AppUpdateProgress>
+    {
+        public List<AppUpdateProgress> Updates { get; } = [];
+
+        public void Report(AppUpdateProgress value) => Updates.Add(value);
     }
 
     private static HttpResponseMessage Redirect(string target) => new(HttpStatusCode.Found)
