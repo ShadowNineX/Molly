@@ -18,9 +18,10 @@ and preserves the prefix when you rename the server. Applying a Verified-only
 profile or disabling Molly’s PAK removes Molly’s prefix and keeps your latest
 server name. Molly uses the approval category published on mod.io for this
 check. These are game settings, separate from player saves.
-Keep Molly open while hosting to report the applied profile’s mod.io entries
-through Steam. DRG’s existing server-browser tooltip resolves those mod.io IDs.
-Local archives have no mod.io ID for the stock tooltip to look up.
+Keep Molly open while hosting a tagged lobby to report the applied profile’s
+mod.io entries through Steam. DRG’s existing server-browser tooltip resolves
+those IDs. Verified-only lobbies omit the mod list. Local archives have no
+mod.io ID for the stock tooltip to look up.
 The in-game **Modding** tab shows the applied profile in DRG's original
 scrollable row style, with thumbnails, source labels, and available versions.
 Molly caches artwork when you add a mod.io mod or pick a version. Local
@@ -150,9 +151,9 @@ Friends Only lobby. A separate inspector process read back the mod ID, version,
 and category through the same Steam account. The stock tooltip's native query
 includes informational category 3. Its widget groups entries by the viewer's
 installed mods, looks up mod.io names, and displays up to five entries per group.
-In a second Friends Only test, Molly's production reporter published Brighter
-Objects from a Verified-only PAK under the original, untagged server name.
-The inspector read back both fields from Steam. After removing the test PAK,
-the stock PAK and 23 existing save files matched their original hashes.
+In a second Friends Only test, the inspector read back the original, untagged
+server name with a Verified-only PAK applied. After removing that PAK, the stock
+PAK and 23 existing save files matched their original hashes. The smoke check
+also verifies that Verified-only profiles omit the Steam mod list.
 End-to-end display from another player's unmodded DRG client still needs an
 independent Steam account.

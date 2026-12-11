@@ -78,14 +78,13 @@ File.WriteAllText(pretendStock, "protected stock sentinel");
 var install = new SteamInstallation(pretendStock, null, null);
 var deploy = new ModDeployment(Path.Combine(work, "Ownership"));
 const string mixedPayload = """[{"name":"42","version":"2.1","category":3},{"name":"55","version":"","category":3}]""";
-const string verifiedPayload = """[{"name":"42","version":"2.1","category":3}]""";
-Require(SteamModListReporter.ReadAppliedReport(install, deploy) is null, "The reporter found a mod list before applying the profile.");
+Require(SteamModListReporter.ReadAppliedPayload(install, deploy) is null, "The reporter found a mod list before applying the profile.");
 await deploy.ApplyAsync(install, output, result.VerifiedOnly);
 Require(deploy.IsApplied(install), "A verified Molly archive did not deploy.");
-Require(SteamModListReporter.ReadAppliedReport(install, deploy) == new AppliedSteamModReport(mixedPayload, true),
+Require(SteamModListReporter.ReadAppliedPayload(install, deploy) == mixedPayload,
     "The reporter did not read exactly the enabled mod.io entries from Molly's applied PAK.");
 var otherDeployment = new ModDeployment(Path.Combine(work, "OtherOwnership"));
-Require(SteamModListReporter.ReadAppliedReport(install, otherDeployment) is null,
+Require(SteamModListReporter.ReadAppliedPayload(install, otherDeployment) is null,
     "The reporter read a mod list from a PAK it did not own.");
 var settings = Path.Combine(installRoot, "Saved", "Config", "WindowsNoEditor", "GameUserSettings.ini");
 Require(File.ReadAllText(settings).Contains("LocalGameServerName=[MODDED]", StringComparison.Ordinal),
@@ -94,15 +93,15 @@ Require(deploy.PrepareLaunch(install), "The launch did not detect the deployed a
 await deploy.ApplyAsync(install, verifiedPath, verified.VerifiedOnly);
 Require(deploy.PrepareLaunch(install), "The launch did not detect the Verified-only profile.");
 Require(!File.Exists(settings), "The Verified-only profile kept the previous lobby tag.");
-Require(SteamModListReporter.ReadAppliedReport(install, deploy) == new AppliedSteamModReport(verifiedPayload, false),
-    "The reporter required a tagged lobby for a Verified-only profile.");
+Require(SteamModListReporter.ReadAppliedPayload(install, deploy) is null,
+    "The reporter produced a mod list for a Verified-only profile.");
 await deploy.DisableAsync(install);
 Require(!File.Exists(Path.Combine(game, DrgPackageBuilder.OutputFileName)), "The owned PAK was not removed.");
-Require(SteamModListReporter.ReadAppliedReport(install, deploy) is null, "The reporter found a mod list after disabling the profile.");
+Require(SteamModListReporter.ReadAppliedPayload(install, deploy) is null, "The reporter found a mod list after disabling the profile.");
 Require(!File.Exists(settings), "Molly did not restore the game's previous Game Server Name settings.");
 Require(File.ReadAllText(pretendStock) == "protected stock sentinel", "The protected stock file changed.");
 Console.WriteLine($"PASS: stock index, PAK and ZIP, file precedence, split replacement, CUE4Parse verification, and apply/disable in {work}.");
-Console.WriteLine("PASS: Steam reports enabled mod.io entries for both tagged and Verified-only profiles.");
+Console.WriteLine("PASS: an Approved mod produces a Steam mod list, and a Verified-only profile omits the tag and mod list.");
 if (args.Length == 2)
 {
     var blueprintPak = Molly.Smoke.BlueprintProbe.BuildAndVerify(stock, stockPath, work);

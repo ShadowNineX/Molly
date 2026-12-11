@@ -69,7 +69,7 @@ internal sealed class SteamLobbyClient : IDisposable, ISteamLobbyData
         }
     }
 
-    internal LobbyReportState Publish(string payload, bool requireModdedTag) => _publication.Publish(payload, requireModdedTag);
+    internal LobbyReportState Publish(string payload) => _publication.Publish(payload);
 
     public void Dispose()
     {
