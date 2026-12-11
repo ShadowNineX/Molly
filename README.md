@@ -16,7 +16,8 @@ When any enabled mod lacks Verified approval, DRG advertises the **Game Server
 Name** with a `[MODDED]` prefix. The in-game field shows just the editable name
 and preserves the prefix when you rename the server. Applying a Verified-only
 profile or disabling Molly’s PAK removes Molly’s prefix and keeps your latest
-server name. These are game settings, separate from player saves.
+server name. Molly uses the approval category published on mod.io for this
+check. These are game settings, separate from player saves.
 Keep Molly open while hosting to report the applied profile’s mod.io entries
 through Steam. DRG’s existing server-browser tooltip resolves those mod.io IDs.
 Local archives have no mod.io ID for the stock tooltip to look up.
