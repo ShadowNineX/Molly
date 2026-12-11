@@ -150,5 +150,9 @@ Friends Only lobby. A separate inspector process read back the mod ID, version,
 and category through the same Steam account. The stock tooltip's native query
 includes informational category 3. Its widget groups entries by the viewer's
 installed mods, looks up mod.io names, and displays up to five entries per group.
+In a second Friends Only test, Molly's production reporter published Brighter
+Objects from a Verified-only PAK under the original, untagged server name.
+The inspector read back both fields from Steam. After removing the test PAK,
+the stock PAK and 23 existing save files matched their original hashes.
 End-to-end display from another player's unmodded DRG client still needs an
 independent Steam account.
