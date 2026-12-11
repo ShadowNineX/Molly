@@ -176,7 +176,7 @@
                                 <Grid>
                                     <Border Background="{ThemeResource MollyPanelBrush}" CornerRadius="6">
                                         <FontIcon FontSize="26" Foreground="{ThemeResource MollySecondaryBrush}"
-                                            Glyph="&#xE8B9;" Visibility="{x:Bind ThumbnailFallbackVisibility}" />
+                                            Glyph="&#xE8B9;" />
                                     </Border>
                                     <Border CornerRadius="6">
                                         <Border.Background>
@@ -282,6 +282,12 @@
                         Text="Enter an API key to browse and search mods."
                         TextWrapping="Wrap" />
                     <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button
+                            x:Name="RetrySearchButton"
+                            Click="SearchCatalog"
+                            Content="Retry search"
+                            Style="{StaticResource MollyAccentButtonStyle}"
+                            Visibility="Collapsed" />
                         <Button x:Name="ClearCatalogButton" Click="ClearCatalogSearch" Content="Clear search" />
                         <Button
                             x:Name="CatalogCredentialsButton"

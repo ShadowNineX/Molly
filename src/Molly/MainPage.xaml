@@ -30,6 +30,7 @@
                 <Grid x:Name="TitleNavigationHost" SizeChanged="OnTitleNavigationSizeChanged">
                     <StackPanel
                         x:Name="TitleNavigation"
+                        Visibility="Collapsed"
                         Orientation="Horizontal"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center"
@@ -74,11 +75,45 @@
             </TitleBar.Content>
         </TitleBar>
 
-        <Grid Grid.Row="1">
+        <ProgressRing
+            x:Name="StartupProgress"
+            Grid.Row="1"
+            AutomationProperties.Name="Loading Molly"
+            IsActive="True" />
+
+        <Grid x:Name="Workspace" Grid.Row="1" Visibility="Collapsed">
             <views:ModsView x:Name="Mods" />
             <views:CatalogView x:Name="Catalog" Visibility="Collapsed" />
             <views:SettingsView x:Name="Settings" Visibility="Collapsed" />
         </Grid>
+
+        <ScrollViewer
+            x:Name="ProfileRecovery"
+            Grid.Row="1"
+            HorizontalScrollBarVisibility="Disabled"
+            VerticalScrollBarVisibility="Auto"
+            Visibility="Collapsed">
+            <StackPanel
+                MaxWidth="480"
+                Padding="24"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Spacing="12">
+                <FontIcon HorizontalAlignment="Left" FontSize="26" Foreground="{ThemeResource MollyDangerBrush}" Glyph="&#xE7BA;" />
+                <TextBlock
+                    AutomationProperties.HeadingLevel="Level1"
+                    Style="{StaticResource SectionHeadingStyle}"
+                    Text="Molly couldn’t load your profiles"
+                    TextWrapping="Wrap" />
+                <TextBlock x:Name="RecoveryHint" Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
+                <TextBlock x:Name="ProfileFolder" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
+                <Button
+                    x:Name="RetryProfilesButton"
+                    Click="RetryProfiles"
+                    Content="Try again"
+                    Style="{StaticResource MollyAccentButtonStyle}" />
+            </StackPanel>
+        </ScrollViewer>
 
         <Grid Grid.Row="2" Background="{ThemeResource MollyRailBrush}">
             <Grid.RowDefinitions>
@@ -98,7 +133,7 @@
                 AutomationProperties.LiveSetting="Polite"
                 MaxLines="3"
                 Style="{StaticResource SecondaryTextStyle}"
-                Text="Reading the Steam installation…"
+                Text="Loading profiles…"
                 TextTrimming="CharacterEllipsis"
                 TextWrapping="Wrap" />
         </Grid>

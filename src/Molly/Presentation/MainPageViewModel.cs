@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Net;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
+using System.Text.Json;
 using Molly.Core.Integration;
 using Molly.Core.ModIo;
 using Molly.Core.Profiles;
@@ -13,7 +14,7 @@ namespace Molly.Presentation;
 
 public sealed partial class MainPageViewModel : INotifyPropertyChanged
 {
-    private static readonly string DataDirectory = Path.Combine(
+    internal static readonly string DataDirectory = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Molly");
     private static readonly string CacheDirectory = Path.Combine(DataDirectory, "Archives");
     private readonly CredentialStore _credentials = new(Path.Combine(DataDirectory, "Credentials"));
@@ -24,13 +25,12 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
     private (SteamInstallation Installation, CancellationTokenSource Cancellation, Task Worker)? _lobbyReporting;
     private ModProfileCollection _collection = ModProfileCollection.CreateDefault();
     private SteamInstallation? _installation;
-    private bool _initialized;
     private bool _isApplied;
     private bool _isGameRunning;
     private bool _isGameActionPending;
     private bool _pendingGameState;
     private DateTimeOffset _gameActionDeadline;
-    private string _status = "Reading Steam installation…";
+    private string _status = "Loading profiles…";
     private bool _isBusy;
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -43,8 +43,10 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         string.Equals(InstallationPath, applied.GamePakPath, StringComparison.OrdinalIgnoreCase) ? applied.Name : string.Empty;
     public string InstallationPath => _installation?.GamePakPath ?? string.Empty;
     public bool HasInstallation => _installation is not null;
+    internal bool IsInitialized { get; private set; }
     public bool HasOAuthToken => _credentials.Contains(ModIoCredentialKind.OAuthToken);
     public bool HasApiKey => _credentials.Contains(ModIoCredentialKind.ApiKey);
+    internal int CredentialVersion { get; private set; }
     public bool IsApplied => _isApplied;
     public bool IsGameRunning => _isGameRunning;
     public bool IsGameActionPending => _isGameActionPending;
@@ -66,35 +68,48 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
 
     public Task InitializeAsync() => RunAsync(async () =>
     {
-        if (_initialized) return;
+        if (IsInitialized) return;
 
         var collection = await _profiles.LoadAsync();
-        _installation = await Task.Run(() => File.Exists(collection.GamePakPath)
-            ? SteamInstallation.FromPakPath(collection.GamePakPath!)
-            : SteamInstallation.Discover());
         UpdateCollection(collection);
-        await RefreshAppliedAsync();
+        Status = "Checking the Steam installation…";
+        try
+        {
+            var installation = await Task.Run(() => File.Exists(collection.GamePakPath)
+                ? SteamInstallation.FromPakPath(collection.GamePakPath!)
+                : SteamInstallation.Discover());
+            _isApplied = installation is not null && await Task.Run(() => _deployment.IsApplied(installation));
+            _installation = installation;
+            Status = installation is null ? "Choose your Steam game archive in Settings to apply mods." : "Ready.";
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
+            InvalidDataException or JsonException or System.Security.SecurityException)
+        {
+            Status = "Molly could not verify the Steam installation. Check the game folder and select the base PAK in Settings.";
+        }
+
         RefreshGameState();
-        _initialized = true;
-        Status = _installation is null ? "Choose your Steam game archive to apply mods." : "Ready.";
+        IsInitialized = true;
     });
 
     public Task SelectInstallationAsync(string pakPath) => RunAsync(async () =>
     {
         var installation = SteamInstallation.FromPakPath(pakPath);
         Status = "Checking the Steam game archive…";
-        await Task.Run(() =>
+        var isApplied = await Task.Run(() =>
         {
             using var archive = ModArchive.Open(installation.GamePakPath);
             if (!archive.Contains("FSD/AssetRegistry.bin"))
             {
                 throw new InvalidDataException("The selected PAK is missing DRG’s Asset Registry.");
             }
+
+            return _deployment.IsApplied(installation);
         });
 
         await SaveProfileAsync(CurrentProfile with { GamePakPath = installation.GamePakPath });
         _installation = installation;
-        await RefreshAppliedAsync();
+        _isApplied = isApplied;
         RefreshGameState();
         Status = "Steam installation selected.";
     });
@@ -235,6 +250,7 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
     public Task SaveCredentialAsync(ModIoCredentialKind kind, string value, CancellationToken cancellationToken = default) => RunAsync(async () =>
     {
         await _credentials.StoreAsync(kind, value, cancellationToken);
+        CredentialVersion++;
         foreach (var id in _legacyModSummaries.Where(entry => entry.Value is null).Select(entry => entry.Key).ToArray())
         {
             _legacyModSummaries.Remove(id);
@@ -245,6 +261,7 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
     public Task RemoveCredentialAsync(ModIoCredentialKind kind) => RunAsync(() =>
     {
         _credentials.Remove(kind);
+        CredentialVersion++;
         Status = "mod.io credential removed.";
         return Task.CompletedTask;
     });
@@ -413,12 +430,6 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
 
     private SteamInstallation RequireInstallation() =>
         _installation ?? throw new InvalidOperationException("Choose a Steam installation first.");
-
-    private async Task RefreshAppliedAsync()
-    {
-        var installation = _installation;
-        _isApplied = installation is not null && await Task.Run(() => _deployment.IsApplied(installation));
-    }
 
     private async Task<ModIoClient> OpenModIoClientAsync(IProgress<TimeSpan>? rateLimitProgress = null)
     {
@@ -711,16 +722,18 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
 
     private async Task SaveCollectionAsync(ModProfileCollection collection)
     {
+        if (!IsInitialized) throw new InvalidOperationException("Load the saved profiles before making changes.");
         await _profiles.SaveAsync(collection);
         UpdateCollection(collection);
     }
 
     private void UpdateCollection(ModProfileCollection collection)
     {
+        bool profileChanged = _collection.ActiveProfileId != collection.ActiveProfileId;
         _collection = collection;
         var options = collection.Profiles.Select(profile => new ModProfileOption(profile.Id, profile.Name)).ToArray();
         if (!Profiles.SequenceEqual(options)) ReplaceItems(Profiles, options);
-        if (!ProfileMods.SequenceEqual(collection.ActiveProfile.Mods))
+        if (profileChanged || !ProfileMods.SequenceEqual(collection.ActiveProfile.Mods))
         {
             ReplaceItems(ProfileMods, collection.ActiveProfile.Mods);
             Notify(nameof(ProfileMods));

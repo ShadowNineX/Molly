@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.Windows.Storage.Pickers;
+using Molly.Core.ModIo;
 using Molly.Core.Profiles;
 using Molly.Presentation;
 
@@ -79,7 +80,8 @@ public sealed partial class ModsView
         int index = 0;
         foreach (var (name, hash) in entries)
         {
-            if (name is not null && MainPageViewModel.FindSharedLocalArchive(name, hash) is null)
+            if (name is not null && (MainPageViewModel.FindSharedLocalArchive(name, hash) is not { } cached ||
+                !await Task.Run(() => ModIoArchiveCache.IsUsable(cached))))
             {
                 var picker = MainPage.CreatePicker($"Locate {name}", Path.GetExtension(name));
                 if (await picker.PickSingleFileAsync() is not { } chosen) return null;

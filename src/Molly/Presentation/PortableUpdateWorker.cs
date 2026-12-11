@@ -57,7 +57,8 @@ internal static class PortableUpdateWorker
         string worker = Path.Combine(stagingDirectory, WorkerFileName);
         File.Copy(executable, worker);
 
-        using var process = Launch(worker, ApplyArgument, Format(parent.Id), Format(StartTicks(parent)), expectedSha256);
+        using var process = Process.Start(StartInfo(worker, ApplyArgument,
+            Format(parent.Id), Format(StartTicks(parent)), expectedSha256))!;
         if (!await WaitForSignalAsync(pinned, process, cancellationToken))
         {
             throw new InvalidOperationException("Molly's update helper did not start.");
@@ -135,7 +136,7 @@ internal static class PortableUpdateWorker
 
         if (!await WaitForSignalAsync(proceed, parent, CancellationToken.None)) return;
         using var exitTimeout = new CancellationTokenSource(RestartTimeout);
-        await parent.WaitForExitAsync(exitTimeout.Token);
+        await parent.WaitForExitStatusAsync(exitTimeout.Token);
         await ReplaceAndRestartAsync(directory, executable, id, expectedSha256);
     }
 
@@ -165,7 +166,8 @@ internal static class PortableUpdateWorker
             replacementAttempted = true;
             File.Replace(package, executable, backup);
             using var ready = new EventWaitHandle(false, EventResetMode.ManualReset, EventName(id, "ready"));
-            using var updated = Launch(executable, ReadyArgument, id.ToString("N"), Format(worker.Id), Format(StartTicks(worker)));
+            using var updated = Process.Start(StartInfo(executable, ReadyArgument, id.ToString("N"),
+                Format(worker.Id), Format(StartTicks(worker))))!;
             if (!await WaitForSignalAsync(ready, updated, CancellationToken.None))
             {
                 await StopUnreadyAppAsync(updated);
@@ -193,7 +195,8 @@ internal static class PortableUpdateWorker
                 await RestorePreviousExecutableAsync(backup, executable);
             }
 
-            using var recovered = Launch(executable, RecoveredArgument, id.ToString("N"), Format(worker.Id), Format(StartTicks(worker)));
+            Process.StartAndForget(StartInfo(executable, RecoveredArgument, id.ToString("N"),
+                Format(worker.Id), Format(StartTicks(worker))));
         }
         catch (Exception recoveryError)
         {
@@ -235,7 +238,7 @@ internal static class PortableUpdateWorker
                 !PathsEqual(workerPath, expectedWorker)) return;
 
             using var timeout = new CancellationTokenSource(RestartTimeout);
-            await worker.WaitForExitAsync(timeout.Token);
+            await worker.WaitForExitStatusAsync(timeout.Token);
             DiscardStagingDirectory(directory);
         }
         catch (ArgumentException)
@@ -257,7 +260,7 @@ internal static class PortableUpdateWorker
         if (process.CloseMainWindow())
         {
             using var closeTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            try { await process.WaitForExitAsync(closeTimeout.Token); }
+            try { await process.WaitForExitStatusAsync(closeTimeout.Token); }
             catch (OperationCanceledException)
             {
                 // Force the failed update process to close below when it ignores the window close.
@@ -268,7 +271,7 @@ internal static class PortableUpdateWorker
         {
             process.Kill();
             using var killTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            await process.WaitForExitAsync(killTimeout.Token);
+            await process.WaitForExitStatusAsync(killTimeout.Token);
         }
     }
 
@@ -286,17 +289,12 @@ internal static class PortableUpdateWorker
         return false;
     }
 
-    private static Process Launch(string executable, params string[] arguments)
-    {
-        var startInfo = new ProcessStartInfo(executable)
+    private static ProcessStartInfo StartInfo(string executable, params string[] arguments) =>
+        new(executable, arguments)
         {
             WorkingDirectory = Path.GetDirectoryName(executable)!,
-            UseShellExecute = false,
+            InheritedHandles = [],
         };
-        foreach (var argument in arguments) startInfo.ArgumentList.Add(argument);
-
-        return Process.Start(startInfo) ?? throw new InvalidOperationException("Windows could not start Molly.");
-    }
 
     private static Guid ValidateStagingDirectory(string directory, string executable)
     {

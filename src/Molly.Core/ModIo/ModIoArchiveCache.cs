@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Molly.Core.Integration;
+using Molly.Core.Profiles;
 
 namespace Molly.Core.ModIo;
 
@@ -17,18 +18,29 @@ public static class ModIoArchiveCache
         if (!File.Exists(path)) return false;
         try
         {
+            if (ProfileExchange.LocalArchiveHash(path) is { } localHash)
+                return MatchesHash(path, localHash) && IsReadableArchive(path, cancellationToken);
+
             var checksum = path + ".sha256";
             if (!File.Exists(checksum)) return IsReadableArchive(path, cancellationToken);
 
-            var expected = File.ReadAllText(checksum);
-            if (expected.Length != 64 || !expected.All(char.IsAsciiHexDigit)) return false;
-            using var input = File.OpenRead(path);
-            return Convert.ToHexString(SHA256.HashData(input)).Equals(expected, StringComparison.OrdinalIgnoreCase);
+            using var digest = File.OpenRead(checksum);
+            if (digest.Length != 64) return false;
+            Span<byte> bytes = stackalloc byte[64];
+            digest.ReadExactly(bytes);
+            var expected = System.Text.Encoding.ASCII.GetString(bytes);
+            return ProfileExchange.IsSha256(expected) && MatchesHash(path, expected);
         }
         catch (FileNotFoundException)
         {
             return false;
         }
+    }
+
+    private static bool MatchesHash(string path, string expected)
+    {
+        using var input = File.OpenRead(path);
+        return Convert.ToHexString(SHA256.HashData(input)).Equals(expected, StringComparison.OrdinalIgnoreCase);
     }
 
     internal static bool IsReadableArchive(string path, CancellationToken cancellationToken)

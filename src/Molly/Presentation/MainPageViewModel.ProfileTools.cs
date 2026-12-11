@@ -137,8 +137,8 @@ public sealed partial class MainPageViewModel
             }
             else
             {
-                path = FindSharedLocalArchive(entry.ArchiveFileName!, entry.ArchiveSha256) ??
-                    await CacheSharedArchiveAsync(entry.Name, entry.ArchiveSha256, localArchives[index]);
+                path = await ResolveSharedArchiveAsync(entry.ArchiveFileName!, entry.ArchiveSha256,
+                    localArchives.GetValueOrDefault(index));
             }
 
             mods.Add(new ProfileMod(Guid.NewGuid(), entry.Name, path, entry.Enabled, entry.ModIoId,
@@ -207,8 +207,7 @@ public sealed partial class MainPageViewModel
         IReadOnlyDictionary<int, string> localArchives, int index, List<ProfileMod> mods)
     {
         var name = Path.GetFileNameWithoutExtension(fileName);
-        var path = FindSharedLocalArchive(fileName, hash) ??
-            await CacheSharedArchiveAsync(name, hash, localArchives[index]);
+        var path = await ResolveSharedArchiveAsync(fileName, hash, localArchives.GetValueOrDefault(index));
         if (mods.Any(mod => mod.ArchivePath.Equals(path, StringComparison.OrdinalIgnoreCase))) return null;
 
         var mod = new ProfileMod(Guid.NewGuid(), name, path);
@@ -244,8 +243,14 @@ public sealed partial class MainPageViewModel
         return mods.Single(mod => mod.ModIoId == selection.Mod.Id);
     }
 
-    private static async Task<string> CacheSharedArchiveAsync(string name, string? hash, string source)
+    private static async Task<string> ResolveSharedArchiveAsync(string name, string? hash, string? source)
     {
+        if (source is null)
+        {
+            return FindSharedLocalArchive(name, hash) ??
+                throw new InvalidDataException($"The cached archive for {name} disappeared. Import it again.");
+        }
+
         var cached = await Task.Run(() => CacheLocalArchive(source));
         if (hash is not null &&
             !Path.GetFileNameWithoutExtension(cached).Equals($"local-{hash}", StringComparison.OrdinalIgnoreCase))

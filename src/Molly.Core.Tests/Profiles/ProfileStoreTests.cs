@@ -40,6 +40,66 @@ public sealed class ProfileStoreTests : IDisposable
         Assert.True(File.Exists(legacyPath));
     }
 
+    [Theory]
+    [InlineData("null")]
+    [InlineData("{")]
+    [InlineData("""{"Name":"Legacy","Mods":null}""")]
+    [InlineData("""{"Name":"Legacy","Mods":[null]}""")]
+    [InlineData("""{"Name":"Legacy","Mods":[],"Mods":[]}""")]
+    public async Task InvalidLegacyProfileIsNeverMigrated(string json)
+    {
+        var cancellation = TestContext.Current.CancellationToken;
+        var legacyPath = Path.Combine(_dataDirectory.FullName, "profile.json");
+        await File.WriteAllTextAsync(legacyPath, json, cancellation);
+        var store = new ProfileStore(_dataDirectory.FullName);
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => store.LoadAsync(cancellation));
+
+        Assert.False(File.Exists(Path.Combine(_dataDirectory.FullName, "profiles.json")));
+        Assert.Equal(json, await File.ReadAllTextAsync(legacyPath, cancellation));
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("""{"Id":"1560b1c9-f367-41cf-b8ed-d45a32a91812","Name":"Test","Mods":[null]}""")]
+    [InlineData("""{"Id":"1560b1c9-f367-41cf-b8ed-d45a32a91812","Name":"Test","Mods":[{}]}""")]
+    public async Task InvalidLibraryDoesNotFallBackToLegacyAndCanBeRetried(string profile)
+    {
+        var cancellation = TestContext.Current.CancellationToken;
+        var path = Path.Combine(_dataDirectory.FullName, "profiles.json");
+        var json = $$"""
+            {"ActiveProfileId":"1560b1c9-f367-41cf-b8ed-d45a32a91812","Profiles":[{{profile}}]}
+            """;
+        await File.WriteAllTextAsync(path, json, cancellation);
+        await File.WriteAllTextAsync(Path.Combine(_dataDirectory.FullName, "profile.json"),
+            JsonSerializer.Serialize(ModProfile.CreateDefault()), cancellation);
+        var store = new ProfileStore(_dataDirectory.FullName);
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => store.LoadAsync(cancellation));
+        Assert.Equal(json, await File.ReadAllTextAsync(path, cancellation));
+
+        var repaired = ModProfileCollection.CreateDefault();
+        await File.WriteAllTextAsync(path, JsonSerializer.Serialize(repaired), cancellation);
+        Assert.Equal(repaired.ActiveProfileId, (await store.LoadAsync(cancellation)).ActiveProfileId);
+    }
+
+    [Fact]
+    public async Task DuplicateModIdsCannotReplaceSavedLibrary()
+    {
+        var cancellation = TestContext.Current.CancellationToken;
+        var store = new ProfileStore(_dataDirectory.FullName);
+        var original = ModProfileCollection.CreateDefault();
+        await store.SaveAsync(original, cancellation);
+        var mod = new ProfileMod(Guid.NewGuid(), "First", "first.pak");
+        var duplicate = mod with { Name = "Second", ArchivePath = "second.pak" };
+        var invalid = original.WithBuildProfile(original.BuildProfile() with { Mods = [mod, duplicate] });
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => store.SaveAsync(invalid, cancellation));
+
+        Assert.Empty((await store.LoadAsync(cancellation)).ActiveProfile.Mods);
+        Assert.Single(_dataDirectory.EnumerateFiles());
+    }
+
     [Fact]
     public async Task CopiedProfileAndActiveSelectionPersist()
     {

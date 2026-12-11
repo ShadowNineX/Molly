@@ -12,6 +12,7 @@ public sealed partial class ModIoClient : IDisposable
     public const int MaximumParallelDownloads = 3;
 
     private const int PageSize = 100;
+    private const int MaximumMetadataBytes = 16 * 1024 * 1024;
     private static readonly Uri ApiBase = new("https://api.mod.io/v1/");
     private static readonly Dictionary<string, ModIoApprovalCategory> ApprovalCategories = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -228,9 +229,7 @@ public sealed partial class ModIoClient : IDisposable
 
     private async Task<ModIoFile> GetLatestWindowsFileAsync(ModIoModResponse mod, CancellationToken cancellationToken)
     {
-        var windows = mod.Platforms?.FirstOrDefault(platform => platform is { ModfileLive: > 0 } &&
-            string.Equals(platform.Platform, "windows", StringComparison.OrdinalIgnoreCase));
-        if ((windows?.ModfileLive ?? mod.Modfile?.Id) is long latest && latest > 0)
+        if (LatestWindowsFileId(mod) is long latest)
         {
             try
             {
@@ -310,17 +309,29 @@ public sealed partial class ModIoClient : IDisposable
             throw ResponseError(response.StatusCode, downloading: false);
         }
 
+        // ResponseHeadersRead ends HttpClient's timeout before the JSON body arrives.
+        using var timeout = new CancellationTokenSource(_http.Timeout, _limits.Clock);
+        using var read = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, cancellationToken);
         try
         {
+            await response.Content.LoadIntoBufferAsync(MaximumMetadataBytes, read.Token).ConfigureAwait(false);
             var result = await response.Content.ReadFromJsonAsync(
-                ModIoJsonContext.Default.Options.GetTypeInfo<T>(), cancellationToken).ConfigureAwait(false);
+                ModIoJsonContext.Default.Options.GetTypeInfo<T>(), read.Token).ConfigureAwait(false);
             return result is null ? throw InvalidMetadata() : result;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && timeout.IsCancellationRequested)
+        {
+            throw new ModIoException("mod.io did not return the metadata in time.") { Retryable = true };
+        }
+        catch (HttpRequestException exception) when (exception.HttpRequestError == HttpRequestError.ConfigurationLimitExceeded)
+        {
+            throw new ModIoException("The metadata response from mod.io was too large.");
         }
         catch (JsonException)
         {
             throw InvalidMetadata();
         }
-        catch (IOException)
+        catch (Exception exception) when (exception is IOException or HttpRequestException and not ModIoException)
         {
             throw new ModIoException("The connection to mod.io was interrupted.") { Retryable = true };
         }
@@ -429,9 +440,19 @@ public sealed partial class ModIoClient : IDisposable
     private static bool IsValidMod(ModIoModResponse? mod) =>
         mod is { Id: > 0 } && !string.IsNullOrWhiteSpace(mod.Name) && ModIoLink.IsSlug(mod.NameId ?? "");
 
-    private static ModIoMod ToMod(ModIoModResponse mod) =>
-        new(mod.Id, mod.Name, mod.NameId, mod.Summary ?? "", ModIoLink.ModPageUrl(mod.NameId),
-            mod.Modfile is { Id: > 0 } latestFile ? latestFile.Id : null, mod.Modfile?.Version)
+    private static long? LatestWindowsFileId(ModIoModResponse mod)
+    {
+        var windows = mod.Platforms?.FirstOrDefault(platform => platform is { ModfileLive: > 0 } &&
+            string.Equals(platform.Platform, "windows", StringComparison.OrdinalIgnoreCase));
+        if (windows is not null) return windows.ModfileLive;
+        return mod.Modfile is { Id: > 0 } file && IsWindowsFile(file) ? file.Id : null;
+    }
+
+    private static ModIoMod ToMod(ModIoModResponse mod)
+    {
+        var latest = LatestWindowsFileId(mod);
+        return new(mod.Id, mod.Name, mod.NameId, mod.Summary ?? "", ModIoLink.ModPageUrl(mod.NameId),
+            latest, mod.Modfile is { } file && file.Id == latest ? file.Version : null)
         {
             ThumbnailUrl = mod.Logo?.Thumbnail,
             Description = string.IsNullOrWhiteSpace(mod.DescriptionPlaintext) ? null : mod.DescriptionPlaintext.Trim(),
@@ -447,6 +468,7 @@ public sealed partial class ModIoClient : IDisposable
             MediaLinks = ReadMediaLinks(mod.Media),
             ApprovalCategory = ReadApprovalCategory(mod.Tags),
         };
+    }
 
     private static ModIoScreenshot[] ReadScreenshots(ModIoMedia? media)
     {
@@ -525,8 +547,8 @@ public sealed partial class ModIoClient : IDisposable
             return true;
         }
 
-        var platform = platforms.FirstOrDefault(entry => string.Equals(entry.Platform, "windows", StringComparison.OrdinalIgnoreCase))
-            ?? platforms.FirstOrDefault(entry => string.Equals(entry.Platform, "all", StringComparison.OrdinalIgnoreCase));
+        var platform = platforms.FirstOrDefault(entry => string.Equals(entry?.Platform, "windows", StringComparison.OrdinalIgnoreCase))
+            ?? platforms.FirstOrDefault(entry => string.Equals(entry?.Platform, "all", StringComparison.OrdinalIgnoreCase));
         return platform?.Status == 1;
     }
 

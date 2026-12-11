@@ -11,9 +11,17 @@ Molly targets the Steam edition of Deep Rock Galactic on Windows x64.
 3. Enable the mods you want. Check **Requires** for dependencies. Right-click a mod or open its **…** menu to change its version or priority. Reordering is available in **Load order** with the search cleared.
 4. Select **Apply mods**, then **Launch DRG**. Steam starts the game with the applied profile. **Stop game** requests a normal close.
 
+On **Mods**, press **Ctrl+F** to search the current profile and **Esc** in the search box to clear the filter. **Select visible** selects only matching rows. Switching profiles clears the filter and selection.
+
+## Recover a profile library
+
+If Molly can’t load your profiles, it pauses editing and shows the profile folder. Close any program locking the file and select **Try again**. If the file is damaged, copy it somewhere safe before repairing it or restoring a backup. Molly reads `profiles.json` first and only uses the older `profile.json` when `profiles.json` is missing.
+
 ## mod.io credentials
 
 Browse and search accept a mod.io API key or a read-only OAuth token. Some downloads require OAuth. Molly saves the selected versions so you can add a token in **Settings** and finish with **Apply mods**. Local imports work without mod.io credentials.
+
+If a search fails, **Retry search** keeps your query and filters. When mod.io publishes different releases for each platform, Molly uses the Windows file ID for update checks.
 
 ## Share mods and profiles
 
@@ -26,7 +34,7 @@ Open **Profile files** next to **New profile**.
 
 To import a Mint list, select the destination profile and paste the list into **Add mods**, one link per line. Then select **Add links**. You can also import a UTF-8 `.txt` list through **Profile files → Import mod list into this profile…**. Keep the `#modId` suffix to select the current Windows release, or `#modId/fileId` to select a specific release.
 
-Both Molly formats reference local archives by filename and, when available, a content hash. Molly reuses matching cached files or asks you to locate them.
+Both Molly formats reference local archives by filename and, when available, a content hash. Molly verifies the SHA-256 hash before reusing a matching local archive. If a cached copy is missing or damaged, choose the original PAK or ZIP when prompted.
 
 ## The in-game Modding tab
 

@@ -141,6 +141,7 @@
                 <TextBox
                     x:Name="ProfileSearchInput"
                     AutomationProperties.Name="Search mods in profile"
+                    KeyDown="OnProfileSearchKeyDown"
                     PlaceholderText="Search profile"
                     TextChanged="OnProfileSearchChanged" />
                 <ComboBox

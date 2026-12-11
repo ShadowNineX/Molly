@@ -74,7 +74,7 @@ internal sealed class ModIoFileResponse
     public long? Filesize { get; init; }
     public ModIoFileHash? Filehash { get; init; }
     public ModIoDownload? Download { get; init; }
-    public ModIoPlatform[]? Platforms { get; init; }
+    public ModIoPlatform?[]? Platforms { get; init; }
 }
 
 internal sealed class ModIoFileHash

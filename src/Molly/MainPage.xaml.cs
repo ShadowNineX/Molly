@@ -12,7 +12,6 @@ namespace Molly;
 
 public sealed partial class MainPage : Page
 {
-    private bool _initialized;
     private bool _pageLoaded;
     private bool _handlingAction;
     private DispatcherQueueTimer? _gameStateTimer;
@@ -30,7 +29,7 @@ public sealed partial class MainPage : Page
     internal TitleBar WindowTitleBar => AppTitleBar;
 
     internal string? ViewError { get; set; }
-    internal bool CanShowDialog => _pageLoaded && _initialized && !_handlingAction && !ViewModel.IsBusy;
+    internal bool CanShowDialog => _pageLoaded && ViewModel.IsInitialized && !_handlingAction && !ViewModel.IsBusy;
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
@@ -39,11 +38,38 @@ public sealed partial class MainPage : Page
         _pageLoaded = true;
         ViewModel.PropertyChanged += OnViewModelChanged;
         UpdateViewport(Shell.ActualWidth, Shell.ActualHeight);
-        if (!_initialized)
+        await StartPageAsync();
+    }
+
+    private async void RetryProfiles(object sender, RoutedEventArgs e) => await StartPageAsync();
+
+    private async Task StartPageAsync()
+    {
+        if (ViewModel.IsBusy) return;
+        if (!ViewModel.IsInitialized)
         {
-            _initialized = true;
+            ViewError = null;
+            ProfileRecovery.Visibility = Visibility.Collapsed;
+            try
+            {
+                await ViewModel.InitializeAsync();
+            }
+            catch (Exception exception)
+            {
+                ViewError = "Editing is paused to protect your saved profiles.";
+                RecoveryHint.Text = exception is InvalidDataException
+                    ? "The profile file is damaged. Back it up, then repair it or restore a working copy in this folder."
+                    : "Check that you can read the profile folder and close any program using the profile file.";
+                ProfileFolder.Text = MainPageViewModel.DataDirectory;
+                ProfileRecovery.Visibility = Visibility.Visible;
+                RefreshControls();
+                RetryProfilesButton.Focus(FocusState.Programmatic);
+                return;
+            }
+
+            TitleNavigation.Visibility = Visibility.Visible;
+            Workspace.Visibility = Visibility.Visible;
             NavigateToMods();
-            await RunAsync(ViewModel.InitializeAsync, "Molly could not read its profiles or Steam installation.");
         }
 
         if (!_pageLoaded) return;
@@ -212,7 +238,7 @@ public sealed partial class MainPage : Page
 
     internal async Task RunAsync(Func<Task> action, string error)
     {
-        if (_handlingAction || ViewModel.IsBusy)
+        if (!CanShowDialog)
         {
             return;
         }
@@ -265,22 +291,26 @@ public sealed partial class MainPage : Page
 
     internal void RefreshControls()
     {
-        if (!_initialized || !_pageLoaded) return;
+        if (!_pageLoaded) return;
 
         bool busy = _handlingAction || ViewModel.IsBusy;
-        bool hasCredentials = ViewModel.HasOAuthToken || ViewModel.HasApiKey;
-        Mods.RefreshControls(busy, hasCredentials);
-        Catalog.RefreshControls(busy, hasCredentials);
-        Settings.RefreshControls(busy);
-        WorkProgress.Visibility = ShowWhen(busy);
-        WorkProgress.IsIndeterminate = busy;
+        if (ViewModel.IsInitialized)
+        {
+            bool hasCredentials = ViewModel.HasOAuthToken || ViewModel.HasApiKey;
+            Mods.RefreshControls(busy, hasCredentials);
+            Catalog.RefreshControls(busy, hasCredentials);
+            Settings.RefreshControls(busy);
+        }
+        StartupProgress.IsActive = !ViewModel.IsInitialized && busy;
+        WorkProgress.Visibility = ShowWhen(ViewModel.IsInitialized && busy);
+        WorkProgress.IsIndeterminate = ViewModel.IsInitialized && busy;
         StatusText.Text = ViewError ?? ViewModel.Status;
         StatusText.Style = (Style)Application.Current.Resources[ViewError is null ? "SecondaryTextStyle" : "ErrorTextStyle"];
     }
 
     private void OnShellSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (_initialized) UpdateViewport(e.NewSize.Width, e.NewSize.Height);
+        if (_pageLoaded) UpdateViewport(e.NewSize.Width, e.NewSize.Height);
     }
 
     private void OnTitleNavigationSizeChanged(object sender, SizeChangedEventArgs e) =>

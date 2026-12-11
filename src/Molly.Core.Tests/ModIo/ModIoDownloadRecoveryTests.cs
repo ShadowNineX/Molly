@@ -66,6 +66,51 @@ public sealed class ModIoDownloadRecoveryTests
     }
 
     [Fact]
+    public async Task OversizedMetadataIsRejectedBeforeParsing()
+    {
+        using var handler = new Handler(_ =>
+        {
+            var response = Json("""{"data":[]}""");
+            response.Content.Headers.ContentLength = 16 * 1024 * 1024 + 1;
+            return response;
+        });
+        using var client = new ModIoClient(Credential, null, handler);
+
+        var error = await Assert.ThrowsAsync<ModIoException>(() =>
+            client.BrowseAsync("", ModIoCatalogSort.MostDownloaded, cancellationToken: TestContext.Current.CancellationToken));
+
+        Assert.Contains("too large", error.Message, StringComparison.Ordinal);
+        Assert.False(error.Retryable);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StalledMetadataHonorsTimeoutAndCallerCancellation(bool cancel)
+    {
+        var clock = new ManualClock();
+        using var handler = new Handler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StalledContent() });
+        using var client = new ModIoClient(Credential, null, handler, new(clock));
+        using var source = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var page = client.BrowseAsync("", ModIoCatalogSort.MostDownloaded, cancellationToken: source.Token)
+            .WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.False(page.IsCompleted);
+
+        if (cancel)
+        {
+            source.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => page);
+        }
+        else
+        {
+            clock.Advance(TimeSpan.FromSeconds(45));
+            var error = await Assert.ThrowsAsync<ModIoException>(() => page);
+            Assert.True(error.Retryable);
+            Assert.Contains("time", error.Message, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
     public async Task CorruptTransferRetriesThePinnedFileAndOnlyPublishesVerifiedBytes()
     {
         using var files = new TestArchives();
@@ -88,7 +133,7 @@ public sealed class ModIoDownloadRecoveryTests
         using var client = new ModIoClient(Credential, null, handler, new(clock));
         var token = TestContext.Current.CancellationToken;
         var download = client.DownloadAsync(SelectedFile(), destination, token);
-        await clock.TimerScheduled.Task.WaitAsync(token);
+        await clock.RetryScheduled.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
         Assert.Empty(Directory.GetFiles(files.Path));
 
         clock.Advance(TimeSpan.FromMilliseconds(250));
@@ -152,14 +197,18 @@ public sealed class ModIoDownloadRecoveryTests
     }
 
     [Theory]
-    [InlineData(".zip")]
-    [InlineData(".pak")]
-    public async Task LegacyCacheRejectsAnUnreadableArchive(string extension)
+    [InlineData(".zip", true)]
+    [InlineData(".pak", true)]
+    [InlineData(".zip", false)]
+    [InlineData(".pak", false)]
+    public async Task LocalAndLegacyCachesRejectUnreadableArchives(string extension, bool matchingHash)
     {
         using var files = new TestArchives();
-        var path = Path.Combine(files.Path, "corrupt" + extension);
         var token = TestContext.Current.CancellationToken;
-        await File.WriteAllBytesAsync(path, new byte[512], token);
+        var data = new byte[512];
+        var name = matchingHash ? $"local-{Convert.ToHexStringLower(SHA256.HashData(data))}" : "corrupt";
+        var path = Path.Combine(files.Path, name + extension);
+        await File.WriteAllBytesAsync(path, data, token);
 
         Assert.False(ModIoArchiveCache.IsUsable(path, token));
     }
@@ -210,6 +259,21 @@ public sealed class ModIoDownloadRecoveryTests
             send(request);
     }
 
+    private sealed class StalledContent : HttpContent
+    {
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+            throw new InvalidOperationException("The response must be read with cancellation.");
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken cancellationToken) =>
+            Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+    }
+
     private sealed class TestArchives : IDisposable
     {
         public string Path { get; } = Directory.CreateTempSubdirectory("molly-download-test-").FullName;
@@ -222,7 +286,7 @@ public sealed class ModIoDownloadRecoveryTests
         private readonly object _sync = new();
         private readonly List<Timer> _timers = [];
         private long _ticks;
-        public TaskCompletionSource TimerScheduled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource RetryScheduled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
         public override long GetTimestamp() => Interlocked.Read(ref _ticks);
         public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch.AddTicks(GetTimestamp());
@@ -234,7 +298,7 @@ public sealed class ModIoDownloadRecoveryTests
             {
                 var timer = new Timer(callback, state, _ticks + dueTime.Ticks);
                 _timers.Add(timer);
-                TimerScheduled.TrySetResult();
+                if (dueTime == TimeSpan.FromMilliseconds(250)) RetryScheduled.TrySetResult();
                 return timer;
             }
         }

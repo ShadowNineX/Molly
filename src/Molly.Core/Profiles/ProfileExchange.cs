@@ -61,14 +61,7 @@ public static class ProfileExchange
             var readableFileName = mod.Name + extension;
             fileName = IsArchiveFileName(readableFileName) ? readableFileName : cachedFileName;
 
-            var cachedStem = Path.GetFileNameWithoutExtension(cachedFileName);
-            const string cachePrefix = "local-";
-            if (cachedStem.StartsWith(cachePrefix, StringComparison.OrdinalIgnoreCase) &&
-                cachedStem.Length == cachePrefix.Length + 64)
-            {
-                var cachedHash = cachedStem[cachePrefix.Length..];
-                if (IsSha256(cachedHash)) hash = cachedHash;
-            }
+            hash = LocalArchiveHash(cachedFileName);
         }
 
         return new SharedProfileMod(mod.Name, mod.Enabled, mod.ModIoId, mod.ModIoFileId, mod.Version, fileName,
@@ -173,6 +166,15 @@ public static class ProfileExchange
         }
 
         return mod with { ArchiveSha256 = hash.ToLowerInvariant() };
+    }
+
+    internal static string? LocalArchiveHash(string path)
+    {
+        const string prefix = "local-";
+        var stem = Path.GetFileNameWithoutExtension(path);
+        if (!stem.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return null;
+        var hash = stem[prefix.Length..];
+        return IsSha256(hash) ? hash : null;
     }
 
     internal static bool IsSha256(string hash) => hash.Length == 64 && hash.All(char.IsAsciiHexDigit);

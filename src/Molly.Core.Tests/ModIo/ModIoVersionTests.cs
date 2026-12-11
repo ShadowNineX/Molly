@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using Molly.Core.ModIo;
+using Molly.Core.Profiles;
 
 namespace Molly.Core.Tests.ModIo;
 
@@ -48,6 +49,24 @@ public sealed class ModIoVersionTests
         Assert.Equal(expectedFileId, selected.File.Id);
         Assert.Equal("test.zip", selected.File.Name);
         Assert.Equal([60L], selected.DependencyIds);
+    }
+
+    [Fact]
+    public async Task UpdateReviewAndVersionPickerUseTheLiveWindowsFile()
+    {
+        using var handler = new VersionHandler(ModIoCredentialKind.OAuthToken, latestConsoleOnly: true,
+            hasWindowsReleaseId: true);
+        using var client = new ModIoClient(new(ModIoCredentialKind.OAuthToken, "fixture-value"), null, handler);
+        var cancellation = TestContext.Current.CancellationToken;
+
+        var mod = await client.GetModAsync(42, cancellation);
+        Assert.Equal(82, mod.LatestFileId);
+        Assert.Null(mod.Version);
+
+        var current = new ProfileMod(Guid.NewGuid(), "Test", "test.zip", ModIoId: 42, ModIoFileId: 82);
+        var review = await ModIoUpdateReview.CheckAsync([current], client.GetModAsync, cancellation);
+        Assert.Empty(review.Issues);
+        Assert.Empty(review.Updates);
     }
 
     [Fact]
@@ -104,14 +123,14 @@ public sealed class ModIoVersionTests
                 "/v1/games/2475/mods" when uri.Query.Contains("name_id=test-archive", StringComparison.Ordinal) =>
                     """{"data":[{"id":42,"name":"Test archive","name_id":"test-archive","modfile":{"id":82}}]}""",
                 modPath when hasWindowsReleaseId => """
-                    {"id":42,"name":"Test archive","name_id":"test-archive","modfile":{"id":90},
+                    {"id":42,"name":"Test archive","name_id":"test-archive","modfile":{"id":90,"version":"Console"},
                      "platforms":[{"platform":"windows","modfile_live":82}]}
                     """,
                 modPath => $$$"""{"id":{{{responseModId}}},"name":"Test archive","name_id":"test-archive","modfile":{"id":{{{(latestConsoleOnly ? 90 : 82)}}}}}""",
                 modPath + "/files" when !hasWindowsReleaseId => """
                     {"result_total":3,"data":[
                       {"id":90,"mod_id":42,"version":"Console","platforms":[{"platform":"xboxone","status":1}]},
-                      {"id":82,"mod_id":42,"version":"2.0","platforms":[{"platform":"windows","status":1}]},
+                      {"id":82,"mod_id":42,"version":"2.0","platforms":[null,{"platform":"windows","status":1}]},
                       {"id":81,"mod_id":42,"version":"1.0"}
                     ]}
                     """,

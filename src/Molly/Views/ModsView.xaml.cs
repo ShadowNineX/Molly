@@ -6,6 +6,8 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.Windows.Storage.Pickers;
 using Molly.Core.Profiles;
 using Molly.Presentation;
+using VirtualKey = Windows.System.VirtualKey;
+using VirtualKeyModifiers = Windows.System.VirtualKeyModifiers;
 
 namespace Molly.Views;
 
@@ -20,6 +22,15 @@ public sealed partial class ModsView : UserControl
     public ModsView()
     {
         InitializeComponent();
+        var find = new KeyboardAccelerator { Key = VirtualKey.F, Modifiers = VirtualKeyModifiers.Control };
+        find.Invoked += (_, args) =>
+        {
+            if (Visibility != Visibility.Visible) return;
+            ProfileSearchInput.Focus(FocusState.Programmatic);
+            ProfileSearchInput.SelectAll();
+            args.Handled = true;
+        };
+        KeyboardAccelerators.Add(find);
     }
 
     private MainPageViewModel ViewModel => _owner!.ViewModel;
@@ -43,6 +54,13 @@ public sealed partial class ModsView : UserControl
 
     private void OnProfileSearchChanged(object sender, TextChangedEventArgs e) => RefreshProfileView();
 
+    private void OnProfileSearchKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key != VirtualKey.Escape || ProfileSearchInput.Text.Length == 0) return;
+        ProfileSearchInput.Text = string.Empty;
+        e.Handled = true;
+    }
+
     private void OnProfileSortChanged(object sender, SelectionChangedEventArgs e) => RefreshProfileView();
 
     private void ClearProfileSearch(object sender, RoutedEventArgs e)
@@ -55,10 +73,12 @@ public sealed partial class ModsView : UserControl
     {
         if (_owner is null) return;
 
-        var selectedIds = _selectionProfileId == ViewModel.ActiveProfileId
+        bool sameProfile = _selectionProfileId == ViewModel.ActiveProfileId;
+        var selectedIds = sameProfile
             ? ProfileList.SelectedItems.Cast<ProfileModRow>().Select(row => row.Mod.Id).ToHashSet()
             : [];
         _selectionProfileId = ViewModel.ActiveProfileId;
+        if (!sameProfile && ProfileSearchInput.Text.Length > 0) ProfileSearchInput.Text = string.Empty;
         var mods = ViewModel.ProfileMods;
         var dependencies = mods.Where(mod => mod.ModIoId is not null).ToLookup(mod => mod.ModIoId!.Value);
         _visibleMods = ProfileModView.Select(mods, ProfileSearchInput.Text, Sort)
@@ -363,6 +383,7 @@ public sealed partial class ModsView : UserControl
         int count = ProfileList.SelectedItems.Count;
         ModSelectionBar.Visibility = ShowWhen(count > 0);
         ModSelectionCount.Text = $"{count} selected";
+        SelectAllModsButton.Content = _visibleMods.Length < ViewModel.ProfileMods.Count ? "Select visible" : "Select all";
         SelectAllModsButton.IsEnabled = !busy && count < _visibleMods.Length;
         ClearSelectionButton.IsEnabled = !busy && count > 0;
         RemoveSelectedButton.IsEnabled = !busy && count > 0;
@@ -502,7 +523,7 @@ public sealed partial class ModsView : UserControl
             {
                 await ViewModel.ApplyAsync();
             }
-            catch (InvalidDataException exception)
+            catch (Exception exception) when (exception is InvalidDataException or InvalidOperationException)
             {
                 _owner.ViewError = exception.Message;
             }

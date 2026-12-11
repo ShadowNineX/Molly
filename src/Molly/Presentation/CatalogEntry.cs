@@ -15,7 +15,6 @@ public sealed class CatalogEntry(ModIoMod remote) : INotifyPropertyChanged
     public string Summary => Remote.Summary;
     public Uri ProfileUrl => new(Remote.ProfileUrl);
     public Uri? ThumbnailUri => Remote.ThumbnailUri;
-    public Visibility ThumbnailFallbackVisibility => ThumbnailUri is null ? Visibility.Visible : Visibility.Collapsed;
     public string Description => Remote.Description ?? Remote.Summary;
     public string? Author => Remote.Author;
     public string? Byline => Author is { Length: > 0 } author ? $"By {author}" : null;

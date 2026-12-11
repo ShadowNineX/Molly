@@ -1,6 +1,8 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
+using System.Security.Cryptography;
 using Molly.Core.Integration;
+using Molly.Core.ModIo;
 using UAssetAPI;
 
 namespace Molly.Core.Tests.Integration;
@@ -26,6 +28,23 @@ public sealed class ModArchiveTests : IDisposable
         Assert.Equal([Header, Exports], archive.Paths.Order(StringComparer.Ordinal));
         Assert.Equal(HeaderBytes, archive.Read(Header.ToLowerInvariant()));
         Assert.Equal(ExportBytes, archive.Read(Exports));
+    }
+
+    [Fact]
+    public void LocalCacheChecksTheContentHashEvenWhenTheReplacementIsAReadablePak()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var pak = WritePak();
+        var hash = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(pak)));
+        var cached = Path.Combine(_work.FullName, $"local-{hash}.pak");
+        File.Copy(pak, cached);
+        Assert.True(ModIoArchiveCache.IsUsable(cached, token));
+
+        var wrong = Path.Combine(_work.FullName, $"local-{new string('0', 64)}.pak");
+        File.Copy(pak, wrong);
+        Assert.False(ModIoArchiveCache.IsUsable(wrong, token));
+        File.WriteAllText(wrong + ".sha256", hash);
+        Assert.False(ModIoArchiveCache.IsUsable(wrong, token));
     }
 
     [Fact]
