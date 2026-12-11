@@ -277,20 +277,7 @@ public sealed partial class ModsView : UserControl
 
         await _owner!.RunAsync(async () =>
         {
-            var destination = new ComboBox
-            {
-                Header = "Destination profile",
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                PlaceholderText = "Choose a profile",
-            };
-            foreach (ModProfileOption option in ViewModel.Profiles)
-            {
-                if (option.Id != ViewModel.ActiveProfileId)
-                {
-                    destination.Items.Add(new ComboBoxItem { Content = option.Name, Tag = option.Id });
-                }
-            }
-
+            var destination = CreateDestinationProfileSelector();
             if (destination.Items.Count == 0)
             {
                 _owner!.ViewError = "Create another profile to copy or move mods.";
@@ -330,6 +317,25 @@ public sealed partial class ModsView : UserControl
                 }
             }
         }, move ? "Molly could not move the mod." : "Molly could not copy the mod.");
+    }
+
+    private ComboBox CreateDestinationProfileSelector()
+    {
+        var destination = new ComboBox
+        {
+            Header = "Destination profile",
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            PlaceholderText = "Choose a profile",
+        };
+        foreach (ModProfileOption option in ViewModel.Profiles)
+        {
+            if (option.Id != ViewModel.ActiveProfileId)
+            {
+                destination.Items.Add(new ComboBoxItem { Content = option.Name, Tag = option.Id });
+            }
+        }
+
+        return destination;
     }
 
     private async void ApplyProfile(object sender, RoutedEventArgs e) =>
@@ -394,18 +400,7 @@ public sealed partial class ModsView : UserControl
         bool running = ViewModel.IsGameRunning;
         bool canChangeInstallation = !busy && ViewModel.HasInstallation && !running && !gameActionPending;
 
-        AppliedState.Text = !ViewModel.IsApplied
-            ? "No Molly mods installed"
-            : string.IsNullOrEmpty(ViewModel.AppliedProfileName)
-                ? "Molly mods installed"
-                : $"Installed: {ViewModel.AppliedProfileName}";
-        ToolTipService.SetToolTip(AppliedState, AppliedState.Text);
-        GameActionText.Text = gameActionPending
-            ? running ? "Stopping…" : "Launching…"
-            : running ? "Stop game" : "Launch DRG";
-        GameActionIcon.Glyph = running ? "\uE71A" : "\uE768";
-        LaunchButton.Style = (Style)Application.Current.Resources[running ? "StopGameButtonStyle" : "MollyButtonStyle"];
-        AutomationProperties.SetName(LaunchButton, GameActionText.Text);
+        RefreshGameControls(gameActionPending, running);
         ProfileListHeading.Text = Sort == ProfileModSort.LoadOrder ? "Load order" : "Installed mods";
         ProfileCount.Text = _visibleMods.Length == mods.Count ? $"{enabledCount} enabled" : $"{_visibleMods.Length} of {mods.Count} shown";
         ProfileEmptyState.Visibility = ShowWhen(mods.Count == 0);
@@ -414,6 +409,32 @@ public sealed partial class ModsView : UserControl
         ApplyButton.IsEnabled = canChangeInstallation && enabledCount > 0;
         DisableButton.IsEnabled = canChangeInstallation && ViewModel.IsApplied;
         LaunchButton.IsEnabled = !busy && ViewModel.HasInstallation && !gameActionPending;
+        RefreshProfileControls(busy, hasCredentials, selectedIndex, mods);
+    }
+
+    private void RefreshGameControls(bool gameActionPending, bool running)
+    {
+        AppliedState.Text = ViewModel.IsApplied switch
+        {
+            false => "No Molly mods installed",
+            true when string.IsNullOrEmpty(ViewModel.AppliedProfileName) => "Molly mods installed",
+            _ => $"Installed: {ViewModel.AppliedProfileName}",
+        };
+        ToolTipService.SetToolTip(AppliedState, AppliedState.Text);
+        GameActionText.Text = (gameActionPending, running) switch
+        {
+            (true, true) => "Stopping…",
+            (true, false) => "Launching…",
+            (false, true) => "Stop game",
+            (false, false) => "Launch DRG",
+        };
+        GameActionIcon.Glyph = running ? "\uE71A" : "\uE768";
+        LaunchButton.Style = (Style)Application.Current.Resources[running ? "StopGameButtonStyle" : "MollyButtonStyle"];
+        AutomationProperties.SetName(LaunchButton, GameActionText.Text);
+    }
+
+    private void RefreshProfileControls(bool busy, bool hasCredentials, int selectedIndex, IReadOnlyList<ProfileMod> mods)
+    {
         ActiveProfileSelector.IsEnabled = !busy && ViewModel.Profiles.Count > 0;
         NewProfileButton.IsEnabled = !busy;
         ProfileFileButton.IsEnabled = !busy;

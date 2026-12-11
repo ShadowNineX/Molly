@@ -10,7 +10,6 @@ namespace Molly.Core.Integration;
 public sealed class DrgAssetRegistry
 {
     private const int FixedTagsVersion = 8;
-    private const int NameBatchOffset = 36;
     private const int NewRecordSize = 40;
     private const uint NumberFlag = 1U << 31;
     private static readonly Guid RegistryGuid = new("717f9ee7-493a-e9b0-3291-b3880781381b");
@@ -102,11 +101,11 @@ public sealed class DrgAssetRegistry
         if (root is null || root.ObjectName is null || root.ClassIndex is not { } classIndex)
             return;
 
-        string? assetClass = classIndex.IsImport()
-            ? classIndex.ToImport(package)?.ObjectName?.ToString()
-            : classIndex.IsExport() && classIndex.Index <= package.Exports.Count
-                ? classIndex.ToExport(package)?.ObjectName?.ToString()
-                : null;
+        string? assetClass = null;
+        if (classIndex.IsImport())
+            assetClass = classIndex.ToImport(package)?.ObjectName?.ToString();
+        else if (classIndex.IsExport() && classIndex.Index <= package.Exports.Count)
+            assetClass = classIndex.ToExport(package)?.ObjectName?.ToString();
 
         string assetName = root.ObjectName.ToString();
         if (string.IsNullOrEmpty(assetName) || string.IsNullOrEmpty(assetClass))

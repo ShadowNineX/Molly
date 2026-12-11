@@ -42,7 +42,7 @@ internal static class ModIoThumbnail
             var count = await stream.ReadAsync(block, cancellationToken).ConfigureAwait(false);
             if (count == 0) break;
             if (buffer.Length + count > MaximumSize) return null;
-            buffer.Write(block, 0, count);
+            await buffer.WriteAsync(block.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
         }
 
         var image = buffer.ToArray();

@@ -174,10 +174,7 @@ public sealed partial record SteamInstallation(string GamePakPath, string? Steam
         }
         finally
         {
-            foreach (var process in processes)
-            {
-                process.Dispose();
-            }
+            DisposeProcesses(processes);
         }
     }
 
@@ -196,18 +193,7 @@ public sealed partial record SteamInstallation(string GamePakPath, string? Steam
             {
                 try
                 {
-                    if (requestStop)
-                    {
-                        // Keep the process handle open from identification through the close request.
-                        _ = process.SafeHandle;
-                    }
-
-                    if (process.HasExited)
-                        continue;
-
-                    var executable = process.MainModule?.FileName
-                        ?? throw new InvalidOperationException("The process has no readable executable path.");
-                    if (!Path.GetFullPath(executable).Equals(gameExecutable, StringComparison.OrdinalIgnoreCase))
+                    if (!IdentifyGameProcess(process, gameExecutable, requestStop))
                         continue;
 
                     if (!requestStop || !process.HasExited && process.CloseMainWindow())
@@ -224,8 +210,7 @@ public sealed partial record SteamInstallation(string GamePakPath, string? Steam
         }
         finally
         {
-            foreach (var process in processes)
-                process.Dispose();
+            DisposeProcesses(processes);
         }
 
         if (cannotCloseWindow)
@@ -234,6 +219,23 @@ public sealed partial record SteamInstallation(string GamePakPath, string? Steam
             throw new InvalidOperationException("Molly could not verify the running Deep Rock Galactic process. Use the game window or Steam to close it.", inaccessible);
 
         return false;
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static bool IdentifyGameProcess(Process process, string gameExecutable, bool requestStop)
+    {
+        if (requestStop)
+        {
+            // Keep the process handle open from identification through the close request.
+            _ = process.SafeHandle;
+        }
+
+        if (process.HasExited)
+            return false;
+
+        var executable = process.MainModule?.FileName
+            ?? throw new InvalidOperationException("The process has no readable executable path.");
+        return Path.GetFullPath(executable).Equals(gameExecutable, StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool HasExited(Process process)
@@ -246,6 +248,12 @@ public sealed partial record SteamInstallation(string GamePakPath, string? Steam
         {
             return false;
         }
+    }
+
+    private static void DisposeProcesses(Process[] processes)
+    {
+        foreach (var process in processes)
+            process.Dispose();
     }
 
     [SupportedOSPlatform("windows")]

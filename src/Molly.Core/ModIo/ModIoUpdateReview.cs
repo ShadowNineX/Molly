@@ -24,7 +24,7 @@ public static class ModIoUpdateReview
 
         var updates = new List<ModIoUpdateCandidate>();
         var issues = new List<ModIoUpdateIssue>();
-        var reviewed = new Dictionary<long, (ModIoFile? File, string? Issue)>();
+        var reviewed = new Dictionary<long, ModFileReview>();
         string? globalIssue = null;
         foreach (var mod in mods.ToArray())
         {
@@ -49,23 +49,10 @@ public static class ModIoUpdateReview
                     continue;
                 }
 
-                try
-                {
-                    var remote = await getModAsync(modId, cancellationToken).ConfigureAwait(false);
-                    review = GetLiveFile(modId, remote);
-                }
-                catch (HttpRequestException exception)
-                {
-                    var issue = RequestIssue(exception.StatusCode);
-                    review = (null, issue);
-                    if (exception.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.TooManyRequests)
-                    {
-                        globalIssue = issue;
-                    }
-                }
-
+                review = await ReadReviewAsync(modId, getModAsync, cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 reviewed.Add(modId, review);
+                globalIssue = review.BlockingIssue;
             }
 
             if (review.Issue is not null)
@@ -82,20 +69,35 @@ public static class ModIoUpdateReview
         return new(updates.AsReadOnly(), issues.AsReadOnly());
     }
 
-    private static (ModIoFile? File, string? Issue) GetLiveFile(long modId, ModIoMod mod)
+    private static async Task<ModFileReview> ReadReviewAsync(long modId,
+        Func<long, CancellationToken, Task<ModIoMod>> getModAsync, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var remote = await getModAsync(modId, cancellationToken).ConfigureAwait(false);
+            return GetLiveFile(modId, remote);
+        }
+        catch (HttpRequestException exception)
+        {
+            return new(null, RequestIssue(exception.StatusCode),
+                StopsRequests: exception.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.TooManyRequests);
+        }
+    }
+
+    private static ModFileReview GetLiveFile(long modId, ModIoMod mod)
     {
         if (mod.Id != modId)
         {
-            return (null, "mod.io returned a different mod than Molly requested.");
+            return new(null, "mod.io returned a different mod than Molly requested.");
         }
 
         if (mod.LatestFileId is not > 0)
         {
-            return (null, "This mod has no published Windows file on mod.io.");
+            return new(null, "This mod has no published Windows file on mod.io.");
         }
 
         // The catalog result has no filename or size. Resolving the selected ID supplies both.
-        return (new ModIoFile(mod.LatestFileId.Value, mod.Name, mod.Version, null), null);
+        return new(new ModIoFile(mod.LatestFileId.Value, mod.Name, mod.Version, null), null);
     }
 
     private static bool IsEarlierNumericVersion(string? liveVersion, string? installedVersion)
@@ -123,4 +125,9 @@ public static class ModIoUpdateReview
         HttpStatusCode.TooManyRequests => "mod.io is rate limiting update checks. Try again later.",
         _ => "Molly could not check this mod on mod.io. Try again later.",
     };
+
+    private readonly record struct ModFileReview(ModIoFile? File, string? Issue, bool StopsRequests = false)
+    {
+        public string? BlockingIssue => StopsRequests ? Issue : null;
+    }
 }

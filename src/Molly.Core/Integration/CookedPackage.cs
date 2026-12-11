@@ -5,6 +5,9 @@ namespace Molly.Core.Integration;
 
 internal static class CookedPackage
 {
+    public const string AssetExtension = ".uasset";
+    public const string ExportsExtension = ".uexp";
+
     public static UAsset Read(byte[] header, byte[]? exports)
     {
         using var joined = new MemoryStream(checked(header.Length + (exports?.Length ?? 0)));

@@ -99,16 +99,45 @@ public sealed partial class CatalogView : UserControl
         CatalogSectionTitle.Visibility = ShowWhen(_catalogLoaded && entries.Count > 0);
         CatalogCredentialsButton.Visibility = ShowWhen(needsKey);
         CatalogCredentialsButton.IsEnabled = !busy;
-        CatalogFeedback.Text = searching ? _rateLimitMessage ?? (_loadingNextPage ? "Loading more mods…" : "Loading mods…")
-            : _nextPageFailed && !needsKey ? "Could not load the next mods."
-            : _catalogFailed && !needsKey ? "Could not load mod.io. Try Search again." : string.Empty;
+        RefreshCatalogFeedback(searching, needsKey, entries.Count);
+        RefreshCatalogActions(busy, searching, needsKey);
+
+        if (hasCredentials && !busy && !_requestedLiveCatalog && Visibility == Visibility.Visible)
+        {
+            _requestedLiveCatalog = DispatcherQueue.TryEnqueue(StartInitialBrowse);
+        }
+        QueueNextPage();
+    }
+
+    private void RefreshCatalogFeedback(bool searching, bool needsKey, int entryCount)
+    {
+        CatalogFeedback.Text = searching switch
+        {
+            true => _rateLimitMessage ?? (_loadingNextPage ? "Loading more mods…" : "Loading mods…"),
+            false when needsKey => string.Empty,
+            false when _nextPageFailed => "Could not load the next mods.",
+            false when _catalogFailed => "Could not load mod.io. Try Search again.",
+            _ => string.Empty,
+        };
         CatalogFeedback.Visibility = ShowWhen(CatalogFeedback.Text.Length > 0);
-        CatalogEmptyState.Visibility = ShowWhen(!searching && (needsKey || entries.Count == 0));
-        CatalogEmptyTitle.Text = needsKey ? "Connect to mod.io" : _catalogFailed ? "Mods could not load" : "No matching mods";
-        CatalogEmptyHint.Text = _catalogAuthRejected
-            ? "mod.io rejected the saved key or token. Enter a valid API key to try again."
-            : needsKey ? "Enter an API key to browse and search mods. You can also use a read-only OAuth token from Settings."
-            : _catalogFailed ? "Check your connection, then try Search again." : "Try another search or choose a different category.";
+        CatalogEmptyState.Visibility = ShowWhen(!searching && (needsKey || entryCount == 0));
+        CatalogEmptyTitle.Text = needsKey switch
+        {
+            true => "Connect to mod.io",
+            false when _catalogFailed => "Mods could not load",
+            _ => "No matching mods",
+        };
+        CatalogEmptyHint.Text = needsKey switch
+        {
+            true when _catalogAuthRejected => "mod.io rejected the saved key or token. Enter a valid API key to try again.",
+            true => "Enter an API key to browse and search mods. You can also use a read-only OAuth token from Settings.",
+            false when _catalogFailed => "Check your connection, then try Search again.",
+            _ => "Try another search or choose a different category.",
+        };
+    }
+
+    private void RefreshCatalogActions(bool busy, bool searching, bool needsKey)
+    {
         ClearCatalogButton.Visibility = ShowWhen(!needsKey && !_catalogFailed);
         ClearCatalogButton.Content = CatalogSearchInput.Text.Length > 0 ? "Clear search" : "Show all mods";
         RetryCatalogPageButton.Visibility = ShowWhen(!needsKey && _nextPageFailed);
@@ -122,12 +151,6 @@ public sealed partial class CatalogView : UserControl
         SandboxCategoryButton.IsEnabled = !busy && !needsKey;
         CatalogList.Visibility = ShowWhen(!needsKey);
         CatalogList.IsEnabled = !busy;
-
-        if (hasCredentials && !busy && !_requestedLiveCatalog && Visibility == Visibility.Visible)
-        {
-            _requestedLiveCatalog = DispatcherQueue.TryEnqueue(StartInitialBrowse);
-        }
-        QueueNextPage();
     }
 
     internal void UpdateViewport(double width, double gutter, bool shortViewport)
@@ -328,12 +351,7 @@ public sealed partial class CatalogView : UserControl
         var category = _approvalCategory;
         if (!loadMore)
         {
-            _nextCatalogOffset = null;
-            if (query.Length == 0 && _defaultCatalog is { } cached && cached.Sort == sort && cached.Category == category)
-            {
-                ReplaceCatalogEntries(cached.Entries);
-                _nextCatalogOffset = cached.NextOffset;
-            }
+            RestoreDefaultCatalog(query, sort, category);
         }
 
         CancelCatalogRequest();
@@ -359,16 +377,14 @@ public sealed partial class CatalogView : UserControl
             request.Token.ThrowIfCancellationRequested();
             ApplyCatalogPage(page, query, sort, category, loadMore);
         }
-        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (request.IsCancellationRequested)
+        {
+            // A newer search or leaving the catalog cancels this request.
+        }
         catch (Exception exception) when (exception is HttpRequestException or JsonException or IOException or
             UnauthorizedAccessException or InvalidOperationException or OperationCanceledException)
         {
-            if (!request.IsCancellationRequested)
-            {
-                _catalogFailed = !loadMore;
-                _nextPageFailed = loadMore;
-                _catalogAuthRejected = exception is ModIoException { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden };
-            }
+            RecordCatalogRequestFailure(exception, request, loadMore);
         }
         finally
         {
@@ -378,6 +394,25 @@ public sealed partial class CatalogView : UserControl
                 _rateLimitMessage = null;
                 owner.RefreshControls();
             }
+        }
+    }
+
+    private void RecordCatalogRequestFailure(Exception exception, CancellationTokenSource request, bool loadMore)
+    {
+        if (request.IsCancellationRequested) return;
+
+        _catalogFailed = !loadMore;
+        _nextPageFailed = loadMore;
+        _catalogAuthRejected = exception is ModIoException { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden };
+    }
+
+    private void RestoreDefaultCatalog(string query, ModIoCatalogSort sort, ModIoApprovalCategory category)
+    {
+        _nextCatalogOffset = null;
+        if (query.Length == 0 && _defaultCatalog is { } cached && cached.Sort == sort && cached.Category == category)
+        {
+            ReplaceCatalogEntries(cached.Entries);
+            _nextCatalogOffset = cached.NextOffset;
         }
     }
 

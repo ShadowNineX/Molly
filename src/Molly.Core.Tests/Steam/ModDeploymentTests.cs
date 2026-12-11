@@ -48,45 +48,46 @@ public sealed class ModDeploymentTests : IDisposable
     public async Task ReplacingAndDisablingOwnedArchivePreservesStockAndPlayerSaves()
     {
         var cancellation = TestContext.Current.CancellationToken;
-        var first = Stage("first.pak", "first profile");
-        var second = Stage("second.pak", "second profile");
-        var settingsBytes = File.ReadAllBytes(_settingsPath);
+        var first = await StageAsync("first.pak", "first profile", cancellation);
+        var second = await StageAsync("second.pak", "second profile", cancellation);
+        var settingsBytes = await File.ReadAllBytesAsync(_settingsPath, cancellation);
 
         await _deployment.ApplyAsync(_installation, first, cancellation);
         Assert.True(_deployment.IsApplied(_installation));
-        Assert.Equal("first profile", File.ReadAllText(DeployedPak));
+        Assert.Equal("first profile", await File.ReadAllTextAsync(DeployedPak, cancellation));
         await _deployment.ApplyAsync(_installation, second, cancellation);
-        Assert.Equal("second profile", File.ReadAllText(DeployedPak));
-        Assert.Contains("LocalGameServerName=[MODDED] Solo rig", File.ReadAllText(_settingsPath), StringComparison.Ordinal);
+        Assert.Equal("second profile", await File.ReadAllTextAsync(DeployedPak, cancellation));
+        Assert.Contains("LocalGameServerName=[MODDED] Solo rig", await File.ReadAllTextAsync(_settingsPath, cancellation), StringComparison.Ordinal);
 
         await _deployment.DisableAsync(_installation, cancellation);
 
         Assert.False(_deployment.IsApplied(_installation));
         Assert.False(File.Exists(DeployedPak));
-        Assert.Equal(settingsBytes, File.ReadAllBytes(_settingsPath));
-        AssertProtectedFiles();
+        Assert.Equal(settingsBytes, await File.ReadAllBytesAsync(_settingsPath, cancellation));
+        await AssertProtectedFilesAsync(cancellation);
     }
 
     [Fact]
     public async Task SwitchingToVerifiedOnlyKeepsTheEditedNameAndLaunchesWithMods()
     {
         var cancellation = TestContext.Current.CancellationToken;
-        var tagged = Stage("tagged.pak", "tagged profile");
-        var verified = Stage("verified.pak", "verified profile");
+        var tagged = await StageAsync("tagged.pak", "tagged profile", cancellation);
+        var verified = await StageAsync("verified.pak", "verified profile", cancellation);
         var edited = OriginalSettings.Replace("Solo rig", "New name", StringComparison.Ordinal);
         await _deployment.ApplyAsync(_installation, tagged, cancellation);
-        File.WriteAllText(_settingsPath, edited.Replace("New name", "[MODDED] New name", StringComparison.Ordinal), Encoding.Unicode);
+        await File.WriteAllTextAsync(_settingsPath, edited.Replace("New name", "[MODDED] New name", StringComparison.Ordinal),
+            Encoding.Unicode, cancellation);
 
         await _deployment.ApplyAsync(_installation, verified, verifiedOnly: true, cancellation);
 
         var reopened = new ModDeployment(_dataDirectory, static () => { });
         Assert.True(reopened.PrepareLaunch(_installation));
-        Assert.Equal(edited, File.ReadAllText(_settingsPath));
-        Assert.Equal("verified profile", File.ReadAllText(DeployedPak));
+        Assert.Equal(edited, await File.ReadAllTextAsync(_settingsPath, cancellation));
+        Assert.Equal("verified profile", await File.ReadAllTextAsync(DeployedPak, cancellation));
         await reopened.ApplyAsync(_installation, tagged, cancellation);
         Assert.True(reopened.PrepareLaunch(_installation));
-        Assert.Contains("LocalGameServerName=[MODDED] New name", File.ReadAllText(_settingsPath), StringComparison.Ordinal);
-        AssertProtectedFiles();
+        Assert.Contains("LocalGameServerName=[MODDED] New name", await File.ReadAllTextAsync(_settingsPath, cancellation), StringComparison.Ordinal);
+        await AssertProtectedFilesAsync(cancellation);
     }
 
     [Theory]
@@ -95,11 +96,13 @@ public sealed class ModDeploymentTests : IDisposable
     public async Task LaunchUsesTheTagPolicyOfTheArchiveThatActuallyReachedTheGame(bool swapped)
     {
         var cancellation = TestContext.Current.CancellationToken;
-        var tagged = Stage("tagged.pak", "tagged profile");
-        var verified = Stage("verified.pak", "verified profile");
+        var tagged = await StageAsync("tagged.pak", "tagged profile", cancellation);
+        var verified = await StageAsync("verified.pak", "verified profile", cancellation);
         await _deployment.ApplyAsync(_installation, tagged, cancellation);
         var transaction = Guid.NewGuid().ToString("N");
-        WriteJournal(new DeploymentState(Hash(tagged), Hash(verified), transaction, PendingVerifiedOnly: true));
+        var journal = new DeploymentState(await HashAsync(tagged, cancellation), await HashAsync(verified, cancellation),
+            transaction, PendingVerifiedOnly: true);
+        await WriteJournalAsync(journal, cancellation);
         if (swapped)
         {
             File.Move(DeployedPak, Path.Combine(_pakDirectory, $".molly-{transaction}.previous.tmp"));
@@ -107,8 +110,9 @@ public sealed class ModDeploymentTests : IDisposable
         }
 
         Assert.True(_deployment.PrepareLaunch(_installation));
-        Assert.Equal(!swapped, File.ReadAllText(_settingsPath).Contains("[MODDED]", StringComparison.Ordinal));
-        AssertProtectedFiles();
+        var settings = await File.ReadAllTextAsync(_settingsPath, cancellation);
+        Assert.Equal(!swapped, settings.Contains("[MODDED]", StringComparison.Ordinal));
+        await AssertProtectedFilesAsync(cancellation);
     }
 
     [Theory]
@@ -117,26 +121,26 @@ public sealed class ModDeploymentTests : IDisposable
     public async Task RefusesToApplyOverOrDisableAnUnownedPak(bool replacesOwnedFile)
     {
         var cancellation = TestContext.Current.CancellationToken;
-        var first = Stage("first.pak", "first profile");
+        var first = await StageAsync("first.pak", "first profile", cancellation);
         if (replacesOwnedFile) await _deployment.ApplyAsync(_installation, first, cancellation);
-        File.WriteAllText(DeployedPak, "another manager's bytes");
-        var settingsBytes = File.ReadAllBytes(_settingsPath);
+        await File.WriteAllTextAsync(DeployedPak, "another manager's bytes", cancellation);
+        var settingsBytes = await File.ReadAllBytesAsync(_settingsPath, cancellation);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => _deployment.ApplyAsync(_installation, first, cancellation));
         await Assert.ThrowsAsync<InvalidOperationException>(() => _deployment.DisableAsync(_installation, cancellation));
 
         Assert.False(_deployment.IsApplied(_installation));
-        Assert.Equal("another manager's bytes", File.ReadAllText(DeployedPak));
-        Assert.Equal(settingsBytes, File.ReadAllBytes(_settingsPath));
-        AssertProtectedFiles();
+        Assert.Equal("another manager's bytes", await File.ReadAllTextAsync(DeployedPak, cancellation));
+        Assert.Equal(settingsBytes, await File.ReadAllBytesAsync(_settingsPath, cancellation));
+        await AssertProtectedFilesAsync(cancellation);
     }
 
     [Fact]
     public async Task GameStartingBeforeSwapLeavesOldPakIntactAndAllowsRetry()
     {
         var cancellation = TestContext.Current.CancellationToken;
-        var first = Stage("first.pak", "first profile");
-        var second = Stage("second.pak", "second profile");
+        var first = await StageAsync("first.pak", "first profile", cancellation);
+        var second = await StageAsync("second.pak", "second profile", cancellation);
         await _deployment.ApplyAsync(_installation, first, cancellation);
         int checks = 0;
         var interrupted = new ModDeployment(_dataDirectory, () =>
@@ -148,16 +152,17 @@ public sealed class ModDeploymentTests : IDisposable
             () => interrupted.ApplyAsync(_installation, second, cancellation));
 
         Assert.Equal("Fixture game started before the swap.", error.Message);
-        Assert.Equal("first profile", File.ReadAllText(DeployedPak));
+        Assert.Equal("first profile", await File.ReadAllTextAsync(DeployedPak, cancellation));
         Assert.True(_deployment.IsApplied(_installation));
-        Assert.Equal(Hash(second), ReadJournal().PendingHash);
+        var secondHash = await HashAsync(second, cancellation);
+        Assert.Equal(secondHash, (await ReadJournalAsync(cancellation)).PendingHash);
 
         await _deployment.ApplyAsync(_installation, second, cancellation);
 
-        Assert.Equal("second profile", File.ReadAllText(DeployedPak));
-        Assert.Equal(new DeploymentState(Hash(second)), ReadJournal());
+        Assert.Equal("second profile", await File.ReadAllTextAsync(DeployedPak, cancellation));
+        Assert.Equal(new DeploymentState(secondHash), await ReadJournalAsync(cancellation));
         Assert.Empty(Directory.GetFiles(_pakDirectory, ".molly-*.tmp"));
-        AssertProtectedFiles();
+        await AssertProtectedFilesAsync(cancellation);
     }
 
     [Theory]
@@ -166,15 +171,16 @@ public sealed class ModDeploymentTests : IDisposable
     public async Task DisableRecoversAPendingSwapWithoutRemovingAnUnownedFile(bool capturedForeignPak)
     {
         var cancellation = TestContext.Current.CancellationToken;
-        var first = Stage("first.pak", "first profile");
-        var second = Stage("second.pak", "second profile");
+        var first = await StageAsync("first.pak", "first profile", cancellation);
+        var second = await StageAsync("second.pak", "second profile", cancellation);
         await _deployment.ApplyAsync(_installation, first, cancellation);
         var transaction = Guid.NewGuid().ToString("N");
-        WriteJournal(new DeploymentState(Hash(first), Hash(second), transaction));
+        await WriteJournalAsync(new DeploymentState(await HashAsync(first, cancellation), await HashAsync(second, cancellation),
+            transaction), cancellation);
         var backup = Path.Combine(_pakDirectory, $".molly-{transaction}.previous.tmp");
-        var settingsBytes = File.ReadAllBytes(_settingsPath);
+        var settingsBytes = await File.ReadAllBytesAsync(_settingsPath, cancellation);
 
-        if (capturedForeignPak) File.WriteAllText(DeployedPak, "foreign update arrived during swap");
+        if (capturedForeignPak) await File.WriteAllTextAsync(DeployedPak, "foreign update arrived during swap", cancellation);
         File.Move(DeployedPak, backup);
         File.Copy(second, DeployedPak);
 
@@ -182,42 +188,45 @@ public sealed class ModDeploymentTests : IDisposable
         if (capturedForeignPak)
         {
             await Assert.ThrowsAsync<InvalidOperationException>(() => _deployment.DisableAsync(_installation, cancellation));
-            Assert.Equal("foreign update arrived during swap", File.ReadAllText(DeployedPak));
-            Assert.Equal(settingsBytes, File.ReadAllBytes(_settingsPath));
+            Assert.Equal("foreign update arrived during swap", await File.ReadAllTextAsync(DeployedPak, cancellation));
+            Assert.Equal(settingsBytes, await File.ReadAllBytesAsync(_settingsPath, cancellation));
         }
         else
         {
             await _deployment.DisableAsync(_installation, cancellation);
             Assert.False(File.Exists(DeployedPak));
-            Assert.Equal(OriginalSettings, File.ReadAllText(_settingsPath));
+            Assert.Equal(OriginalSettings, await File.ReadAllTextAsync(_settingsPath, cancellation));
         }
 
         Assert.False(_deployment.IsApplied(_installation));
-        Assert.Equal(new DeploymentState(), ReadJournal());
+        Assert.Equal(new DeploymentState(), await ReadJournalAsync(cancellation));
         Assert.False(File.Exists(backup));
-        AssertProtectedFiles();
+        await AssertProtectedFilesAsync(cancellation);
     }
 
-    private string Stage(string name, string content)
+    private async Task<string> StageAsync(string name, string content, CancellationToken cancellationToken)
     {
         var path = Path.Combine(_root.FullName, name);
-        File.WriteAllText(path, content);
+        await File.WriteAllTextAsync(path, content, cancellationToken);
         return path;
     }
 
-    private static string Hash(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
+    private static async Task<string> HashAsync(string path, CancellationToken cancellationToken) =>
+        Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(path, cancellationToken)));
 
-    private DeploymentState ReadJournal() =>
-        JsonSerializer.Deserialize(File.ReadAllBytes(JournalPath), DeploymentJsonContext.Default.DeploymentState)!;
+    private async Task<DeploymentState> ReadJournalAsync(CancellationToken cancellationToken) =>
+        JsonSerializer.Deserialize(await File.ReadAllBytesAsync(JournalPath, cancellationToken),
+            DeploymentJsonContext.Default.DeploymentState)!;
 
-    private void WriteJournal(DeploymentState state) =>
-        File.WriteAllBytes(JournalPath, JsonSerializer.SerializeToUtf8Bytes(state, DeploymentJsonContext.Default.DeploymentState));
+    private Task WriteJournalAsync(DeploymentState state, CancellationToken cancellationToken) =>
+        File.WriteAllBytesAsync(JournalPath, JsonSerializer.SerializeToUtf8Bytes(state, DeploymentJsonContext.Default.DeploymentState),
+            cancellationToken);
 
-    private void AssertProtectedFiles()
+    private async Task AssertProtectedFilesAsync(CancellationToken cancellationToken)
     {
-        Assert.Equal(new byte[] { 1, 21, 33, 54 }, File.ReadAllBytes(_installation.GamePakPath));
-        Assert.Equal(new byte[] { 8, 37, 45, 70 }, File.ReadAllBytes(_savePath));
-        Assert.Equal(new byte[] { 19, 47, 21 }, File.ReadAllBytes(_unrelatedPak));
+        Assert.Equal(new byte[] { 1, 21, 33, 54 }, await File.ReadAllBytesAsync(_installation.GamePakPath, cancellationToken));
+        Assert.Equal(new byte[] { 8, 37, 45, 70 }, await File.ReadAllBytesAsync(_savePath, cancellationToken));
+        Assert.Equal(new byte[] { 19, 47, 21 }, await File.ReadAllBytesAsync(_unrelatedPak, cancellationToken));
     }
 
     public void Dispose() => _root.Delete(recursive: true);

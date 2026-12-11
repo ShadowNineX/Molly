@@ -45,6 +45,14 @@ internal static class SteamLobbyProbe
             return Error("Steamworks initialized, but Steam did not identify a current DRG lobby. Host a non-public test lobby or provide its Steam lobby ID.");
         }
 
+        var snapshot = await WaitForLobbyDataAsync(steam, lobby);
+        return snapshot is null
+            ? Error("Steam did not expose DRG metadata for that lobby. Check its ID and visibility.")
+            : await ShowAsync(snapshot);
+    }
+
+    private static async Task<SteamLobbySnapshot?> WaitForLobbyDataAsync(ISteamLobbyData steam, ulong lobby)
+    {
         _ = steam.RequestLobbyData(lobby);
         using var timer = new PeriodicTimer(PollInterval);
         for (int attempt = 0; attempt < 32; attempt++)
@@ -53,11 +61,11 @@ internal static class SteamLobbyProbe
             _ = steam.GetLocalGame(); // Runs Steam's callback pump.
             if (SteamLobbyInspection.Read(steam, lobby) is { } snapshot)
             {
-                return await ShowAsync(snapshot);
+                return snapshot;
             }
         }
 
-        return Error("Steam did not expose DRG metadata for that lobby. Check its ID and visibility.");
+        return null;
     }
 
     private static async Task<int> ShowAsync(SteamLobbySnapshot snapshot)

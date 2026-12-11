@@ -4,6 +4,10 @@ namespace Molly.Core.ModIo;
 
 internal readonly record struct ModIoLink(string Slug, long? ModId, long? FileId)
 {
+    private static readonly Uri Site = new UriBuilder(Uri.UriSchemeHttps, "mod.io").Uri;
+
+    public static string ModPageUrl(string slug) => new Uri(Site, $"g/drg/m/{slug}").AbsoluteUri;
+
     public static ModIoLink Parse(string input)
     {
         ArgumentNullException.ThrowIfNull(input);

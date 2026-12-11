@@ -173,9 +173,12 @@ public sealed partial class SettingsView : UserControl
         try
         {
             _pendingUpdate = await _installer.CheckAsync(check.Token);
-            _updateStatus = _pendingUpdate is { } update
-                ? $"Molly {DisplayVersion(update.Version)} is available."
-                : automatically ? null : "No newer Molly release found.";
+            _updateStatus = (_pendingUpdate, automatically) switch
+            {
+                ({ } update, _) => $"Molly {DisplayVersion(update.Version)} is available.",
+                (null, false) => "No newer Molly release found.",
+                _ => null,
+            };
         }
         catch (OperationCanceledException) when (check.IsCancellationRequested)
         {

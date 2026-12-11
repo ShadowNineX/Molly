@@ -119,9 +119,12 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         var destination = result.Collection.Profiles.Single(profile => profile.Id == destinationId);
         await SaveCollectionAsync(result.Collection);
         var selection = result.SelectedCount == 1 ? "mod" : $"{result.SelectedCount} mods";
-        Status = move
-            ? $"Moved {selection} to {destination.Name}."
-            : result.AddedCount == 0 ? $"Already present in {destination.Name}." : $"Copied {selection} to {destination.Name}.";
+        Status = move switch
+        {
+            true => $"Moved {selection} to {destination.Name}.",
+            false when result.AddedCount == 0 => $"Already present in {destination.Name}.",
+            _ => $"Copied {selection} to {destination.Name}.",
+        };
     });
 
     public Task ImportLocalAsync(IEnumerable<string> paths) => RunAsync(async () =>
@@ -140,7 +143,8 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         }
 
         await SaveProfileAsync(CurrentProfile with { Mods = mods });
-        Status = added == 0 ? "Those archives are already in the profile." : $"Added {added} local {(added == 1 ? "mod" : "mods")}.";
+        var modLabel = added == 1 ? "mod" : "mods";
+        Status = added == 0 ? "Those archives are already in the profile." : $"Added {added} local {modLabel}.";
     });
 
     public Task AddLinkAsync(string url) => RunAsync(async () =>
@@ -258,8 +262,9 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
             {
                 AppliedProfile = new AppliedModProfile(installation.GamePakPath, snapshot.Name)
             });
+            var modLabel = result.ModCount == 1 ? "mod" : "mods";
             Status = result.Warnings.Count == 0
-                ? $"Applied {result.ModCount} {(result.ModCount == 1 ? "mod" : "mods")} to Steam."
+                ? $"Applied {result.ModCount} {modLabel} to Steam."
                 : $"Applied {result.ModCount} mods. {result.Warnings[0]}";
         }
         finally
@@ -385,7 +390,10 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
     private static async Task FinishLobbyReportingAsync(Task worker, CancellationTokenSource cancellation)
     {
         try { await worker.ConfigureAwait(false); }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            // Stopping the lobby reporting worker cancels its pending wait.
+        }
         finally { cancellation.Dispose(); }
     }
 
@@ -402,8 +410,12 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
     {
         var oauth = await _credentials.ReadAsync(ModIoCredentialKind.OAuthToken);
         var apiKey = await _credentials.ReadAsync(ModIoCredentialKind.ApiKey);
-        var client = apiKey is not null ? new ModIoClient(apiKey, oauth) : oauth is not null ? new ModIoClient(oauth)
-            : throw new InvalidOperationException("Add a mod.io OAuth token or API key in Settings first.");
+        var client = (apiKey, oauth) switch
+        {
+            ({ } key, _) => new ModIoClient(key, oauth),
+            (null, { } token) => new ModIoClient(token),
+            _ => throw new InvalidOperationException("Add a mod.io OAuth token or API key in Settings first."),
+        };
         client.RateLimitProgress = rateLimitProgress ?? new Progress<TimeSpan>(wait =>
         {
             if (IsBusy) Status = $"mod.io request limit reached. Retrying in {Math.Ceiling(wait.TotalSeconds):N0} s…";
@@ -417,9 +429,12 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         var mods = CurrentProfile.Mods.ToList();
         var downloaded = await PrepareSelectionAsync(client, selection, mods, savePendingDownload, onFailure);
         await SaveProfileAsync(CurrentProfile with { Mods = mods });
-        Status = !downloaded ? "Selection saved. Add a read-only OAuth token in Settings, then apply the profile."
-            : string.IsNullOrWhiteSpace(selection.File.Version) ? $"{selection.Mod.Name} is in the profile."
-            : $"{selection.Mod.Name} {selection.File.Version} is in the profile.";
+        Status = downloaded switch
+        {
+            false => "Selection saved. Add a read-only OAuth token in Settings, then apply the profile.",
+            true when string.IsNullOrWhiteSpace(selection.File.Version) => $"{selection.Mod.Name} is in the profile.",
+            _ => $"{selection.Mod.Name} {selection.File.Version} is in the profile.",
+        };
     }
 
     private async Task<bool> PrepareSelectionAsync(ModIoClient client, ModIoResolvedMod selection,
@@ -450,42 +465,50 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         pending.Enqueue(selection);
         while (pending.TryDequeue(out var resolved))
         {
-            var index = mods.FindIndex(mod => mod.ModIoId == resolved.Mod.Id);
-            Status = $"Preparing {resolved.Mod.Name}…";
-            var path = RemoteCachePath(resolved);
-            var existing = index < 0 ? null : mods[index];
-            var enabled = preserveDisabledDependencies && existing is not null
-                ? existing.Enabled
-                : enableSelection || existing?.Enabled == true;
-            var entry = new ProfileMod(existing?.Id ?? Guid.NewGuid(), resolved.Mod.Name, path, enabled,
-                resolved.Mod.Id, resolved.File.Id, resolved.File.Version, resolved.Mod.ProfileUrl,
-                resolved.DependencyIds.ToArray(), resolved.Mod.ApprovalCategory);
-            if (index < 0) mods.Add(entry);
-            else mods[index] = entry;
-
-            downloads.TryAdd(path, resolved);
+            var entry = UpdatePlannedMod(resolved, mods, enableSelection, preserveDisabledDependencies);
+            downloads.TryAdd(entry.ArchivePath, resolved);
 
             foreach (var id in resolved.DependencyIds)
             {
                 if (!scheduled.Add(id)) continue;
-                var dependency = mods.FindIndex(mod => mod.ModIoId == id);
-                if (dependency < 0 || ((!preserveDisabledDependencies || mods[dependency].Enabled) &&
-                    !downloads.ContainsKey(mods[dependency].ArchivePath) && !File.Exists(mods[dependency].ArchivePath)))
+                var dependency = mods.FirstOrDefault(mod => mod.ModIoId == id);
+                if (NeedsDependencyDownload(dependency, downloads, preserveDisabledDependencies))
                 {
-                    pending.Enqueue(await client.ResolveAsync(id, dependency < 0 ? null : mods[dependency].ModIoFileId));
+                    pending.Enqueue(await client.ResolveAsync(id, dependency?.ModIoFileId));
                 }
             }
         }
 
-        if (!preserveDisabledDependencies)
+        if (preserveDisabledDependencies) return;
+        foreach (var mod in mods.ToArray())
         {
-            foreach (var mod in mods.ToArray())
-            {
-                if (mod.Enabled && mod.ModIoId is long id && scheduled.Contains(id))
-                    EnableKnownDependencies(mods, mod);
-            }
+            if (mod.Enabled && mod.ModIoId is long id && scheduled.Contains(id))
+                EnableKnownDependencies(mods, mod);
         }
     }
+
+    private ProfileMod UpdatePlannedMod(ModIoResolvedMod resolved, List<ProfileMod> mods, bool enableSelection,
+        bool preserveDisabledDependencies)
+    {
+        var index = mods.FindIndex(mod => mod.ModIoId == resolved.Mod.Id);
+        Status = $"Preparing {resolved.Mod.Name}…";
+        var path = RemoteCachePath(resolved);
+        var existing = index < 0 ? null : mods[index];
+        var enabled = preserveDisabledDependencies && existing is not null
+            ? existing.Enabled
+            : enableSelection || existing?.Enabled == true;
+        var entry = new ProfileMod(existing?.Id ?? Guid.NewGuid(), resolved.Mod.Name, path, enabled,
+            resolved.Mod.Id, resolved.File.Id, resolved.File.Version, resolved.Mod.ProfileUrl,
+            resolved.DependencyIds.ToArray(), resolved.Mod.ApprovalCategory);
+        if (index < 0) mods.Add(entry);
+        else mods[index] = entry;
+        return entry;
+    }
+
+    private static bool NeedsDependencyDownload(ProfileMod? dependency, Dictionary<string, ModIoResolvedMod> downloads,
+        bool preserveDisabledDependencies) =>
+        dependency is null || ((!preserveDisabledDependencies || dependency.Enabled) &&
+            !downloads.ContainsKey(dependency.ArchivePath) && !File.Exists(dependency.ArchivePath));
 
     private async Task CompletePendingDownloadsAsync()
     {

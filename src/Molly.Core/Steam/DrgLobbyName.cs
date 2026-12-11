@@ -8,6 +8,7 @@ internal static partial class DrgLobbyName
 {
     internal const string Prefix = "[MODDED]";
     private const string Section = "/Script/FSD.FSDGameUserSettings";
+    private const string SectionGroup = "section";
     private const string NameKey = "LocalGameServerName";
     private const string FilteredNameKey = "LocalGameServerNameFiltered";
 
@@ -22,9 +23,9 @@ internal static partial class DrgLobbyName
         var (original, encoding) = ReadSettings(path);
         var name = FindSetting(original, NameKey)?.Groups["value"].Value;
         var filtered = FindSetting(original, FilteredNameKey)?.Groups["value"].Value;
-        var text = original;
         if (applied)
         {
+            var text = original;
             var next = new LobbyNameReceipt(Own(name, saved?.Name), Own(filtered, saved?.FilteredName),
                 saved?.AddedSection ?? FindHeading(original) is null, saved?.CreatedFile ?? !File.Exists(path));
             if (next != saved && (next.Name is not null || next.FilteredName is not null))
@@ -40,6 +41,14 @@ internal static partial class DrgLobbyName
             return;
         }
 
+        RestoreSettings(path, original, encoding, name, filtered, saved);
+        File.Delete(receiptPath);
+    }
+
+    private static void RestoreSettings(string path, string original, Encoding encoding, string? name,
+        string? filtered, LobbyNameReceipt? saved)
+    {
+        var text = original;
         if (saved?.Name is { } ownedName && HasTag(name))
             text = SetSetting(text, NameKey, RestoreName(name!, ownedName));
         if (saved?.FilteredName is { } ownedFiltered && HasTag(filtered))
@@ -49,7 +58,6 @@ internal static partial class DrgLobbyName
             File.Delete(path);
         else
             WriteIfChanged(path, original, text, encoding);
-        File.Delete(receiptPath);
     }
 
     private static LobbyNameValue? Own(string? current, LobbyNameValue? saved)
@@ -93,8 +101,8 @@ internal static partial class DrgLobbyName
         var section = "";
         foreach (Match line in SettingLines().Matches(text))
         {
-            if (line.Groups["section"].Success)
-                section = line.Groups["section"].Value.Trim();
+            if (line.Groups[SectionGroup].Success)
+                section = line.Groups[SectionGroup].Value.Trim();
             else if (section.Equals(Section, StringComparison.OrdinalIgnoreCase) &&
                 line.Groups["key"].Value.Trim().Equals(key, StringComparison.OrdinalIgnoreCase))
                 yield return line;
@@ -126,13 +134,13 @@ internal static partial class DrgLobbyName
     }
 
     private static Match? FindHeading(string text) => SettingLines().Matches(text).LastOrDefault(line =>
-        line.Groups["section"].Value.Trim().Equals(Section, StringComparison.OrdinalIgnoreCase));
+        line.Groups[SectionGroup].Value.Trim().Equals(Section, StringComparison.OrdinalIgnoreCase));
 
     private static string RemoveEmptySection(string text)
     {
         if (FindHeading(text) is not { } heading) return text;
         var begin = heading.Index + heading.Length;
-        var end = SettingLines().Matches(text).FirstOrDefault(line => line.Index >= begin && line.Groups["section"].Success)
+        var end = SettingLines().Matches(text).FirstOrDefault(line => line.Index >= begin && line.Groups[SectionGroup].Success)
             ?.Index ?? text.Length;
         return text.AsSpan(begin, end - begin).Trim().IsEmpty ? text.Remove(heading.Index, end - heading.Index) : text;
     }

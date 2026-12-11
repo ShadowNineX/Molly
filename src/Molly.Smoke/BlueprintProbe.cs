@@ -16,14 +16,16 @@ internal static class BlueprintProbe
     private const string TemplatePath = "FSD/Content/GameElements/Drone/BP_BoscoStateDisplay";
     private const string TemplateName = "BP_BoscoStateDisplay";
     private const string ProbeFolder = "MollyProbe";
-    private const string ControllerExports = "FSD/Content/Game/BP_PlayerControllerBase.uexp";
+    private const string ControllerExports = "FSD/Content/Game/BP_PlayerControllerBase" + CookedPackage.ExportsExtension;
 
     public static void VerifyServerNameEditor(ModArchive stock, ModArchive built)
     {
         const string editor = "FSD/Content/UI/Menu_Options/Options_GameServerName";
         const string serverRow = "FSD/Content/UI/Menu_ServerList/ITM_ServerList_Entry";
-        var knownCalls = ReadAsset(stock.Read(serverRow + ".uasset"), stock.Read(serverRow + ".uexp"));
-        var editorAsset = ReadAsset(built.Read(editor + ".uasset"), built.Read(editor + ".uexp"));
+        var knownCalls = ReadAsset(
+            stock.Read(serverRow + CookedPackage.AssetExtension), stock.Read(serverRow + CookedPackage.ExportsExtension));
+        var editorAsset = ReadAsset(
+            built.Read(editor + CookedPackage.AssetExtension), built.Read(editor + CookedPackage.ExportsExtension));
         var nativeSelect = knownCalls.Imports.Single(import => import.ObjectName.ToString() == "SelectString");
         var patchedSelect = editorAsset.Imports.Single(import => import.ObjectName.ToString() == "SelectString");
         if (nativeSelect.OuterIndex.ToImport(knownCalls)?.ObjectName.ToString() !=
@@ -40,8 +42,8 @@ internal static class BlueprintProbe
         using (var builder = new PakBuilder())
         using (var writer = builder.Writer(stream, PakVersion.V11))
         {
-            var header = stock.Read(TemplatePath + ".uasset");
-            var exports = stock.Read(TemplatePath + ".uexp");
+            var header = stock.Read(TemplatePath + CookedPackage.AssetExtension);
+            var exports = stock.Read(TemplatePath + CookedPackage.ExportsExtension);
             WriteInitializer(writer, header, exports, "InitSpaceRig", "MollyBlueprintRigProbe");
             WriteInitializer(writer, header, exports, "InitCave", "MollyBlueprintCaveProbe");
             writer.WriteIndex();
@@ -100,8 +102,8 @@ internal static class BlueprintProbe
         {
             if (markerExports is null) throw new InvalidDataException("The Blueprint probe is missing its split exports.");
             var target = $"FSD/Content/{ProbeFolder}/{initializer}";
-            writer.WriteFile(target + ".uasset", markerHeader.ToArray());
-            writer.WriteFile(target + ".uexp", markerExports.ToArray());
+            writer.WriteFile(target + CookedPackage.AssetExtension, markerHeader.ToArray());
+            writer.WriteFile(target + CookedPackage.ExportsExtension, markerExports.ToArray());
         }
     }
 

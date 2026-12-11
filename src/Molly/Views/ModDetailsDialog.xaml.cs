@@ -48,6 +48,11 @@ public sealed partial class ModDetailsDialog : ContentDialog
         }
         if (MediaLinks.Children.Count > 0) MediaLinks.Visibility = Visibility.Visible;
 
+        ShowMetadata(entry, mod);
+    }
+
+    private void ShowMetadata(CatalogEntry entry, ModIoMod mod)
+    {
         var metadata = new List<string>(7);
         if (!string.IsNullOrWhiteSpace(entry.Author)) metadata.Add($"By {entry.Author}");
         if (entry.ApprovalLabel is { } approval) metadata.Add(approval);

@@ -39,6 +39,7 @@ internal static class BlueprintStartupPatch
     private const string EnginePackage = "/Script/Engine";
     private const string GamePackage = "/Script/FSD";
     private const string ControllerClass = "BP_PlayerControllerBase_C";
+    private const string ClassImport = "Class";
 
     public static (byte[] Header, byte[] Exports) Apply(
         byte[] uasset,
@@ -83,10 +84,10 @@ internal static class BlueprintStartupPatch
             return FindOrAddImport(asset, CorePackage, type, packageIndex, name);
         }
         FPackageIndex ImportFunction(string className, string name) =>
-            FindOrAddImport(asset, CorePackage, "Function", ImportType(EnginePackage, "Class", className), name);
+            FindOrAddImport(asset, CorePackage, "Function", ImportType(EnginePackage, ClassImport, className), name);
 
-        var actor = ImportType(EnginePackage, "Class", "Actor");
-        var classType = ImportType(CorePackage, "Class", "Class");
+        var actor = ImportType(EnginePackage, ClassImport, "Actor");
+        var classType = ImportType(CorePackage, ClassImport, "Class");
         var transformType = ImportType(CorePackage, "ScriptStruct", "Transform");
         var isLocalController = ImportFunction("Controller", "IsLocalPlayerController");
         var loadClass = ImportFunction("KismetSystemLibrary", "LoadClassAsset_Blocking");

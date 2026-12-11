@@ -17,6 +17,8 @@ public sealed class DrgPackageBuilder
     internal const string ManifestPath = "Molly/Manifest.json";
     private const string RegistryPath = "FSD/AssetRegistry.bin";
     private const string PlayerController = "FSD/Content/Game/BP_PlayerControllerBase";
+    private const string PlayerControllerHeader = PlayerController + CookedPackage.AssetExtension;
+    private const string PlayerControllerExports = PlayerController + CookedPackage.ExportsExtension;
 
     public PackageBuildResult Build(string stockPakPath, ModProfile profile, string outputPath,
         CancellationToken cancellationToken = default)
@@ -61,7 +63,7 @@ public sealed class DrgPackageBuilder
                 }
             }
 
-            return WriteBundle(stock, stockPaths, files, profile.Name, enabledMods, outputPath, warnings, cancellationToken);
+            return WriteBundle(stock, files, profile.Name, enabledMods, outputPath, warnings, cancellationToken);
         }
         finally
         {
@@ -72,100 +74,25 @@ public sealed class DrgPackageBuilder
         }
     }
 
-    private static PackageBuildResult WriteBundle(ModArchive stock, Dictionary<string, string> stockPaths,
-        Dictionary<string, ModArchive> files, string profileName, ProfileMod[] mods, string outputPath,
+    private static PackageBuildResult WriteBundle(ModArchive stock, Dictionary<string, ModArchive> files,
+        string profileName, ProfileMod[] mods, string outputPath,
         List<string> warnings, CancellationToken cancellationToken)
     {
         var registry = DrgAssetRegistry.Open(stock.Read(RegistryPath));
-        var initializers = new List<BlueprintInitializer>();
-        foreach (var (path, archive) in files)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!IsAssetHeader(path) || stockPaths.ContainsKey(path))
-            {
-                continue;
-            }
+        var initializers = IndexNewPackages(stock, files, registry, warnings, cancellationToken);
 
-            var exportPath = Path.ChangeExtension(path, ".uexp");
-            var basename = Path.GetFileNameWithoutExtension(path);
-            var isInitializer = basename.Equals("InitSpaceRig", StringComparison.OrdinalIgnoreCase) ||
-                basename.Equals("InitCave", StringComparison.OrdinalIgnoreCase);
-            UAsset asset;
-            try
-            {
-                asset = CookedPackage.Read(archive.Read(path), archive.Contains(exportPath) ? archive.Read(exportPath) : null);
-            }
-            catch (Exception ex) when (!isInitializer && ex is not OutOfMemoryException and not OperationCanceledException)
-            {
-                if (warnings.Count < 20)
-                {
-                    warnings.Add($"Could not index {path} ({ex.GetType().Name}).");
-                }
-
-                continue;
-            }
-
-            registry.AddPackage(path, asset);
-            if (isInitializer)
-            {
-                initializers.Add(BlueprintInitializer.FromAsset(path, asset));
-            }
-        }
-
-        byte[]? patchedHeader = null;
-        byte[]? patchedExports = null;
-        if (initializers.Count != 0)
-        {
-            var headerPath = PlayerController + ".uasset";
-            var exportsPath = PlayerController + ".uexp";
-            var headerSource = files.GetValueOrDefault(headerPath, stock);
-            var exportsSource = files.GetValueOrDefault(exportsPath, stock);
-            if (!ReferenceEquals(headerSource, exportsSource))
-            {
-                throw new InvalidDataException("A mod replaces only part of the player controller. Its Blueprint files must come from the same package.");
-            }
-
-            (patchedHeader, patchedExports) = BlueprintStartupPatch.Apply(headerSource.Read(headerPath),
-                exportsSource.Read(exportsPath), initializers);
-            files.Remove(headerPath);
-            files.Remove(exportsPath);
-        }
-
-        if (files.Count == 0 && patchedHeader is null)
+        (byte[] Header, byte[] Exports)? controller = initializers.Count == 0
+            ? null
+            : PatchController(stock, files, initializers);
+        if (files.Count == 0 && controller is null)
         {
             throw new InvalidDataException("The selected archives contain no DRG mod files.");
         }
 
         bool verifiedOnly = mods.All(mod => mod is
             { ModIoId: > 0, ModIoFileId: > 0, ApprovalCategory: ModIoApprovalCategory.Verified });
-        (byte[] Header, byte[] Exports)? lobbyName = null;
-        if (!verifiedOnly)
-        {
-            var nameHeader = files.GetValueOrDefault(DrgLobbyNamePatch.HeaderPath, stock);
-            var nameExports = files.GetValueOrDefault(DrgLobbyNamePatch.ExportsPath, stock);
-            if (!ReferenceEquals(nameHeader, nameExports))
-                throw new InvalidDataException("A mod replaces only part of DRG’s server-name editor.");
-            lobbyName = DrgLobbyNamePatch.Apply(nameHeader.Read(DrgLobbyNamePatch.HeaderPath), nameExports.Read(DrgLobbyNamePatch.ExportsPath));
-            files.Remove(DrgLobbyNamePatch.HeaderPath);
-            files.Remove(DrgLobbyNamePatch.ExportsPath);
-        }
-
-        IReadOnlyDictionary<string, byte[]>? profileScreen = null;
-        if (DrgProfileScreen.Paths.Any(files.ContainsKey))
-        {
-            warnings.Insert(0, "A selected mod replaces the Modding tab, so Molly kept that mod’s screen.");
-        }
-        else
-        {
-            try
-            {
-                profileScreen = DrgProfileScreen.Build(stock, profileName, mods);
-            }
-            catch (Exception exception) when (exception is not OutOfMemoryException and not OperationCanceledException)
-            {
-                warnings.Insert(0, "Molly’s profile screen is unavailable for this version of DRG’s Modding tab.");
-            }
-        }
+        (byte[] Header, byte[] Exports)? lobbyName = verifiedOnly ? null : PatchLobbyName(stock, files);
+        var profileScreen = TryBuildProfileScreen(stock, files, profileName, mods, warnings);
 
         var expectedPaths = new HashSet<string>(files.Keys, StringComparer.OrdinalIgnoreCase)
         {
@@ -186,12 +113,12 @@ public sealed class DrgPackageBuilder
                     writer.WriteFile(path, archive.Read(path));
                 }
 
-                if (patchedHeader is not null && patchedExports is not null)
+                if (controller is { } patchedController)
                 {
-                    writer.WriteFile(PlayerController + ".uasset", patchedHeader);
-                    writer.WriteFile(PlayerController + ".uexp", patchedExports);
-                    expectedPaths.Add(PlayerController + ".uasset");
-                    expectedPaths.Add(PlayerController + ".uexp");
+                    writer.WriteFile(PlayerControllerHeader, patchedController.Header);
+                    writer.WriteFile(PlayerControllerExports, patchedController.Exports);
+                    expectedPaths.Add(PlayerControllerHeader);
+                    expectedPaths.Add(PlayerControllerExports);
                 }
 
                 if (profileScreen is { } screen)
@@ -232,6 +159,103 @@ public sealed class DrgPackageBuilder
         }
     }
 
+    private static List<BlueprintInitializer> IndexNewPackages(ModArchive stock, Dictionary<string, ModArchive> files,
+        DrgAssetRegistry registry, List<string> warnings, CancellationToken cancellationToken)
+    {
+        var initializers = new List<BlueprintInitializer>();
+        foreach (var (path, archive) in files)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!IsAssetHeader(path) || stock.Contains(path))
+            {
+                continue;
+            }
+
+            var exportPath = Path.ChangeExtension(path, CookedPackage.ExportsExtension);
+            var isInitializer = IsBlueprintInitializer(path);
+            UAsset asset;
+            try
+            {
+                asset = CookedPackage.Read(archive.Read(path), archive.Contains(exportPath) ? archive.Read(exportPath) : null);
+            }
+            catch (Exception ex) when (!isInitializer && ex is not OutOfMemoryException and not OperationCanceledException)
+            {
+                if (warnings.Count < 20)
+                {
+                    warnings.Add($"Could not index {path} ({ex.GetType().Name}).");
+                }
+
+                continue;
+            }
+
+            registry.AddPackage(path, asset);
+            if (isInitializer)
+            {
+                initializers.Add(BlueprintInitializer.FromAsset(path, asset));
+            }
+        }
+
+        return initializers;
+    }
+
+    private static bool IsBlueprintInitializer(string path)
+    {
+        var name = Path.GetFileNameWithoutExtension(path);
+        return name.Equals("InitSpaceRig", StringComparison.OrdinalIgnoreCase) ||
+            name.Equals("InitCave", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static (byte[] Header, byte[] Exports) PatchController(ModArchive stock,
+        Dictionary<string, ModArchive> files, IReadOnlyList<BlueprintInitializer> initializers)
+    {
+        var headerSource = files.GetValueOrDefault(PlayerControllerHeader, stock);
+        var exportsSource = files.GetValueOrDefault(PlayerControllerExports, stock);
+        if (!ReferenceEquals(headerSource, exportsSource))
+        {
+            throw new InvalidDataException("A mod replaces only part of the player controller. Its Blueprint files must come from the same package.");
+        }
+
+        var controller = BlueprintStartupPatch.Apply(headerSource.Read(PlayerControllerHeader),
+            exportsSource.Read(PlayerControllerExports), initializers);
+        files.Remove(PlayerControllerHeader);
+        files.Remove(PlayerControllerExports);
+        return controller;
+    }
+
+    private static (byte[] Header, byte[] Exports) PatchLobbyName(ModArchive stock, Dictionary<string, ModArchive> files)
+    {
+        var nameHeader = files.GetValueOrDefault(DrgLobbyNamePatch.HeaderPath, stock);
+        var nameExports = files.GetValueOrDefault(DrgLobbyNamePatch.ExportsPath, stock);
+        if (!ReferenceEquals(nameHeader, nameExports))
+            throw new InvalidDataException("A mod replaces only part of DRG’s server-name editor.");
+
+        var lobbyName = DrgLobbyNamePatch.Apply(nameHeader.Read(DrgLobbyNamePatch.HeaderPath),
+            nameExports.Read(DrgLobbyNamePatch.ExportsPath));
+        files.Remove(DrgLobbyNamePatch.HeaderPath);
+        files.Remove(DrgLobbyNamePatch.ExportsPath);
+        return lobbyName;
+    }
+
+    private static IReadOnlyDictionary<string, byte[]>? TryBuildProfileScreen(ModArchive stock,
+        Dictionary<string, ModArchive> files, string profileName, ProfileMod[] mods, List<string> warnings)
+    {
+        if (DrgProfileScreen.Paths.Any(files.ContainsKey))
+        {
+            warnings.Insert(0, "A selected mod replaces the Modding tab, so Molly kept that mod’s screen.");
+            return null;
+        }
+
+        try
+        {
+            return DrgProfileScreen.Build(stock, profileName, mods);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException and not OperationCanceledException)
+        {
+            warnings.Insert(0, "Molly’s profile screen is unavailable for this version of DRG’s Modding tab.");
+            return null;
+        }
+    }
+
     private static void Verify(string path, HashSet<string> expectedPaths)
     {
         var version = new VersionContainer(EGame.GAME_UE4_27);
@@ -261,11 +285,12 @@ public sealed class DrgPackageBuilder
         !path.EndsWith(".ushaderbytecode", StringComparison.OrdinalIgnoreCase) &&
         !path.Equals(ManifestPath, StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsAssetHeader(string path) => Path.GetExtension(path).ToLowerInvariant() is ".uasset" or ".umap";
+    private static bool IsAssetHeader(string path) => Path.GetExtension(path).ToLowerInvariant() is
+        CookedPackage.AssetExtension or ".umap";
 
     private static string PackageKey(string path) => Path.GetExtension(path).ToLowerInvariant() switch
     {
-        ".uasset" or ".umap" or ".uexp" or ".ubulk" or ".uptnl" => Path.ChangeExtension(path, null),
+        CookedPackage.AssetExtension or ".umap" or CookedPackage.ExportsExtension or ".ubulk" or ".uptnl" => Path.ChangeExtension(path, null),
         _ => path
     };
 }

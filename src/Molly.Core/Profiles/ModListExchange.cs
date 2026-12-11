@@ -10,7 +10,6 @@ public static class ModListExchange
 {
     private const string ModIoPrefix = "modio:";
     private const string LocalPrefix = "local:";
-    private const string DrgModUrlPrefix = "https://mod.io/g/drg/m/";
 
     public static async Task WriteAsync(Stream destination, IEnumerable<ProfileMod> mods,
         CancellationToken cancellationToken = default)
@@ -61,7 +60,7 @@ public static class ModListExchange
     {
         if (mod is null) throw new InvalidDataException($"Mod list entry {index + 1} is empty.");
 
-        if (mod.ModIoUrl is { } url && TryParseLink(url, out var link)) return DrgModUrlPrefix + link.Slug;
+        if (mod.ModIoUrl is { } url && TryParseLink(url, out var link)) return ModIoLink.ModPageUrl(link.Slug);
         if (mod.ModIoId is > 0) return ModIoPrefix + mod.ModIoId.Value.ToString(CultureInfo.InvariantCulture);
 
         var reference = ProfileExchange.CreateReference(mod);
@@ -96,9 +95,9 @@ public static class ModListExchange
             throw new InvalidDataException($"Mod list line {lineNumber} needs a Deep Rock Galactic mod.io link or a Molly archive reference.");
         }
 
-        var url = DrgModUrlPrefix + link.Slug;
-        if (link.ModId is long modId) url += FormattableString.Invariant($"#{modId}");
-        if (link.FileId is long fileId) url += FormattableString.Invariant($"/{fileId}");
+        var url = ModIoLink.ModPageUrl(link.Slug);
+        if (link.ModId is long modId) url += string.Create(CultureInfo.InvariantCulture, $"#{modId}");
+        if (link.FileId is long fileId) url += string.Create(CultureInfo.InvariantCulture, $"/{fileId}");
 
         return new SharedModListEntry(url, null, null, null);
     }

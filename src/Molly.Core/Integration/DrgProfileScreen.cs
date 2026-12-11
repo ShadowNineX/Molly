@@ -19,9 +19,16 @@ internal static class DrgProfileScreen
     private const string CorePackage = "/Script/CoreUObject";
     private const string EnginePackage = "/Script/Engine";
     private const string FallbackTexture = "UI/Art/Job_Terminal/Icons_Placeholder_Image";
+    private const string ClassImport = "Class";
+    private const string FunctionImport = "Function";
+    private const string TextBlockClass = "TextBlock";
+    private const string VerticalBoxSlotClass = "VerticalBoxSlot";
+    private const string SizeBoxClass = "SizeBox";
+    private const string ContentProperty = "Content";
+    private const string CollapsedVisibility = "Collapsed";
 
     internal static IReadOnlyList<string> Paths { get; } =
-        [TabPackage + ".uasset", TabPackage + ".uexp", RowPackage + ".uasset", RowPackage + ".uexp"];
+        [TabPackage + CookedPackage.AssetExtension, TabPackage + CookedPackage.ExportsExtension, RowPackage + CookedPackage.AssetExtension, RowPackage + CookedPackage.ExportsExtension];
 
     public static IReadOnlyDictionary<string, byte[]> Build(ModArchive stock, string profile, IReadOnlyList<ProfileMod> mods)
     {
@@ -29,14 +36,14 @@ internal static class DrgProfileScreen
         var row = ReadPackage(stock, RowPackage);
         var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         PatchTab(tab, profile, mods, files);
-        PatchRow(row, files.Count != 0, stock.Contains($"FSD/Content/{FallbackTexture}.uasset"));
+        PatchRow(row, files.Count != 0, stock.Contains($"FSD/Content/{FallbackTexture}{CookedPackage.AssetExtension}"));
         WritePackage(files, TabPackage, tab);
         WritePackage(files, RowPackage, row);
         return files;
     }
 
     private static UAsset ReadPackage(ModArchive stock, string path) =>
-        CookedPackage.Read(stock.Read(path + ".uasset"), stock.Read(path + ".uexp"));
+        CookedPackage.Read(stock.Read(path + CookedPackage.AssetExtension), stock.Read(path + CookedPackage.ExportsExtension));
 
     private static void WritePackage(Dictionary<string, byte[]> files, string path, UAsset asset)
     {
@@ -45,20 +52,20 @@ internal static class DrgProfileScreen
         using (exports)
         {
             if (exports is null) throw UnsupportedScreen();
-            files.Add(path + ".uasset", header.ToArray());
-            files.Add(path + ".uexp", exports.ToArray());
+            files.Add(path + CookedPackage.AssetExtension, header.ToArray());
+            files.Add(path + CookedPackage.ExportsExtension, exports.ToArray());
         }
     }
 
     private static void PatchTab(UAsset asset, string profile, IReadOnlyList<ProfileMod> mods, Dictionary<string, byte[]> files)
     {
-        var title = Widget(asset, "NoModsInstalledLabel", "TextBlock");
+        var title = Widget(asset, "NoModsInstalledLabel", TextBlockClass);
         var sort = Widget(asset, "SortByBox", "UI_Modding_SortBy_C");
         var titleSlot = Property<ObjectPropertyData>(title, "Slot");
         var sortSlot = Property<ObjectPropertyData>(sort, "Slot");
-        var titleContent = Property<ObjectPropertyData>(ResolveWidget(asset, titleSlot.Value, "VerticalBoxSlot"), "Content");
-        var headingSlot = ResolveWidget(asset, sortSlot.Value, "VerticalBoxSlot");
-        var sortContent = Property<ObjectPropertyData>(headingSlot, "Content");
+        var titleContent = Property<ObjectPropertyData>(ResolveWidget(asset, titleSlot.Value, VerticalBoxSlotClass), ContentProperty);
+        var headingSlot = ResolveWidget(asset, sortSlot.Value, VerticalBoxSlotClass);
+        var sortContent = Property<ObjectPropertyData>(headingSlot, ContentProperty);
         if (titleContent.Value.ToExport(asset) != title || sortContent.Value.ToExport(asset) != sort)
             throw UnsupportedScreen();
 
@@ -69,16 +76,16 @@ internal static class DrgProfileScreen
         Property<BytePropertyData>(title, "Justification").EnumValue = Name(asset, "ETextJustify::Left");
         SetByteEnum(asset, headingSlot, "HorizontalAlignment", "EHorizontalAlignment", "HAlign_Fill");
         SetFontSize(title, 32);
-        SetVisibility(asset, sort, "Collapsed");
-        SetVisibility(asset, Widget(asset, "NoModsBox", "VerticalBox"), "Collapsed");
-        SetVisibility(asset, Widget(asset, "Settings_Box", "VerticalBox"), "Collapsed");
-        SetVisibility(asset, Widget(asset, "BTN_Leave", "ITM_Special_ButtonCutCorner_C"), "Collapsed");
-        var managementLabel = Widget(asset, "DisclaimerLabel_1", "TextBlock");
+        SetVisibility(asset, sort, CollapsedVisibility);
+        SetVisibility(asset, Widget(asset, "NoModsBox", "VerticalBox"), CollapsedVisibility);
+        SetVisibility(asset, Widget(asset, "Settings_Box", "VerticalBox"), CollapsedVisibility);
+        SetVisibility(asset, Widget(asset, "BTN_Leave", "ITM_Special_ButtonCutCorner_C"), CollapsedVisibility);
+        var managementLabel = Widget(asset, "DisclaimerLabel_1", TextBlockClass);
         SetText(managementLabel, "Manage in Molly");
         SetMetadataFont(asset, managementLabel, 22);
-        var viewport = Widget(asset, "SizeBox_1", "SizeBox");
+        var viewport = Widget(asset, "SizeBox_1", SizeBoxClass);
         Property<BoolPropertyData>(viewport, "bOverride_WidthOverride").Value = false;
-        var viewportSlot = ResolveWidget(asset, Property<ObjectPropertyData>(viewport, "Slot").Value, "VerticalBoxSlot");
+        var viewportSlot = ResolveWidget(asset, Property<ObjectPropertyData>(viewport, "Slot").Value, VerticalBoxSlotClass);
         var installed = Widget(asset, "InstalledBox", "VerticalBox");
         var scrollSlot = ResolveWidget(asset, Property<ObjectPropertyData>(installed, "Slot").Value, "ScrollBoxSlot");
         SetByteEnum(asset, viewportSlot, "HorizontalAlignment", "EHorizontalAlignment", "HAlign_Fill");
@@ -101,8 +108,8 @@ internal static class DrgProfileScreen
         for (var index = 0; index < mods.Count; index++)
         {
             var template = templateSlots[Math.Min(index, templateSlots.Length - 1)];
-            var slot = ResolveWidget(asset, template.Value, "VerticalBoxSlot");
-            var row = ResolveWidget(asset, Property<ObjectPropertyData>(slot, "Content").Value, RowClass);
+            var slot = ResolveWidget(asset, template.Value, VerticalBoxSlotClass);
+            var row = ResolveWidget(asset, Property<ObjectPropertyData>(slot, ContentProperty).Value, RowClass);
             if (index >= templateSlots.Length)
             {
                 (slot, row) = AppendRow(asset, installed, slot, row, index);
@@ -142,7 +149,7 @@ internal static class DrgProfileScreen
         var row = Clone(rowTemplate, $"MollyProfileRow_{index}");
         var newSlot = ExportIndex(asset, slot);
         var newRow = ExportIndex(asset, row);
-        Property<ObjectPropertyData>(slot, "Content").Value = newRow;
+        Property<ObjectPropertyData>(slot, ContentProperty).Value = newRow;
         Property<ObjectPropertyData>(row, "Slot").Value = newSlot;
         Retarget(slot.CreateBeforeSerializationDependencies, oldRow, newRow);
         Retarget(row.CreateBeforeSerializationDependencies, oldSlot, newSlot);
@@ -175,17 +182,17 @@ internal static class DrgProfileScreen
         Property<ArrayPropertyData>(rowClass, "Bindings").Value = [];
         DisableHandler(Function(asset, "PreConstruct"));
         foreach (var name in new[] { "DeprecatedLabel", "ModDescriptionTextbox", "ModDownloadVersionText", "ModSlotNumber", "ModStatusText", "ModVersionText" })
-            SetVisibility(asset, Widget(asset, name, "TextBlock"), "Collapsed");
+            SetVisibility(asset, Widget(asset, name, TextBlockClass), CollapsedVisibility);
 
-        var title = Widget(asset, "ModNameTextBox", "TextBlock");
+        var title = Widget(asset, "ModNameTextBox", TextBlockClass);
         SetFontSize(title, 30);
-        var metadata = Widget(asset, "ModMadeByTextBox", "TextBlock");
+        var metadata = Widget(asset, "ModMadeByTextBox", TextBlockClass);
         SetMetadataFont(asset, metadata, 22);
-        Property<BoolPropertyData>(Widget(asset, "SizeBox_0", "SizeBox"), "bOverride_HeightOverride").Value = false;
-        SetVisibility(asset, Widget(asset, "SizeBox_1", "SizeBox"), "Collapsed");
-        SetVisibility(asset, Widget(asset, "Image_Separator", "Image"), "Collapsed");
+        Property<BoolPropertyData>(Widget(asset, "SizeBox_0", SizeBoxClass), "bOverride_HeightOverride").Value = false;
+        SetVisibility(asset, Widget(asset, "SizeBox_1", SizeBoxClass), CollapsedVisibility);
+        SetVisibility(asset, Widget(asset, "Image_Separator", "Image"), CollapsedVisibility);
 
-        var entry = Widget(asset, "EntrySizeBox", "SizeBox");
+        var entry = Widget(asset, "EntrySizeBox", SizeBoxClass);
         Property<BoolPropertyData>(entry, "bOverride_WidthOverride").Value = false;
         var entrySlot = ResolveWidget(asset, Property<ObjectPropertyData>(entry, "Slot").Value, "CanvasPanelSlot");
         var layout = Property<StructPropertyData>(entrySlot, "LayoutData");
@@ -216,8 +223,8 @@ internal static class DrgProfileScreen
         var none = FPackageIndex.FromRawIndex(0);
         var engine = Import(asset, "Package", none, EnginePackage);
         var umg = Import(asset, "Package", none, "/Script/UMG");
-        var converter = Import(asset, "Function", Import(asset, "Class", engine, "KismetTextLibrary"), "Conv_StringToText");
-        var setter = Import(asset, "Function", Import(asset, "Class", umg, "TextBlock"), "SetText");
+        var converter = Import(asset, FunctionImport, Import(asset, ClassImport, engine, "KismetTextLibrary"), "Conv_StringToText");
+        var setter = Import(asset, FunctionImport, Import(asset, ClassImport, umg, TextBlockClass), "SetText");
         foreach (var dependency in new[] { converter, setter })
             if (!construct.CreateBeforeSerializationDependencies.Any(existing => existing.Index == dependency.Index))
                 construct.CreateBeforeSerializationDependencies.Add(dependency);
@@ -264,15 +271,15 @@ internal static class DrgProfileScreen
         void AppendThumbnail()
         {
             const string thumbnailProperty = "ModAuthorURL";
-            var imageClass = Import(asset, "Class", umg, "Image");
-            var textureClass = Import(asset, "Class", engine, "Texture2D");
-            var renderLibrary = Import(asset, "Class", engine, "KismetRenderingLibrary");
-            var stringLibrary = Import(asset, "Class", engine, "KismetStringLibrary");
-            var systemLibrary = Import(asset, "Class", engine, "KismetSystemLibrary");
-            var load = Import(asset, "Function", renderLibrary, "ImportFileAsTexture2D");
-            var setBrush = Import(asset, "Function", imageClass, "SetBrushFromTexture");
-            var notEqual = Import(asset, "Function", stringLibrary, "NotEqual_StrStr");
-            var isValid = Import(asset, "Function", systemLibrary, "IsValid");
+            var imageClass = Import(asset, ClassImport, umg, "Image");
+            var textureClass = Import(asset, ClassImport, engine, "Texture2D");
+            var renderLibrary = Import(asset, ClassImport, engine, "KismetRenderingLibrary");
+            var stringLibrary = Import(asset, ClassImport, engine, "KismetStringLibrary");
+            var systemLibrary = Import(asset, ClassImport, engine, "KismetSystemLibrary");
+            var load = Import(asset, FunctionImport, renderLibrary, "ImportFileAsTexture2D");
+            var setBrush = Import(asset, FunctionImport, imageClass, "SetBrushFromTexture");
+            var notEqual = Import(asset, FunctionImport, stringLibrary, "NotEqual_StrStr");
+            var isValid = Import(asset, FunctionImport, systemLibrary, "IsValid");
             foreach (var dependency in new[] { load, setBrush, notEqual, isValid, textureClass })
                 if (!construct.CreateBeforeSerializationDependencies.Any(existing => existing.Index == dependency.Index))
                     construct.CreateBeforeSerializationDependencies.Add(dependency);

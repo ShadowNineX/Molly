@@ -106,7 +106,7 @@ public sealed partial class ModIoClient : IDisposable
             _ => throw new ArgumentOutOfRangeException(nameof(category)),
         };
 
-        var relativeUrl = FormattableString.Invariant(
+        var relativeUrl = string.Create(CultureInfo.InvariantCulture,
             $"games/{DeepRockGalacticGameId}/mods?_limit={catalogPageSize}&_offset={offset}");
         if (term.Length > 0)
         {
@@ -141,7 +141,7 @@ public sealed partial class ModIoClient : IDisposable
             return await ResolveAsync(modId, link.FileId, cancellationToken).ConfigureAwait(false);
         }
 
-        var relativeUrl = FormattableString.Invariant(
+        var relativeUrl = string.Create(CultureInfo.InvariantCulture,
             $"games/{DeepRockGalacticGameId}/mods?name_id={Uri.EscapeDataString(link.Slug)}&_limit=1");
         var page = await GetAsync<ModIoPage<ModIoModResponse>>(relativeUrl, _credential, cancellationToken)
             .ConfigureAwait(false);
@@ -277,7 +277,7 @@ public sealed partial class ModIoClient : IDisposable
         var offset = 0;
         while (true)
         {
-            var args = FormattableString.Invariant($"&_limit={PageSize}&_offset={offset}");
+            var args = string.Create(CultureInfo.InvariantCulture, $"&_limit={PageSize}&_offset={offset}");
             var page = await GetAsync<ModIoPage<T>>(relativeUrl + args, _credential, cancellationToken)
                 .ConfigureAwait(false);
             var rows = page.Data ?? [];
@@ -331,7 +331,8 @@ public sealed partial class ModIoClient : IDisposable
     {
         try
         {
-            for (int attempt = 1; ; attempt++)
+            int attempt = 1;
+            while (true)
             {
                 using var request = createRequest();
                 var response = await SendOnceAsync(request, cancellationToken).ConfigureAwait(false);
@@ -341,6 +342,7 @@ public sealed partial class ModIoClient : IDisposable
                 }
 
                 response.Dispose();
+                attempt++;
             }
         }
         catch (HttpRequestException)
@@ -357,7 +359,7 @@ public sealed partial class ModIoClient : IDisposable
     {
         var isApi = request.RequestUri?.IdnHost is "api.mod.io" or "g-2475.modapi.io";
         var oauth = request.Headers.Authorization?.Scheme == "Bearer";
-        for (;;)
+        while (true)
         {
             TimeSpan wait;
             if (isApi) await _limits.ApiRequests.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -428,7 +430,7 @@ public sealed partial class ModIoClient : IDisposable
         mod is { Id: > 0 } && !string.IsNullOrWhiteSpace(mod.Name) && ModIoLink.IsSlug(mod.NameId ?? "");
 
     private static ModIoMod ToMod(ModIoModResponse mod) =>
-        new(mod.Id, mod.Name, mod.NameId, mod.Summary ?? "", $"https://mod.io/g/drg/m/{mod.NameId}",
+        new(mod.Id, mod.Name, mod.NameId, mod.Summary ?? "", ModIoLink.ModPageUrl(mod.NameId),
             mod.Modfile is { Id: > 0 } latestFile ? latestFile.Id : null, mod.Modfile?.Version)
         {
             ThumbnailUrl = mod.Logo?.Thumbnail,
@@ -510,7 +512,7 @@ public sealed partial class ModIoClient : IDisposable
         var filename = Path.GetFileName(file.Filename?.Replace('\\', '/'));
         if (string.IsNullOrWhiteSpace(filename))
         {
-            filename = FormattableString.Invariant($"mod-{file.Id}.zip");
+            filename = string.Create(CultureInfo.InvariantCulture, $"mod-{file.Id}.zip");
         }
 
         return new(file.Id, filename, file.Version, file.Filesize);
@@ -529,7 +531,7 @@ public sealed partial class ModIoClient : IDisposable
     }
 
     private static string ModPath(long modId) =>
-        FormattableString.Invariant($"games/{DeepRockGalacticGameId}/mods/{modId}");
+        string.Create(CultureInfo.InvariantCulture, $"games/{DeepRockGalacticGameId}/mods/{modId}");
 
     private static string FilePath(long modId, long fileId) =>
         ModPath(modId) + "/files/" + fileId.ToString(CultureInfo.InvariantCulture);

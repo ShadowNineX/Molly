@@ -15,8 +15,8 @@ if (args is ["--inspect-steam-lobby", ..])
 
 if (args.Length is < 1 or > 2 || (args.Length == 2 && args[1] != "--blueprints"))
 {
-    Console.Error.WriteLine("Usage: Molly.Smoke <path to FSD-WindowsNoEditor.pak> [--blueprints]");
-    Console.Error.WriteLine("       Molly.Smoke --inspect-steam-lobby [lobby-id]");
+    await Console.Error.WriteLineAsync("Usage: Molly.Smoke <path to FSD-WindowsNoEditor.pak> [--blueprints]");
+    await Console.Error.WriteLineAsync("       Molly.Smoke --inspect-steam-lobby [lobby-id]");
     return 2;
 }
 
@@ -27,15 +27,17 @@ using var stock = ModArchive.Open(stockPath);
 Molly.Smoke.SteamTooltipAssetProbe.Verify(stock);
 Console.WriteLine("PASS: stock Steam tooltip mod input, viewer grouping, mod.io lookup, and row limit.");
 const string controller = "FSD/Content/Game/BP_PlayerControllerBase";
+const string controllerHeader = controller + CookedPackage.AssetExtension;
+const string controllerExports = controller + CookedPackage.ExportsExtension;
 var originalBytes = stock.Read(registryPath);
 var first = Path.Combine(work, "first.pak");
 var second = Path.Combine(work, "second.pak");
 var zip = Path.Combine(work, "second.zip");
 WriteFixture(first, "higher priority");
 WriteFixture(second, "lower priority");
-using (var zipper = ZipFile.Open(zip, ZipArchiveMode.Create))
+await using (var zipper = await ZipFile.OpenAsync(zip, ZipArchiveMode.Create))
 {
-    zipper.CreateEntryFromFile(second, "safe/second.pak");
+    await zipper.CreateEntryFromFileAsync(second, "safe/second.pak");
 }
 
 var firstMod = new ProfileMod(Guid.NewGuid(), "First", first, ModIoId: 42, ModIoFileId: 81, Version: "2.1",
@@ -51,8 +53,8 @@ using (var outputArchive = ModArchive.Open(output))
 {
     Require(Encoding.UTF8.GetString(outputArchive.Read(markerPath)) == "higher priority", "PAK/ZIP resolution or priority failed.");
     Require(outputArchive.Read(registryPath).SequenceEqual(originalBytes), "Stock registry bytes changed on the no-append path.");
-    Require(outputArchive.Read(controller + ".uasset").SequenceEqual(stock.Read(controller + ".uasset")), "Stock replacement header did not survive the PAK merge.");
-    Require(outputArchive.Read(controller + ".uexp").SequenceEqual(stock.Read(controller + ".uexp")), "Stock replacement exports did not survive the PAK merge.");
+    Require(outputArchive.Read(controllerHeader).SequenceEqual(stock.Read(controllerHeader)), "Stock replacement header did not survive the PAK merge.");
+    Require(outputArchive.Read(controllerExports).SequenceEqual(stock.Read(controllerExports)), "Stock replacement exports did not survive the PAK merge.");
     Molly.Smoke.BlueprintProbe.VerifyServerNameEditor(stock, outputArchive);
 }
 Require(result.ModCount == 2 && result.Warnings.Count > 0 && !result.VerifiedOnly, "Build diagnostics were incomplete.");
@@ -74,7 +76,7 @@ var installRoot = Path.Combine(work, "SimulatedSteamInstall", "FSD");
 var game = Path.Combine(installRoot, "Content", "Paks");
 Directory.CreateDirectory(game);
 var pretendStock = Path.Combine(game, SteamInstallation.GamePakName);
-File.WriteAllText(pretendStock, "protected stock sentinel");
+await File.WriteAllTextAsync(pretendStock, "protected stock sentinel");
 var install = new SteamInstallation(pretendStock, null, null);
 var deploy = new ModDeployment(Path.Combine(work, "Ownership"));
 const string mixedPayload = """[{"name":"42","version":"2.1","category":3},{"name":"55","version":"","category":3}]""";
@@ -87,7 +89,7 @@ var otherDeployment = new ModDeployment(Path.Combine(work, "OtherOwnership"));
 Require(SteamModListReporter.ReadAppliedPayload(install, otherDeployment) is null,
     "The reporter read a mod list from a PAK it did not own.");
 var settings = Path.Combine(installRoot, "Saved", "Config", "WindowsNoEditor", "GameUserSettings.ini");
-Require(File.ReadAllText(settings).Contains("LocalGameServerName=[MODDED]", StringComparison.Ordinal),
+Require((await File.ReadAllTextAsync(settings)).Contains("LocalGameServerName=[MODDED]", StringComparison.Ordinal),
     "The deployed profile was missing its Game Server Name tag.");
 Require(deploy.PrepareLaunch(install), "The launch did not detect the deployed archive.");
 await deploy.ApplyAsync(install, verifiedPath, verified.VerifiedOnly);
@@ -99,7 +101,7 @@ await deploy.DisableAsync(install);
 Require(!File.Exists(Path.Combine(game, DrgPackageBuilder.OutputFileName)), "The owned PAK was not removed.");
 Require(SteamModListReporter.ReadAppliedPayload(install, deploy) is null, "The reporter found a mod list after disabling the profile.");
 Require(!File.Exists(settings), "Molly did not restore the game's previous Game Server Name settings.");
-Require(File.ReadAllText(pretendStock) == "protected stock sentinel", "The protected stock file changed.");
+Require(await File.ReadAllTextAsync(pretendStock) == "protected stock sentinel", "The protected stock file changed.");
 Console.WriteLine($"PASS: stock index, PAK and ZIP, file precedence, split replacement, CUE4Parse verification, and apply/disable in {work}.");
 Console.WriteLine("PASS: an Approved mod produces a Steam mod list, and a Verified-only profile omits the tag and mod list.");
 if (args.Length == 2)
@@ -116,8 +118,8 @@ void WriteFixture(string path, string marker)
     using var builder = new PakBuilder();
     using var writer = builder.Writer(stream, PakVersion.V11);
     writer.WriteFile(markerPath, Encoding.UTF8.GetBytes(marker));
-    writer.WriteFile(controller + ".uasset", stock.Read(controller + ".uasset"));
-    writer.WriteFile(controller + ".uexp", stock.Read(controller + ".uexp"));
+    writer.WriteFile(controllerHeader, stock.Read(controllerHeader));
+    writer.WriteFile(controllerExports, stock.Read(controllerExports));
     writer.WriteIndex();
 }
 

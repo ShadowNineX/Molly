@@ -24,39 +24,11 @@ public static class ProfileTransfer
         var remaining = move ? source.Mods.Where(mod => !selectedIds.Contains(mod.Id)).ToList() : source.Mods;
         if (move)
         {
-            var removedIds = selected.Where(mod => mod.ModIoId.HasValue)
-                .Select(mod => mod.ModIoId.GetValueOrDefault())
-                .ToHashSet();
-            var dependent = remaining.FirstOrDefault(mod => mod.Enabled &&
-                mod.RequiredModIoIds?.Any(removedIds.Contains) == true);
-            if (dependent is not null)
-            {
-                throw new InvalidOperationException($"{dependent.Name} still needs a selected dependency. Copy it instead, or also move the dependent mod.");
-            }
+            EnsureMoveIsAllowed(selected, remaining);
         }
 
         var destinationMods = destination.Mods.ToList();
-        var pending = new Queue<ProfileMod>();
-        foreach (var selection in selected)
-        {
-            var index = destinationMods.FindIndex(mod => SameSource(mod, selection));
-            if (index < 0)
-            {
-                destinationMods.Add(selection);
-                pending.Enqueue(selection);
-            }
-            else
-            {
-                var existing = destinationMods[index];
-                if (existing.ModIoFileId != selection.ModIoFileId)
-                {
-                    throw new InvalidOperationException($"{destination.Name} already has a different version of {selection.Name}.");
-                }
-
-                pending.Enqueue(existing);
-            }
-        }
-
+        var pending = MergeSelectedMods(destinationMods, selected, destination.Name);
         IncludeDependencies(source.Mods, destinationMods, pending);
         var existingCount = destination.Mods.Count;
         var addedBySourceId = destinationMods.Skip(existingCount).ToDictionary(mod => mod.Id);
@@ -69,12 +41,52 @@ public static class ProfileTransfer
             }
         }
 
-        var profiles = collection.Profiles.Select(profile => profile.Id == destination.Id
-            ? profile with { Mods = destinationMods }
-            : move && profile.Id == source.Id
-                ? profile with { Mods = remaining }
-                : profile).ToList();
+        var profiles = collection.Profiles.Select(profile => profile.Id switch
+        {
+            var id when id == destination.Id => profile with { Mods = destinationMods },
+            var id when move && id == source.Id => profile with { Mods = remaining },
+            _ => profile,
+        }).ToList();
         return new ProfileTransferResult(collection with { Profiles = profiles }, selected.Count, addedBySourceId.Count);
+    }
+
+    private static void EnsureMoveIsAllowed(List<ProfileMod> selected, List<ProfileMod> remaining)
+    {
+        var removedIds = selected.Where(mod => mod.ModIoId.HasValue)
+            .Select(mod => mod.ModIoId.GetValueOrDefault())
+            .ToHashSet();
+        var dependent = remaining.FirstOrDefault(mod => mod.Enabled &&
+            mod.RequiredModIoIds?.Any(removedIds.Contains) == true);
+        if (dependent is not null)
+        {
+            throw new InvalidOperationException($"{dependent.Name} still needs a selected dependency. Copy it instead, or also move the dependent mod.");
+        }
+    }
+
+    private static Queue<ProfileMod> MergeSelectedMods(List<ProfileMod> destination, List<ProfileMod> selected,
+        string destinationName)
+    {
+        var pending = new Queue<ProfileMod>();
+        foreach (var selection in selected)
+        {
+            var index = destination.FindIndex(mod => SameSource(mod, selection));
+            if (index < 0)
+            {
+                destination.Add(selection);
+                pending.Enqueue(selection);
+                continue;
+            }
+
+            var existing = destination[index];
+            if (existing.ModIoFileId != selection.ModIoFileId)
+            {
+                throw new InvalidOperationException($"{destinationName} already has a different version of {selection.Name}.");
+            }
+
+            pending.Enqueue(existing);
+        }
+
+        return pending;
     }
 
     private static void IncludeDependencies(List<ProfileMod> source, List<ProfileMod> destination, Queue<ProfileMod> pending)

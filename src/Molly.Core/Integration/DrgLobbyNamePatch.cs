@@ -11,8 +11,9 @@ internal static class DrgLobbyNamePatch
 {
     private const string Package = "FSD/Content/UI/Menu_Options/Options_GameServerName";
     private const string CorePackage = "/Script/CoreUObject";
-    public const string HeaderPath = Package + ".uasset";
-    public const string ExportsPath = Package + ".uexp";
+    private const string FunctionImport = "Function";
+    public const string HeaderPath = Package + CookedPackage.AssetExtension;
+    public const string ExportsPath = Package + CookedPackage.ExportsExtension;
 
     public static (byte[] Header, byte[] Exports) Apply(byte[] header, byte[] exports)
     {
@@ -32,26 +33,17 @@ internal static class DrgLobbyNamePatch
             ImportName(call.StackNode) == "SetGameServerName") ?? throw UnsupportedEditor();
         var setName = (EX_FinalFunction)commit.ContextExpression;
 
-        // All internal branches in this cooked editor are simple jumps to other statements.
-        var graphOwner = FPackageIndex.FromExport(asset.Exports.IndexOf(graph));
-        var oldOffsets = Offsets(asset, code).ToDictionary(entry => entry.Value, entry => entry.Key);
-        var jumps = code.OfType<EX_Jump>().Select(jump => (Jump: jump, Target: Target(jump.CodeOffset))).ToArray();
-        var redirects = functions.SelectMany(function => function.ScriptBytecode.OfType<EX_LocalFinalFunction>())
-            .Where(call => call.StackNode.Index == graphOwner.Index)
-            .Select(call => call.Parameters is [EX_IntConst entry] ? (Entry: entry, Target: Target(checked((uint)entry.Value))) : throw UnsupportedEditor())
-            .ToArray();
-        if (redirects.Length == 0 || code.Any(instruction => instruction is EX_JumpIfNot or EX_SwitchValue or EX_PushExecutionFlow))
-            throw UnsupportedEditor();
+        var (jumps, redirects) = FindBranchTargets(asset, graph, code, functions);
 
         var none = FPackageIndex.FromRawIndex(0);
         var engine = Import("Package", none, "/Script/Engine");
         var strings = Import("Class", engine, "KismetStringLibrary");
-        var startsWith = Import("Function", strings, "StartsWith");
-        var rightChop = Import("Function", strings, "RightChop");
-        var trim = Import("Function", strings, "Trim");
+        var startsWith = Import(FunctionImport, strings, "StartsWith");
+        var rightChop = Import(FunctionImport, strings, "RightChop");
+        var trim = Import(FunctionImport, strings, "Trim");
         var math = Import("Class", engine, "KismetMathLibrary");
-        var select = Import("Function", math, "SelectString");
-        var concat = Import("Function", strings, "Concat_StrStr");
+        var select = Import(FunctionImport, math, "SelectString");
+        var concat = Import(FunctionImport, strings, "Concat_StrStr");
         foreach (var import in new[] { startsWith, rightChop, trim, select, concat })
             if (!graph.CreateBeforeSerializationDependencies.Any(current => current.Index == import.Index))
                 graph.CreateBeforeSerializationDependencies.Add(import);
@@ -71,8 +63,6 @@ internal static class DrgLobbyNamePatch
             if (newExports is null) throw UnsupportedEditor();
             return (newHeader.ToArray(), newExports.ToArray());
         }
-
-        KismetExpression Target(uint offset) => oldOffsets.TryGetValue(offset, out var node) ? node : throw UnsupportedEditor();
 
         EX_CallMath EditableName(KismetExpression value)
         {
@@ -94,6 +84,25 @@ internal static class DrgLobbyNamePatch
         }
 
         FName Name(string value) => new(asset, asset.AddNameReference(new FString(value)));
+    }
+
+    private static ((EX_Jump Jump, KismetExpression Target)[] Jumps, (EX_IntConst Entry, KismetExpression Target)[] Redirects)
+        FindBranchTargets(UAsset asset, FunctionExport graph, KismetExpression[] code, FunctionExport[] functions)
+    {
+        // All internal branches in this cooked editor are simple jumps to other statements.
+        var graphOwner = FPackageIndex.FromExport(asset.Exports.IndexOf(graph));
+        var oldOffsets = Offsets(asset, code).ToDictionary(entry => entry.Value, entry => entry.Key);
+        var jumps = code.OfType<EX_Jump>().Select(jump => (Jump: jump, Target: Target(jump.CodeOffset))).ToArray();
+        var redirects = functions.SelectMany(function => function.ScriptBytecode.OfType<EX_LocalFinalFunction>())
+            .Where(call => call.StackNode.Index == graphOwner.Index)
+            .Select(call => call.Parameters is [EX_IntConst entry] ? (Entry: entry, Target: Target(checked((uint)entry.Value))) : throw UnsupportedEditor())
+            .ToArray();
+        if (redirects.Length == 0 || code.Any(instruction => instruction is EX_JumpIfNot or EX_SwitchValue or EX_PushExecutionFlow))
+            throw UnsupportedEditor();
+
+        return (jumps, redirects);
+
+        KismetExpression Target(uint offset) => oldOffsets.TryGetValue(offset, out var node) ? node : throw UnsupportedEditor();
     }
 
     private static Dictionary<KismetExpression, uint> Offsets(UAsset asset, KismetExpression[] code)

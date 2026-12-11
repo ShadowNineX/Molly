@@ -150,29 +150,11 @@ public sealed partial class MainPage : Page
                 pinnedIndex = index;
             }
 
-            var label = new List<string>();
-            if (!string.IsNullOrWhiteSpace(file.Version))
+            choices.Items.Add(new ComboBoxItem
             {
-                label.Add(file.Version);
-            }
-
-            label.Add(file.Name);
-            if (file.Size is long size && size >= 0)
-            {
-                label.Add(FormatFileSize(size));
-            }
-
-            if (file.Id == pinnedFileId)
-            {
-                label.Add("In profile");
-            }
-
-            if (isLatest)
-            {
-                label.Add("Latest release");
-            }
-
-            choices.Items.Add(new ComboBoxItem { Content = string.Join(" · ", label), Tag = file.Id });
+                Content = FormatFileOption(file, file.Id == pinnedFileId, isLatest),
+                Tag = file.Id
+            });
         }
 
         choices.SelectedIndex = pinnedIndex >= 0 ? pinnedIndex : defaultIndex;
@@ -193,6 +175,18 @@ public sealed partial class MainPage : Page
         return result == ContentDialogResult.Primary && choices.SelectedItem is ComboBoxItem { Tag: long fileId }
             ? fileId
             : null;
+    }
+
+    private static string FormatFileOption(ModIoFile file, bool isPinned, bool isLatest)
+    {
+        var label = new List<string>();
+        if (!string.IsNullOrWhiteSpace(file.Version)) label.Add(file.Version);
+
+        label.Add(file.Name);
+        if (file.Size is long size && size >= 0) label.Add(FormatFileSize(size));
+        if (isPinned) label.Add("In profile");
+        if (isLatest) label.Add("Latest release");
+        return string.Join(" · ", label);
     }
 
     private static string FormatFileSize(long bytes) => bytes switch

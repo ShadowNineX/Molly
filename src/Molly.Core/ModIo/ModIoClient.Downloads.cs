@@ -39,7 +39,10 @@ public sealed partial class ModIoClient
         finally
         {
             try { File.Delete(temporaryPath); }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // Removing temporary artwork is best-effort.
+            }
         }
     }
 
@@ -64,7 +67,8 @@ public sealed partial class ModIoClient
         try
         {
             var credential = _credential;
-            for (int attempt = 1; ; attempt++)
+            var attempt = 1;
+            while (true)
             {
                 try
                 {
@@ -76,12 +80,12 @@ public sealed partial class ModIoClient
                     exception.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
                 {
                     credential = _oauthFallback ?? throw ResponseError(exception.StatusCode.Value, downloading: true);
-                    attempt--;
                 }
                 catch (ModIoException exception) when (attempt < 3 && exception.Retryable)
                 {
                     await Task.Delay(TimeSpan.FromMilliseconds(250 * attempt), _limits.Clock, cancellationToken)
                         .ConfigureAwait(false);
+                    attempt++;
                 }
             }
         }
@@ -106,7 +110,7 @@ public sealed partial class ModIoClient
             throw new ModIoException("mod.io did not provide a download for this file.");
         }
 
-        var downloadPath = "/" + FilePath(mod.Mod.Id, mod.File.Id) + "/download";
+        var downloadPath = new Uri(ApiBase, FilePath(mod.Mod.Id, mod.File.Id) + "/download").AbsolutePath;
         using var response = await OpenDownloadAsync(uri, downloadPath, credential, cancellationToken)
             .ConfigureAwait(false);
         if (metadata.Filesize is > 0 && response.Content.Headers.ContentLength is long length && length != metadata.Filesize)
@@ -120,13 +124,11 @@ public sealed partial class ModIoClient
 
     private async Task<HttpResponseMessage> OpenDownloadAsync(
         Uri uri,
-        string downloadPath,
+        string apiDownloadPath,
         ModIoCredential credential,
         CancellationToken cancellationToken)
     {
         const int maxRedirects = 5;
-        var apiDownloadPath = "/v1" + downloadPath;
-
         for (var redirects = 0; redirects <= maxRedirects; redirects++)
         {
             if (!IsModIoDownloadUri(uri))
@@ -134,20 +136,8 @@ public sealed partial class ModIoClient
                 throw new ModIoException("mod.io returned a download location outside its trusted HTTPS hosts.");
             }
 
-            var response = await SendAsync(CreateDownloadRequest, cancellationToken).ConfigureAwait(false);
-            HttpRequestMessage CreateDownloadRequest()
-            {
-                var request = new HttpRequestMessage(HttpMethod.Get, uri);
-                if (credential.Kind == ModIoCredentialKind.OAuthToken
-                    && uri.IdnHost is ("api.mod.io" or "g-2475.modapi.io")
-                    && (uri.AbsolutePath == apiDownloadPath
-                        || uri.AbsolutePath.StartsWith(apiDownloadPath + "/", StringComparison.Ordinal)))
-                {
-                    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential.Value);
-                }
-
-                return request;
-            }
+            var response = await SendAsync(() => CreateDownloadRequest(uri, apiDownloadPath, credential),
+                cancellationToken).ConfigureAwait(false);
             if (response.IsSuccessStatusCode)
             {
                 return response;
@@ -170,6 +160,20 @@ public sealed partial class ModIoClient
         }
 
         throw new ModIoException("mod.io returned too many download redirects.");
+    }
+
+    private static HttpRequestMessage CreateDownloadRequest(Uri uri, string apiDownloadPath, ModIoCredential credential)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, uri);
+        if (credential.Kind == ModIoCredentialKind.OAuthToken
+            && uri.IdnHost is ("api.mod.io" or "g-2475.modapi.io")
+            && (uri.AbsolutePath == apiDownloadPath
+                || uri.AbsolutePath.StartsWith(apiDownloadPath + "/", StringComparison.Ordinal)))
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential.Value);
+        }
+
+        return request;
     }
 
     private async Task SaveDownloadAsync(
@@ -199,45 +203,7 @@ public sealed partial class ModIoClient
             {
                 ownsTemporary = true;
                 await using var input = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-                byte[] buffer = new byte[81920];
-                using var readTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                long total = 0;
-                while (true)
-                {
-                    int read;
-                    try
-                    {
-                        readTimeout.CancelAfter(TimeSpan.FromSeconds(45));
-                        read = await input.ReadAsync(buffer.AsMemory(), readTimeout.Token).ConfigureAwait(false);
-                        readTimeout.CancelAfter(Timeout.InfiniteTimeSpan);
-                    }
-                    catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-                    {
-                        throw TransferError("The mod.io download stopped responding.");
-                    }
-                    catch (IOException)
-                    {
-                        throw TransferError("The connection to the mod.io download was interrupted.");
-                    }
-                    if (read == 0)
-                    {
-                        break;
-                    }
-
-                    total += read;
-                    if (total > expectedSize)
-                    {
-                        throw TransferError("The mod.io download is larger than the selected file.");
-                    }
-
-                    digest?.AppendData(buffer, 0, read);
-                    await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
-                }
-
-                if (total == 0 || (expectedSize is long size && total != size))
-                {
-                    throw TransferError("The mod.io download is empty or incomplete.");
-                }
+                await CopyDownloadAsync(input, output, expectedSize, digest, cancellationToken).ConfigureAwait(false);
             }
 
             if (digest is not null && !CryptographicOperations.FixedTimeEquals(digest.GetHashAndReset(), expectedHash))
@@ -275,6 +241,51 @@ public sealed partial class ModIoClient
             {
                 File.Delete(temporary);
             }
+        }
+    }
+
+    private static async Task CopyDownloadAsync(Stream input, Stream output, long? expectedSize, IncrementalHash? digest,
+        CancellationToken cancellationToken)
+    {
+        byte[] buffer = new byte[81920];
+        using var readTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        long total = 0;
+        while (true)
+        {
+            int read;
+            try
+            {
+                readTimeout.CancelAfter(TimeSpan.FromSeconds(45));
+                read = await input.ReadAsync(buffer.AsMemory(), readTimeout.Token).ConfigureAwait(false);
+                readTimeout.CancelAfter(Timeout.InfiniteTimeSpan);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                throw TransferError("The mod.io download stopped responding.");
+            }
+            catch (IOException)
+            {
+                throw TransferError("The connection to the mod.io download was interrupted.");
+            }
+
+            if (read == 0)
+            {
+                break;
+            }
+
+            total += read;
+            if (total > expectedSize)
+            {
+                throw TransferError("The mod.io download is larger than the selected file.");
+            }
+
+            digest?.AppendData(buffer, 0, read);
+            await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+        }
+
+        if (total == 0 || (expectedSize is long size && total != size))
+        {
+            throw TransferError("The mod.io download is empty or incomplete.");
         }
     }
 

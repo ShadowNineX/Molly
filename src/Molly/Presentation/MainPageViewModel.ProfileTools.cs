@@ -22,55 +22,70 @@ public sealed partial class MainPageViewModel
     public async Task<IReadOnlyList<string>> UpdateModsAsync(IReadOnlyList<ModIoUpdateCandidate> updates)
     {
         var failures = new List<string>();
-        await RunAsync(async () =>
+        await RunAsync(() => ApplyModUpdatesAsync(updates, failures));
+        return failures;
+    }
+
+    private async Task ApplyModUpdatesAsync(IReadOnlyList<ModIoUpdateCandidate> updates, List<string> failures)
+    {
+        using var client = await OpenModIoClientAsync();
+        var profile = CurrentProfile;
+        var mods = profile.Mods.ToList();
+        var completed = 0;
+        foreach (var update in updates)
         {
-            using var client = await OpenModIoClientAsync();
-            var profile = CurrentProfile;
-            var mods = profile.Mods.ToList();
-            var completed = 0;
-            foreach (var update in updates)
+            var existing = mods.FirstOrDefault(mod => mod.Id == update.Mod.Id);
+            if (existing?.ModIoId is not long id || existing.ModIoFileId != update.Mod.ModIoFileId)
             {
-                var existing = mods.FirstOrDefault(mod => mod.Id == update.Mod.Id);
-                if (existing?.ModIoId is not long id || existing.ModIoFileId != update.Mod.ModIoFileId)
-                {
-                    failures.Add($"{update.Mod.Name} changed after the check. Check again.");
-                    continue;
-                }
-
-                try
-                {
-                    Status = $"Updating {existing.Name}…";
-                    var selection = await client.ResolveAsync(id, update.File.Id);
-                    var staged = mods.ToList();
-                    await PrepareSelectionAsync(client, selection, staged, savePendingDownload: false);
-                    if (existing.Enabled)
-                    {
-                        (profile with { Mods = staged }).EnsureEnabledDependencies();
-                    }
-
-                    mods = staged;
-                    completed++;
-                }
-                catch (ModIoException exception) when (exception.StatusCode == HttpStatusCode.TooManyRequests)
-                {
-                    failures.Add("mod.io rate-limited the remaining updates. Check again later.");
-                    break;
-                }
-                catch (ModIoException exception) when (!HasOAuthToken &&
-                    exception.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-                {
-                    failures.Add($"{existing.Name} needs a read-only mod.io OAuth token. Its selected version was kept.");
-                }
-                catch (Exception exception) when (exception is HttpRequestException or IOException or InvalidOperationException or TaskCanceledException)
-                {
-                    failures.Add($"{existing.Name} could not be updated. Its selected version was kept.");
-                }
+                failures.Add($"{update.Mod.Name} changed after the check. Check again.");
+                continue;
             }
 
-            if (completed > 0) await SaveProfileAsync(profile with { Mods = mods });
-            Status = completed == 0 ? "No mod versions changed." : $"Updated {completed} {(completed == 1 ? "mod" : "mods")}. Apply mods to update the game.";
-        });
-        return failures;
+            try
+            {
+                mods = await PrepareModUpdateAsync(client, profile, mods, existing, id, update.File.Id);
+                completed++;
+            }
+            catch (ModIoException exception) when (exception.StatusCode == HttpStatusCode.TooManyRequests)
+            {
+                failures.Add("mod.io rate-limited the remaining updates. Check again later.");
+                break;
+            }
+            catch (ModIoException exception) when (!HasOAuthToken &&
+                exception.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+            {
+                failures.Add($"{existing.Name} needs a read-only mod.io OAuth token. Its selected version was kept.");
+            }
+            catch (Exception exception) when (exception is HttpRequestException or IOException or InvalidOperationException or TaskCanceledException)
+            {
+                failures.Add($"{existing.Name} could not be updated. Its selected version was kept.");
+            }
+        }
+
+        if (completed == 0)
+        {
+            Status = "No mod versions changed.";
+            return;
+        }
+
+        await SaveProfileAsync(profile with { Mods = mods });
+        var modLabel = completed == 1 ? "mod" : "mods";
+        Status = $"Updated {completed} {modLabel}. Apply mods to update the game.";
+    }
+
+    private async Task<List<ProfileMod>> PrepareModUpdateAsync(ModIoClient client, ModProfile profile, List<ProfileMod> mods,
+        ProfileMod existing, long modId, long fileId)
+    {
+        Status = $"Updating {existing.Name}…";
+        var selection = await client.ResolveAsync(modId, fileId);
+        var staged = mods.ToList();
+        await PrepareSelectionAsync(client, selection, staged, savePendingDownload: false);
+        if (existing.Enabled)
+        {
+            (profile with { Mods = staged }).EnsureEnabledDependencies();
+        }
+
+        return staged;
     }
 
     public Task ExportProfileAsync(string path) => ExportSharedFileAsync(path,
@@ -136,7 +151,11 @@ public sealed partial class MainPageViewModel
         Status = $"Imported {name}. Apply mods when you’re ready.";
     });
 
-    public Task ImportModListAsync(IReadOnlyList<SharedModListEntry> entries, IReadOnlyDictionary<int, string> localArchives) => RunAsync(async () =>
+    public Task ImportModListAsync(IReadOnlyList<SharedModListEntry> entries, IReadOnlyDictionary<int, string> localArchives) =>
+        RunAsync(() => ImportModListIntoProfileAsync(entries, localArchives));
+
+    private async Task ImportModListIntoProfileAsync(IReadOnlyList<SharedModListEntry> entries,
+        IReadOnlyDictionary<int, string> localArchives)
     {
         var profile = CurrentProfile;
         var mods = profile.Mods.ToList();
@@ -150,44 +169,20 @@ public sealed partial class MainPageViewModel
         for (var index = 0; index < entries.Count; index++)
         {
             var entry = entries[index];
+            ProfileMod? imported;
             if (entry.ArchiveFileName is { } fileName)
             {
-                var name = Path.GetFileNameWithoutExtension(fileName);
-                var path = FindSharedLocalArchive(fileName, entry.ArchiveSha256) ??
-                    await CacheSharedArchiveAsync(name, entry.ArchiveSha256, localArchives[index]);
-                if (mods.Any(mod => mod.ArchivePath.Equals(path, StringComparison.OrdinalIgnoreCase))) continue;
-
-                var mod = new ProfileMod(Guid.NewGuid(), name, path);
-                mods.Add(mod);
-                listed.Add(mod.Id);
-                importOrder.Add(mod.Id);
-                continue;
+                imported = await ImportLocalModListEntryAsync(fileName, entry.ArchiveSha256, localArchives, index, mods);
             }
-
-            ModIoResolvedMod selection;
-            try
+            else
             {
-                Status = $"Looking up mod {index + 1} of {entries.Count}…";
-                selection = entry.ModIoId is long id
-                    ? await client!.ResolveAsync(id)
-                    : await client!.ResolveAsync(entry.ModIoUrl!);
-            }
-            catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
-            {
-                throw new InvalidDataException($"Molly could not find mod {index + 1} in the list. Check the link or your mod.io access.", exception);
+                var selection = await ResolveModListEntryAsync(client!, entry, index + 1, entries.Count);
+                imported = await ImportRemoteModListEntryAsync(client!, selection, mods, downloads, originals, listed);
             }
 
-            var existing = mods.FirstOrDefault(mod => mod.ModIoId == selection.Mod.Id);
-            if (existing is not null && (originals.Contains(existing.Id) || listed.Contains(existing.Id))) continue;
-
-            if (existing?.ModIoFileId != selection.File.Id)
-            {
-                await PlanSelectionAsync(client!, selection, mods, downloads);
-            }
-
-            var selected = mods.Single(mod => mod.ModIoId == selection.Mod.Id);
-            listed.Add(selected.Id);
-            importOrder.Add(selected.Id);
+            if (imported is null) continue;
+            listed.Add(imported.Id);
+            importOrder.Add(imported.Id);
         }
 
         if (importOrder.Count == 0)
@@ -203,9 +198,51 @@ public sealed partial class MainPageViewModel
         ordered.AddRange(mods.Skip(profile.Mods.Count).Where(mod => !listed.Contains(mod.Id)));
         var pendingDownloads = client is not null && !await CacheSelectionsAsync(client, downloads, savePendingDownload: true);
         await SaveProfileAsync(profile with { Mods = ordered });
+        var modLabel = importOrder.Count == 1 ? "mod" : "mods";
         Status = pendingDownloads ? "Mod list saved. Add a read-only OAuth token to download the remaining mods."
-            : $"Added {importOrder.Count} {(importOrder.Count == 1 ? "mod" : "mods")} to {ActiveProfileName}.";
-    });
+            : $"Added {importOrder.Count} {modLabel} to {ActiveProfileName}.";
+    }
+
+    private static async Task<ProfileMod?> ImportLocalModListEntryAsync(string fileName, string? hash,
+        IReadOnlyDictionary<int, string> localArchives, int index, List<ProfileMod> mods)
+    {
+        var name = Path.GetFileNameWithoutExtension(fileName);
+        var path = FindSharedLocalArchive(fileName, hash) ??
+            await CacheSharedArchiveAsync(name, hash, localArchives[index]);
+        if (mods.Any(mod => mod.ArchivePath.Equals(path, StringComparison.OrdinalIgnoreCase))) return null;
+
+        var mod = new ProfileMod(Guid.NewGuid(), name, path);
+        mods.Add(mod);
+        return mod;
+    }
+
+    private async Task<ModIoResolvedMod> ResolveModListEntryAsync(ModIoClient client, SharedModListEntry entry,
+        int position, int total)
+    {
+        try
+        {
+            Status = $"Looking up mod {position} of {total}…";
+            return entry.ModIoId is long id ? await client.ResolveAsync(id) : await client.ResolveAsync(entry.ModIoUrl!);
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
+        {
+            throw new InvalidDataException($"Molly could not find mod {position} in the list. Check the link or your mod.io access.", exception);
+        }
+    }
+
+    private async Task<ProfileMod?> ImportRemoteModListEntryAsync(ModIoClient client, ModIoResolvedMod selection,
+        List<ProfileMod> mods, Dictionary<string, ModIoResolvedMod> downloads, HashSet<Guid> originals, HashSet<Guid> listed)
+    {
+        var existing = mods.FirstOrDefault(mod => mod.ModIoId == selection.Mod.Id);
+        if (existing is not null && (originals.Contains(existing.Id) || listed.Contains(existing.Id))) return null;
+
+        if (existing?.ModIoFileId != selection.File.Id)
+        {
+            await PlanSelectionAsync(client, selection, mods, downloads);
+        }
+
+        return mods.Single(mod => mod.ModIoId == selection.Mod.Id);
+    }
 
     private static async Task<string> CacheSharedArchiveAsync(string name, string? hash, string source)
     {
@@ -223,10 +260,12 @@ public sealed partial class MainPageViewModel
     {
         var existing = _collection.Profiles.Select(profile => profile.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var candidate = name;
-        for (var copy = 2; existing.Contains(candidate); copy++)
+        var copy = 2;
+        while (existing.Contains(candidate))
         {
             var suffix = $" ({copy})";
             candidate = name[..Math.Min(name.Length, 64 - suffix.Length)].TrimEnd() + suffix;
+            copy++;
         }
 
         return candidate;

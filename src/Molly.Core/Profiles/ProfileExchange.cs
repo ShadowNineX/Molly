@@ -97,63 +97,82 @@ public static class ProfileExchange
         var archiveHashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (var index = 0; index < file.Mods.Length; index++)
         {
-            var mod = file.Mods[index];
             var entry = $"Shared profile mod {index + 1}";
-            if (mod is null || string.IsNullOrWhiteSpace(mod.Name) || mod.Name.Any(char.IsControl))
-            {
-                throw new InvalidDataException($"{entry} needs a name.");
-            }
-
-            if (mod.RequiredModIoIds is { } dependencies &&
-                (dependencies.Any(id => id <= 0) || dependencies.Distinct().Count() != dependencies.Length))
-            {
-                throw new InvalidDataException($"{entry} needs unique, positive mod.io dependency IDs.");
-            }
-
+            var mod = ValidateMod(file.Mods[index], entry);
             if (mod.ModIoId is not null || mod.ModIoFileId is not null)
             {
-                if (mod.ModIoId is not > 0 || mod.ModIoFileId is not > 0)
-                {
-                    throw new InvalidDataException($"{entry} needs positive mod.io mod and file IDs.");
-                }
-
-                if (mod.ArchiveFileName is not null || mod.ArchiveSha256 is not null)
-                {
-                    throw new InvalidDataException($"{entry} includes both a mod.io reference and a local archive reference.");
-                }
-
-                if (!modIoIds.Add(mod.ModIoId.Value))
-                {
-                    throw new InvalidDataException($"{entry} repeats mod.io mod {mod.ModIoId.Value}.");
-                }
-
-                continue;
+                ValidateModIoReference(mod, entry, modIoIds);
             }
-
-            if (mod.ArchiveFileName is not { } archiveFileName || !IsArchiveFileName(archiveFileName))
+            else
             {
-                throw new InvalidDataException($"{entry} needs a .pak or .zip filename without directories.");
+                file.Mods[index] = ValidateLocalReference(mod, entry, archiveNames, archiveHashes);
             }
+        }
+    }
 
-            if (mod.ArchiveSha256 is { } hash)
-            {
-                if (!IsSha256(hash))
-                {
-                    throw new InvalidDataException($"{entry} needs a SHA-256 hash with 64 hexadecimal characters.");
-                }
+    private static SharedProfileMod ValidateMod(SharedProfileMod? mod, string entry)
+    {
+        if (mod is null || string.IsNullOrWhiteSpace(mod.Name) || mod.Name.Any(char.IsControl))
+        {
+            throw new InvalidDataException($"{entry} needs a name.");
+        }
 
-                if (!archiveHashes.Add(hash))
-                {
-                    throw new InvalidDataException($"{entry} repeats a local archive hash.");
-                }
+        if (mod.RequiredModIoIds is { } dependencies &&
+            (dependencies.Any(id => id <= 0) || dependencies.Distinct().Count() != dependencies.Length))
+        {
+            throw new InvalidDataException($"{entry} needs unique, positive mod.io dependency IDs.");
+        }
 
-                file.Mods[index] = mod with { ArchiveSha256 = hash.ToLowerInvariant() };
-            }
-            else if (!archiveNames.Add(archiveFileName))
+        return mod;
+    }
+
+    private static void ValidateModIoReference(SharedProfileMod mod, string entry, HashSet<long> modIoIds)
+    {
+        if (mod.ModIoId is not > 0 || mod.ModIoFileId is not > 0)
+        {
+            throw new InvalidDataException($"{entry} needs positive mod.io mod and file IDs.");
+        }
+
+        if (mod.ArchiveFileName is not null || mod.ArchiveSha256 is not null)
+        {
+            throw new InvalidDataException($"{entry} includes both a mod.io reference and a local archive reference.");
+        }
+
+        if (!modIoIds.Add(mod.ModIoId.Value))
+        {
+            throw new InvalidDataException($"{entry} repeats mod.io mod {mod.ModIoId.Value}.");
+        }
+    }
+
+    private static SharedProfileMod ValidateLocalReference(SharedProfileMod mod, string entry,
+        HashSet<string> archiveNames, HashSet<string> archiveHashes)
+    {
+        if (mod.ArchiveFileName is not { } archiveFileName || !IsArchiveFileName(archiveFileName))
+        {
+            throw new InvalidDataException($"{entry} needs a .pak or .zip filename without directories.");
+        }
+
+        if (mod.ArchiveSha256 is not { } hash)
+        {
+            if (!archiveNames.Add(archiveFileName))
             {
                 throw new InvalidDataException($"{entry} repeats a local archive filename without a hash.");
             }
+
+            return mod;
         }
+
+        if (!IsSha256(hash))
+        {
+            throw new InvalidDataException($"{entry} needs a SHA-256 hash with 64 hexadecimal characters.");
+        }
+
+        if (!archiveHashes.Add(hash))
+        {
+            throw new InvalidDataException($"{entry} repeats a local archive hash.");
+        }
+
+        return mod with { ArchiveSha256 = hash.ToLowerInvariant() };
     }
 
     internal static bool IsSha256(string hash) => hash.Length == 64 && hash.All(char.IsAsciiHexDigit);
