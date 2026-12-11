@@ -32,6 +32,8 @@ public sealed class ModIoVersionTests
     [Theory]
     [InlineData(ModIoCredentialKind.ApiKey, "https://mod.io/g/drg/m/test-archive", 82L)]
     [InlineData(ModIoCredentialKind.OAuthToken, "https://mod.io/g/drg/m/test-archive", 82L)]
+    [InlineData(ModIoCredentialKind.ApiKey, "https://mod.io/g/drg/m/test-archive#42", 82L)]
+    [InlineData(ModIoCredentialKind.OAuthToken, "https://mod.io/g/drg/m/test-archive#42", 82L)]
     [InlineData(ModIoCredentialKind.ApiKey, "https://mod.io/g/drg/m/test-archive#42/81", 81L)]
     [InlineData(ModIoCredentialKind.OAuthToken, "https://mod.io/g/drg/m/test-archive#42/81", 81L)]
     public async Task PastedLinkResolvesTheExpectedWindowsFileAndDependencies(

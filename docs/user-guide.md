@@ -24,7 +24,9 @@ Open **Profile files** next to **New profile**.
 | Profile | Name, load order, enabled state, pinned versions, and dependency references | Creates a new profile |
 | Mod list | Ordered links and archive references | Appends new mods to the current profile |
 
-Plain mod.io links resolve to the current Windows release. Mint links with an explicit file pin keep that selection. Both formats reference local archives by filename and, when available, a content hash. Molly reuses matching cached files or asks you to locate them.
+To import a Mint list, save its links as a UTF-8 `.txt` file with one link per line. Select the destination profile, then choose **Profile files → Import mod list into this profile…**. Keep the `#modId` suffix. It identifies the mod and selects its current Windows release. A `#modId/fileId` suffix selects a specific release.
+
+Both Molly formats reference local archives by filename and, when available, a content hash. Molly reuses matching cached files or asks you to locate them.
 
 ## The in-game Modding tab
 
