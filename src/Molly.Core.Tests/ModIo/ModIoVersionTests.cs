@@ -29,6 +29,25 @@ public sealed class ModIoVersionTests
         Assert.Equal([60L], pinned.DependencyIds);
     }
 
+    [Theory]
+    [InlineData(ModIoCredentialKind.ApiKey, "https://mod.io/g/drg/m/test-archive", 82L)]
+    [InlineData(ModIoCredentialKind.OAuthToken, "https://mod.io/g/drg/m/test-archive", 82L)]
+    [InlineData(ModIoCredentialKind.ApiKey, "https://mod.io/g/drg/m/test-archive#42/81", 81L)]
+    [InlineData(ModIoCredentialKind.OAuthToken, "https://mod.io/g/drg/m/test-archive#42/81", 81L)]
+    public async Task PastedLinkResolvesTheExpectedWindowsFileAndDependencies(
+        ModIoCredentialKind credentialKind, string link, long expectedFileId)
+    {
+        using var handler = new VersionHandler(credentialKind);
+        using var client = new ModIoClient(new ModIoCredential(credentialKind, "fixture-value"), null, handler);
+
+        var selected = await client.ResolveAsync(link, TestContext.Current.CancellationToken);
+
+        Assert.Equal(42L, selected.Mod.Id);
+        Assert.Equal(expectedFileId, selected.File.Id);
+        Assert.Equal("test.zip", selected.File.Name);
+        Assert.Equal([60L], selected.DependencyIds);
+    }
+
     [Fact]
     public async Task WrongModMetadataIsRejectedBeforeListingVersions()
     {
@@ -80,6 +99,8 @@ public sealed class ModIoVersionTests
             const string modPath = "/v1/games/2475/mods/42";
             string json = uri.AbsolutePath switch
             {
+                "/v1/games/2475/mods" when uri.Query.Contains("name_id=test-archive", StringComparison.Ordinal) =>
+                    """{"data":[{"id":42,"name":"Test archive","name_id":"test-archive","modfile":{"id":82}}]}""",
                 modPath when hasWindowsReleaseId => """
                     {"id":42,"name":"Test archive","name_id":"test-archive","modfile":{"id":90},
                      "platforms":[{"platform":"windows","modfile_live":82}]}
