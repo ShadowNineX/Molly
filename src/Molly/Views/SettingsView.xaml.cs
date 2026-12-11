@@ -1,9 +1,7 @@
-using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.Windows.AppLifecycle;
 using Molly.Core.ModIo;
 using Molly.Core.Steam;
 using Molly.Core.Updates;
@@ -272,7 +270,7 @@ public sealed partial class SettingsView : UserControl
                 await _installer.InstallAsync(release, progress);
                 _pendingUpdate = null;
                 _restartPending = true;
-                _updateStatus = RestartAfterUpdate();
+                _updateStatus = RestartMessage;
                 updateStatus.Text = _updateStatus;
                 dialog.PrimaryButtonText = "";
                 dialog.CloseButtonText = "Done";
@@ -295,21 +293,6 @@ public sealed partial class SettingsView : UserControl
         };
 
         await dialog.ShowAsync();
-    }
-
-    private static string RestartAfterUpdate()
-    {
-        try
-        {
-            return AppInstance.Restart(string.Empty) == AppRestartFailureReason.RestartPending
-                ? "Windows is restarting Molly."
-                : RestartMessage;
-        }
-        catch (Exception exception) when (exception is COMException or InvalidOperationException)
-        {
-            System.Diagnostics.Debug.WriteLine(exception);
-            return RestartMessage;
-        }
     }
 
     private static string DisplayVersion(Version version) => version.Revision == 0 ? version.ToString(3) : version.ToString();

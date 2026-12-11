@@ -39,6 +39,10 @@ On Steam build `27284476`, live checks verified a localization replacement, both
 
 ## Package a release
 
+Push a stable tag such as `v1.1.0` to start the [Molly release workflow](../.github/workflows/release.yml). It runs the .NET 11 tests, builds the self-contained x64 MSIX with manifest version `1.1.0.0`, and uploads the package as an Actions artifact. To try the same build without publishing, use **Actions → Molly release → Run workflow** and enter a version tag.
+
+To publish from CI, set the repository Actions variable `MOLLY_RELEASE_PUBLISHER` to the certificate's exact subject and set the Actions secrets `MOLLY_SIGNING_PFX_BASE64` and `MOLLY_SIGNING_PFX_PASSWORD`. Use a signing certificate trusted by target devices and keep the publisher consistent across upgrades. A signed tag build verifies the Windows signature, uploads `Molly-win-x64.msix` to a draft, and publishes it as latest after GitHub reports the matching size and SHA-256 digest. Without signing credentials, the workflow uploads an unsigned artifact only.
+
 Use the WinApp CLI to produce a self-contained x64 MSIX. [WinApp CLI setup](../AGENTS.md#use-the-winapp-cli)
 
 ```powershell
@@ -49,7 +53,7 @@ winapp package ./src/Molly/Molly.csproj -c Release --arch x64 --self-contained -
 
 Sign `Molly-win-x64.msix` with a certificate trusted by the target installation. Keep the package name and signing publisher consistent across upgrades. Match the GitHub tag to the MSIX manifest version, such as `v1.1.0` for `1.1.0.0`, and upload the signed package as a stable release asset with a GitHub SHA-256 digest.
 
-Signed installations check GitHub Releases at startup and under **Settings → Molly updates**. **Update now** verifies the downloaded MSIX, stages it through Windows, and restarts Molly. The updater reads public release assets.
+Signed installations check GitHub Releases at startup and under **Settings → Molly updates**. **Update now** verifies the downloaded MSIX and asks Windows to install it and reopen the new version. The updater reads public release assets.
 
 ## Reporting a bug
 

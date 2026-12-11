@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Xml;
@@ -9,8 +10,12 @@ using Windows.System;
 
 namespace Molly.Presentation;
 
-internal sealed class AppUpdateInstaller
+internal sealed partial class AppUpdateInstaller
 {
+    private const string CleanupArgument = "--clean-completed-molly-update";
+    private const uint RestartOnlyOnUpdate = 1 | 2 | 8;
+    private static readonly TimeSpan MinimumRestartUptime = TimeSpan.FromSeconds(61);
+    private static readonly long StartupTimestamp = Stopwatch.GetTimestamp();
     private static readonly HttpClient HttpClient = new(new HttpClientHandler { AllowAutoRedirect = false })
     {
         Timeout = TimeSpan.FromSeconds(30),
@@ -73,7 +78,9 @@ internal sealed class AppUpdateInstaller
             throw new PlatformNotSupportedException("Molly updates require Windows 10 version 2004 or later.");
         }
 
-        string directory = Directory.CreateTempSubdirectory("Molly-update-").FullName;
+        var stagingId = Guid.NewGuid();
+        string directory = GetStagingDirectory(stagingId);
+        Directory.CreateDirectory(directory);
         string path = Path.Combine(directory, "Molly.msix");
         try
         {
@@ -88,32 +95,69 @@ internal sealed class AppUpdateInstaller
             ValidateIdentity(path, package, release.Version);
             cancellationToken.ThrowIfCancellationRequested();
 
-            // Windows validates package signing and takes ownership of staged files.
-            // If Molly is still in use, registration waits for the next activation.
-            progress?.Report(new AppUpdateProgress("Staging update for restart", null));
-            var manager = new PackageManager();
-            var result = await manager.AddPackageByUriAsync(new Uri(path), new AddPackageOptions
+            // Restart Manager only relaunches processes that have been running for at least 60 seconds.
+            var remaining = MinimumRestartUptime - Stopwatch.GetElapsedTime(StartupTimestamp);
+            if (remaining > TimeSpan.Zero)
             {
-                DeferRegistrationWhenPackagesAreInUse = true,
-            });
-            if (result.ExtendedErrorCode is { } error && error.HResult != 0)
+                progress?.Report(new AppUpdateProgress("Waiting for Windows to allow the restart", null));
+                await Task.Delay(remaining, cancellationToken);
+            }
+
+            progress?.Report(new AppUpdateProgress("Installing update and restarting Molly", null));
+            Marshal.ThrowExceptionForHR(RegisterApplicationRestart($"{CleanupArgument} {stagingId:N}", RestartOnlyOnUpdate));
+            try
             {
-                throw new InvalidOperationException("Windows could not stage the Molly update.", error);
+                var manager = new PackageManager();
+                var result = await manager.AddPackageByUriAsync(new Uri(path), new AddPackageOptions
+                {
+                    ForceTargetAppShutdown = true,
+                });
+                if (result.ExtendedErrorCode is { } error && error.HResult != 0)
+                {
+                    throw new InvalidOperationException("Windows could not install the Molly update.", error);
+                }
+            }
+            finally
+            {
+                _ = UnregisterApplicationRestart();
             }
         }
         finally
         {
-            try
-            {
-                File.Delete(path);
-                Directory.Delete(directory);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                System.Diagnostics.Debug.WriteLine(exception);
-            }
+            DeleteStagedPackage(directory);
         }
     }
+
+    internal static void CleanUpCompletedUpdate()
+    {
+        if (Environment.GetCommandLineArgs() is [_, CleanupArgument, var value] &&
+            Guid.TryParseExact(value, "N", out var stagingId))
+        {
+            DeleteStagedPackage(GetStagingDirectory(stagingId));
+        }
+    }
+
+    private static string GetStagingDirectory(Guid stagingId) =>
+        Path.Combine(Path.GetTempPath(), $"Molly-update-{stagingId:N}");
+
+    private static void DeleteStagedPackage(string directory)
+    {
+        try
+        {
+            File.Delete(Path.Combine(directory, "Molly.msix"));
+            if (Directory.Exists(directory)) Directory.Delete(directory);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            Debug.WriteLine(exception);
+        }
+    }
+
+    [LibraryImport("kernel32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial int RegisterApplicationRestart(string commandLine, uint flags);
+
+    [LibraryImport("kernel32.dll")]
+    private static partial int UnregisterApplicationRestart();
 
     private static void ValidateIdentity(string path, InstalledPackage current, Version version)
     {

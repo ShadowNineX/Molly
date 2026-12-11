@@ -1,0 +1,131 @@
+name: Molly release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Stable version to build without publishing, such as v1.0.0
+        required: true
+        default: v1.0.0
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    outputs:
+      signed: ${{ steps.package.outputs.signed }}
+      sha256: ${{ steps.package.outputs.sha256 }}
+      commit: ${{ steps.source.outputs.commit }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Record the build commit
+        id: source
+        shell: pwsh
+        run: |
+          $commit = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "commit=$commit" >> $env:GITHUB_OUTPUT
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          dotnet-version: '11.0.x'
+      - name: Restore and test
+        shell: pwsh
+        run: |
+          dotnet restore Molly.slnx -p:Platform=x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet test --solution Molly.slnx -p:Platform=x64 --configuration Release --no-restore
+      - name: Build the versioned MSIX
+        id: package
+        shell: pwsh
+        env:
+          MOLLY_RELEASE_PUBLISHER: ${{ vars.MOLLY_RELEASE_PUBLISHER }}
+          MOLLY_SIGNING_PFX_BASE64: ${{ github.event_name == 'push' && secrets.MOLLY_SIGNING_PFX_BASE64 || '' }}
+          MOLLY_SIGNING_PFX_PASSWORD: ${{ github.event_name == 'push' && secrets.MOLLY_SIGNING_PFX_PASSWORD || '' }}
+        run: ./.github/scripts/Build-Release.ps1 -Tag $env:RELEASE_TAG -OutputPath (Join-Path $env:RUNNER_TEMP 'molly-release/Molly-win-x64.msix')
+      - name: Explain an unsigned tag build
+        if: github.event_name == 'push' && steps.package.outputs.signed != 'true'
+        shell: pwsh
+        run: Write-Warning 'Signing credentials are missing. This run produces an unsigned build artifact only.'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Molly-${{ env.RELEASE_TAG }}-win-x64-${{ steps.package.outputs.signed == 'true' && 'signed' || 'unsigned' }}
+          path: ${{ runner.temp }}/molly-release/Molly-win-x64.msix
+          compression-level: 0
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && needs.build.outputs.signed == 'true'
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: molly-release-publication
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: Molly-${{ env.RELEASE_TAG }}-win-x64-signed
+      - name: Verify the artifact and publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA256: ${{ needs.build.outputs.sha256 }}
+          BUILD_COMMIT: ${{ needs.build.outputs.commit }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $repo = $env:GITHUB_REPOSITORY
+          $tag = $env:RELEASE_TAG
+          $package = Get-Item -LiteralPath 'Molly-win-x64.msix'
+          $sha256 = (Get-FileHash -LiteralPath $package.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($sha256 -cne $env:EXPECTED_SHA256) { throw 'The signed MSIX changed after the build.' }
+
+          $latest = Invoke-WebRequest -Uri "${env:GITHUB_API_URL}/repos/$repo/releases/latest" -SkipHttpErrorCheck -Headers @{
+            Authorization = "Bearer $env:GH_TOKEN"
+            Accept = 'application/vnd.github+json'
+          }
+          if ($latest.StatusCode -eq 200) {
+            $latestTag = ($latest.Content | ConvertFrom-Json).tag_name
+            if ($latestTag -cnotmatch '^v\d+\.\d+\.\d+$' -or
+                [version]$latestTag.Substring(1) -ge [version]$tag.Substring(1)) {
+              throw 'The release tag must be newer than the existing latest stable version.'
+            }
+          } elseif ($latest.StatusCode -ne 404) {
+            throw "Could not verify the latest release (HTTP $($latest.StatusCode))."
+          }
+
+          $target = gh api "repos/$repo/commits/$tag" --jq .sha
+          if ($LASTEXITCODE -ne 0 -or $target -cne $env:BUILD_COMMIT) { throw 'The tag no longer identifies the built commit.' }
+
+          gh release create $tag $package.FullName --repo $repo --verify-tag --draft --generate-notes --title "Molly $tag"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $draftJson = gh release view $tag --repo $repo --json databaseId,isDraft,isPrerelease,tagName
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $draft = $draftJson | ConvertFrom-Json
+          if (-not $draft.isDraft -or $draft.isPrerelease -or $draft.tagName -cne $tag) {
+            throw 'The expected stable release draft is unavailable.'
+          }
+
+          $assetsJson = gh api "repos/$repo/releases/$($draft.databaseId)/assets"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $assets = @($assetsJson | ConvertFrom-Json | Where-Object name -CEQ $package.Name)
+          if ($assets.Count -ne 1 -or $assets[0].state -cne 'uploaded' -or
+              $assets[0].digest -cne "sha256:$sha256" -or $assets[0].size -ne $package.Length) {
+            throw 'GitHub did not report the expected MSIX digest and size. The release remains a draft.'
+          }
+
+          gh release edit $tag --repo $repo --verify-tag --draft=false --latest

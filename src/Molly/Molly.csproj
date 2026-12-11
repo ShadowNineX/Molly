@@ -15,7 +15,13 @@
     <AppxPackageSigningEnabled>false</AppxPackageSigningEnabled>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+
+  <ItemGroup Condition="'$(MollyReleaseManifest)' != ''">
+    <AppxManifest Remove="Package.appxmanifest" />
+    <AppxManifest Include="$(MollyReleaseManifest)" Link="Package.appxmanifest" />
+  </ItemGroup>
 
   <ItemGroup>
     <Content Include="Assets\SplashScreen.scale-200.png" />

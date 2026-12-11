@@ -93,6 +93,21 @@ public sealed class GitHubAppUpdatesTests
     }
 
     [Theory]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    public async Task FailedReleaseCheckSurfacesTheHttpStatus(HttpStatusCode status)
+    {
+        using var http = Client(_ => new HttpResponseMessage(status));
+        var updates = new GitHubAppUpdates(http);
+
+        var error = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            updates.GetLatestAsync(new Version(1, 0, 0, 0), "x64", TestContext.Current.CancellationToken));
+
+        Assert.Equal(status, error.StatusCode);
+    }
+
+    [Theory]
     [InlineData(true, false)]
     [InlineData(false, true)]
     public async Task DraftsAndPrereleasesCannotPrompt(bool draft, bool prerelease)
@@ -130,13 +145,18 @@ public sealed class GitHubAppUpdatesTests
         Assert.Equal(Package, destination.ToArray());
     }
 
-    [Fact]
-    public async Task DownloadRejectsUntrustedRedirectBeforeMakingAnotherRequest()
+    [Theory]
+    [InlineData("https://example.com/package")]
+    [InlineData("http://release-assets.githubusercontent.com/package")]
+    [InlineData("https://release-assets.githubusercontent.com:8443/package")]
+    [InlineData("https://release-assets.githubusercontent.com.example.com/package")]
+    [InlineData("https://unexpected@release-assets.githubusercontent.com/package")]
+    public async Task DownloadRejectsUntrustedRedirectBeforeMakingAnotherRequest(string redirect)
     {
         using var http = Client(request =>
         {
             Assert.Equal(Asset, request.RequestUri?.AbsoluteUri);
-            return Redirect("https://example.com/package");
+            return Redirect(redirect);
         });
         var updates = new GitHubAppUpdates(http);
         using var destination = new MemoryStream();
@@ -144,6 +164,56 @@ public sealed class GitHubAppUpdatesTests
         await Assert.ThrowsAsync<InvalidDataException>(() =>
             updates.DownloadAsync(Candidate(), "x64", destination, cancellationToken: TestContext.Current.CancellationToken));
         Assert.Empty(destination.ToArray());
+    }
+
+    [Fact]
+    public async Task DownloadRejectsAContentLengthMismatchBeforeWriting()
+    {
+        using var http = Client(_ => PackageResponse(new byte[Package.Length - 1], Package.Length - 1));
+        var updates = new GitHubAppUpdates(http);
+        using var destination = new MemoryStream();
+
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            updates.DownloadAsync(Candidate(), "x64", destination, cancellationToken: TestContext.Current.CancellationToken));
+
+        Assert.Contains("size does not match", error.Message, StringComparison.Ordinal);
+        Assert.Equal(0, destination.Length);
+    }
+
+    [Theory]
+    [InlineData(-1, "integrity")]
+    [InlineData(1, "larger")]
+    public async Task DownloadChecksActualBytesIndependentlyOfContentLength(int difference, string expectedMessage)
+    {
+        using var http = Client(_ => PackageResponse(new byte[Package.Length + difference], Package.Length));
+        var updates = new GitHubAppUpdates(http);
+        using var destination = new MemoryStream();
+
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            updates.DownloadAsync(Candidate(), "x64", destination, cancellationToken: TestContext.Current.CancellationToken));
+
+        Assert.Contains(expectedMessage, error.Message, StringComparison.Ordinal);
+        Assert.InRange(destination.Length, 0, Package.LongLength);
+    }
+
+    [Fact]
+    public async Task InterruptedDownloadCanBeRetriedWithAFreshDestination()
+    {
+        int requests = 0;
+        using var http = Client(_ => ++requests == 1
+            ? PackageResponse(Package[..^1], Package.Length)
+            : PackageResponse(Package, Package.Length));
+        var updates = new GitHubAppUpdates(http);
+        using var incomplete = new MemoryStream();
+        using var retry = new MemoryStream();
+        var cancellation = TestContext.Current.CancellationToken;
+
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            updates.DownloadAsync(Candidate(), "x64", incomplete, cancellationToken: cancellation));
+        await updates.DownloadAsync(Candidate(), "x64", retry, cancellationToken: cancellation);
+
+        Assert.Equal(Package, retry.ToArray());
+        Assert.Equal(2, requests);
     }
 
     [Fact]
@@ -189,6 +259,13 @@ public sealed class GitHubAppUpdatesTests
     {
         Headers = { Location = new Uri(target) },
     };
+
+    private static HttpResponseMessage PackageResponse(byte[] bytes, long contentLength)
+    {
+        var content = new ByteArrayContent(bytes);
+        content.Headers.ContentLength = contentLength;
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+    }
 
     private sealed class FixtureHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
     {
