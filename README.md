@@ -81,6 +81,14 @@ SHA-256 digest. The asset must be a signed, self-contained MSIX with the same
 package name and signing publisher as the installed release. Sign with a
 certificate already trusted by the target Windows installation.
 
+Build the unsigned x64 release package locally with WinApp CLI before signing.
+
+```powershell
+$packageDir = Join-Path (Get-Location) 'artifacts/release-verification'
+New-Item -ItemType Directory -Force -Path $packageDir | Out-Null
+winapp package ./src/Molly/Molly.csproj -c Release --arch x64 --self-contained --no-sign --output (Join-Path $packageDir 'Molly-win-x64.msix')
+```
+
 ## Project layout
 
 - `src/Molly` contains the WinUI navigation shell, separate Mods, Browse, and Settings views, and Windows credential storage.
