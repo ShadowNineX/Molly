@@ -123,8 +123,8 @@ Blueprint initializer, which wrote a distinct probe save in its test directory.
 The read-only Modding tab rendered a 36-mod profile through the last row,
 including artwork from the generated PAK and DRG's fallback thumbnail.
 Unit tests cover lobby ownership checks and publication to Steam's mod-list
-field. Display in the server tooltip on a second Steam client remains a live
-release check.
+field. The stock-asset smoke test checks how DRG uses that field to populate
+the server tooltip.
 
 A second run on build `27284476` mounted a Molly-built PAK from the disposable
 user directory, rendered the Modding tab, ran the cave initializer, and saved
@@ -155,5 +155,3 @@ In a second Friends Only test, the inspector read back the original, untagged
 server name with a Verified-only PAK applied. After removing that PAK, the stock
 PAK and 23 existing save files matched their original hashes. The smoke check
 also verifies that Verified-only profiles omit the Steam mod list.
-End-to-end display from another player's unmodded DRG client still needs an
-independent Steam account.
