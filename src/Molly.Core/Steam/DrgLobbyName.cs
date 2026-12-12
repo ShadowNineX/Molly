@@ -34,8 +34,11 @@ internal static partial class DrgLobbyName
                 WriteAtomic(receiptPath, journal);
             }
 
-            if (next.Name is { } ownName) text = SetSetting(text, NameKey, Tagged(ownName.Original));
-            if (next.FilteredName is { } ownFiltered) text = SetSetting(text, FilteredNameKey, Tagged(ownFiltered.Original));
+            // DRG can save an edited name with the prefix already present. Keep the edit intact.
+            if (!HasTag(name) && next.Name is { } ownName)
+                text = SetSetting(text, NameKey, Tagged(ownName.Original));
+            if (!HasTag(filtered) && next.FilteredName is { } ownFiltered)
+                text = SetSetting(text, FilteredNameKey, Tagged(ownFiltered.Original));
             WriteIfChanged(path, original, text, encoding);
             if (next.Name is null && next.FilteredName is null && saved is not null) File.Delete(receiptPath);
             return;

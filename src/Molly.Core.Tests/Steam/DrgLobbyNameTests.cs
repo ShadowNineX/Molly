@@ -31,6 +31,21 @@ public sealed class DrgLobbyNameTests : IDisposable
     }
 
     [Fact]
+    public void RecheckRepairsOnlyTheMissingPrefixWhenDrgEditsBothNames()
+    {
+        File.WriteAllText(SettingsPath, $"{Section}\nLocalGameServerName=Old\nLocalGameServerNameFiltered=Old\n");
+        DrgLobbyName.Synchronize(SettingsPath, ReceiptPath, applied: true);
+        File.WriteAllText(SettingsPath, $"{Section}\nLocalGameServerName=\"[MODDED] New\"\nLocalGameServerNameFiltered=New\n");
+
+        DrgLobbyName.Synchronize(SettingsPath, ReceiptPath, applied: true);
+        Assert.Equal($"{Section}\nLocalGameServerName=\"[MODDED] New\"\nLocalGameServerNameFiltered=[MODDED] New\n",
+            File.ReadAllText(SettingsPath));
+
+        DrgLobbyName.Synchronize(SettingsPath, ReceiptPath, applied: false);
+        Assert.Equal($"{Section}\nLocalGameServerName=\"New\"\nLocalGameServerNameFiltered=New\n", File.ReadAllText(SettingsPath));
+    }
+
+    [Fact]
     public void DisableKeepsGameServerNameChangesMadeWhileModsAreApplied()
     {
         File.WriteAllText(SettingsPath, $"{Section}\nLocalGameServerName=Original\nLocalGameServerNameFiltered=Original\n");
