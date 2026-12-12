@@ -100,6 +100,8 @@ The generated `BP_GameInstance.ReceiveInit` requests only `molly-drg://lobby/`. 
 
 The manager checks whether DRG is running to update its buttons. It never starts a reporter, even if an old PAK lacks the startup trigger. Reapply the profile to generate the trigger. Keep Steamworks initialization out of the manager process, since Steam can continue tracking it after `SteamAPI_Shutdown`.
 
+The server row passes `FSDGetModsInstalled` to the tooltip as `ModNames`. For each entry, DRG calls `K2_RequestModMetaData` and reads `GetCachedModioModMetaData`. [DrgLobbyTooltipPatch](../src/Molly.Core/Integration/DrgLobbyTooltipPatch.cs) changes only the missing-metadata branch of `ITM_Modding_ToolTip_Entry.SetMetaData`. The PAK supplies a bounded ID-to-name lookup. The smoke probe checks the stock calls and the cooked switch and branch offsets, including when hosting is off.
+
 On Steam build `27284476`, live checks verified a localization replacement, both Blueprint startup hooks, a 36-row Modding tab, lobby name editing, and Steam launch and stop. The stock PAK and 23 existing save files matched their original SHA-256 hashes after the checks. Friends Only tests confirmed that Steam returned the advertised Brighter Objects entry for a tagged profile and the original server name for a Verified-only profile. These tests used one Steam account.
 
 ## Package a release

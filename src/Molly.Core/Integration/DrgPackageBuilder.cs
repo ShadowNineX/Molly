@@ -14,6 +14,7 @@ namespace Molly.Core.Integration;
 public sealed class DrgPackageBuilder
 {
     public bool ShowLobbyModList { get; init; }
+    public IReadOnlyDictionary<long, string>? LobbyModNames { get; init; }
 
     public const string OutputFileName = "mods_P.pak";
     internal const string ManifestPath = "Molly/Manifest.json";
@@ -128,6 +129,7 @@ public sealed class DrgPackageBuilder
         var lobbyStartup = ShowLobbyModList && !verifiedOnly && mods.Any(mod => mod.ModIoId is > 0)
             ? TryBuildLobbyStartup(stock, files, warnings) : null;
         var profileScreen = TryBuildProfileScreen(stock, files, profileName, mods, warnings);
+        var tooltip = TryBuildTooltip(stock, files, mods, warnings);
 
         var expectedPaths = new HashSet<string>(files.Keys, StringComparer.OrdinalIgnoreCase)
         {
@@ -165,6 +167,14 @@ public sealed class DrgPackageBuilder
                             writer.WriteFile(path, data);
                         }
                     }
+                }
+
+                if (tooltip is { } entry)
+                {
+                    writer.WriteFile(DrgLobbyTooltipPatch.HeaderPath, entry.Header);
+                    writer.WriteFile(DrgLobbyTooltipPatch.ExportsPath, entry.Exports);
+                    expectedPaths.Add(DrgLobbyTooltipPatch.HeaderPath);
+                    expectedPaths.Add(DrgLobbyTooltipPatch.ExportsPath);
                 }
 
                 if (lobbyStartup is { } startup)
@@ -277,6 +287,28 @@ public sealed class DrgPackageBuilder
         files.Remove(DrgLobbyNamePatch.HeaderPath);
         files.Remove(DrgLobbyNamePatch.ExportsPath);
         return lobbyName;
+    }
+
+    private (byte[] Header, byte[] Exports)? TryBuildTooltip(ModArchive stock,
+        Dictionary<string, ModArchive> files, ProfileMod[] mods, List<string> warnings)
+    {
+        if (files.ContainsKey(DrgLobbyTooltipPatch.HeaderPath) || files.ContainsKey(DrgLobbyTooltipPatch.ExportsPath))
+        {
+            warnings.Add("A selected mod replaces the lobby tooltip, so Molly kept that mod’s tooltip.");
+            return null;
+        }
+
+        var names = new Dictionary<long, string>();
+        foreach (var mod in mods)
+            if (mod.ModIoId is > 0) names.TryAdd(mod.ModIoId.Value, mod.Name);
+        if (LobbyModNames is not null)
+            foreach (var pair in LobbyModNames) names.TryAdd(pair.Key, pair.Value);
+        try { return DrgLobbyTooltipPatch.Apply(stock, names); }
+        catch (Exception exception) when (exception is not OutOfMemoryException and not OperationCanceledException)
+        {
+            warnings.Add("Offline lobby mod names are unavailable for this version of DRG.");
+            return null;
+        }
     }
 
     private static (byte[] Header, byte[] Exports)? TryBuildLobbyStartup(ModArchive stock,

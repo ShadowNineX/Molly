@@ -57,6 +57,7 @@ using (var outputArchive = ModArchive.Open(output))
     Require(outputArchive.Read(controllerHeader).SequenceEqual(stock.Read(controllerHeader)), "Stock replacement header did not survive the PAK merge.");
     Require(outputArchive.Read(controllerExports).SequenceEqual(stock.Read(controllerExports)), "Stock replacement exports did not survive the PAK merge.");
     Molly.Smoke.BlueprintProbe.VerifyServerNameEditor(stock, outputArchive);
+    Molly.Smoke.SteamTooltipAssetProbe.VerifyFallback(outputArchive);
     Require(!DrgLobbyStartupPatch.IsInstalled(stock), "The stock game instance unexpectedly started the lobby helper.");
     Require(DrgLobbyStartupPatch.IsInstalled(outputArchive), "Invalid Steam lobby startup event.");
 }
@@ -71,6 +72,7 @@ var verified = builder.Build(stockPath, verifiedProfile, verifiedPath);
 Require(verified.VerifiedOnly, "An enabled Verified mod with a disabled entry still required a tag.");
 using (var verifiedPak = ModArchive.Open(verifiedPath))
 {
+    Molly.Smoke.SteamTooltipAssetProbe.VerifyFallback(verifiedPak);
     Require(!verifiedPak.Contains(DrgLobbyNamePatch.HeaderPath) && !verifiedPak.Contains(DrgLobbyNamePatch.ExportsPath),
         "A Verified-only PAK patched DRG’s server-name editor.");
     Require(!verifiedPak.Contains(DrgLobbyStartupPatch.HeaderPath) && !verifiedPak.Contains(DrgLobbyStartupPatch.ExportsPath),
@@ -81,6 +83,7 @@ var noHelperPath = Path.Combine(work, "without-helper.pak");
 new DrgPackageBuilder().Build(stockPath, profile, noHelperPath);
 using (var withoutHelper = ModArchive.Open(noHelperPath))
 {
+    Molly.Smoke.SteamTooltipAssetProbe.VerifyFallback(withoutHelper);
     Require(!withoutHelper.Contains(DrgLobbyStartupPatch.HeaderPath) && !withoutHelper.Contains(DrgLobbyStartupPatch.ExportsPath),
         "A disabled lobby setting still started a helper.");
 }

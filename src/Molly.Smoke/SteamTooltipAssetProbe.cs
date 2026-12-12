@@ -9,6 +9,30 @@ namespace Molly.Smoke;
 
 internal static class SteamTooltipAssetProbe
 {
+    public static void VerifyFallback(ModArchive output)
+    {
+        var entry = CookedPackage.Read(output.Read(DrgLobbyTooltipPatch.HeaderPath), output.Read(DrgLobbyTooltipPatch.ExportsPath));
+        var code = Expressions(entry, "SetMetaData");
+        var lookup = code.OfType<EX_SwitchValue>().Single(s =>
+            s.IndexTerm is EX_InstanceVariable { Variable.New.Path: [var field] } && field.ToString() == "Name");
+        if (lookup.Cases is not [ { CaseIndexValueTerm: EX_StringConst { Value: "42" },
+                CaseTerm: EX_StringConst { Value: "First" } }, .. ] ||
+            !Calls(entry, code, "Conv_StringToText") || !Calls(entry, code, "Left") ||
+            code.OfType<EX_StringConst>().Any(c => c.Value == "Error"))
+            throw new InvalidDataException("Lobby tooltip labels or fallback are invalid.");
+
+        var script = entry.Exports.OfType<FunctionExport>().Single(f => f.ObjectName.ToString() == "SetMetaData").ScriptBytecode;
+        uint offset = 0;
+        var positions = new Dictionary<KismetExpression, uint>(ReferenceEqualityComparer.Instance);
+        foreach (var instruction in script)
+            instruction.Visit(entry, ref offset, (expression, position) => positions[expression] = position);
+        if (lookup.EndGotoOffset != positions[lookup] + lookup.GetSize(entry) ||
+            !lookup.Cases.All(c => c.NextOffset == positions[c.CaseTerm] + c.CaseTerm.GetSize(entry)) ||
+            script.OfType<EX_Jump>().Single().CodeOffset != positions[script[^2]] ||
+            script.OfType<EX_JumpIfNot>().Single().CodeOffset != positions[script[^4]])
+            throw new InvalidDataException("Invalid jump in the cooked tooltip.");
+    }
+
     public static void Verify(ModArchive stock)
     {
         var serverRow = ReadAsset(stock, "FSD/Content/UI/Menu_ServerList/ITM_ServerList_Entry");
