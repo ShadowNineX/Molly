@@ -15,6 +15,8 @@ public sealed partial record SteamInstallation(string GamePakPath, string? Steam
     private const string DisableModdingArgument = "-disablemodding";
 
     public string PackageDirectory => Path.GetDirectoryName(GamePakPath)!;
+    internal string GameExecutablePath => Path.GetFullPath(Path.Combine(PackageDirectory, "..", "..",
+        "Binaries", "Win64", GameProcessName + ".exe"));
 
     public static string FormatPathForDisplay(string path)
     {

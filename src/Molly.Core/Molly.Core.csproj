@@ -6,6 +6,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="AdaskoTheBeAsT.YaraX.Interop.Core" Version="1.1.0" />
+    <PackageReference Include="AdaskoTheBeAsT.YaraX.Native.win-x64" Version="1.25.0" />
     <PackageReference Include="UAssetAPI" Version="1.1.0" />
     <PackageReference Include="CUE4Parse" Version="1.2.2.202612" />
     <InternalsVisibleTo Include="Molly.Core.Tests" />

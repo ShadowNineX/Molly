@@ -24,6 +24,28 @@ public sealed class ModDeployment
 
     public bool IsApplied(SteamInstallation installation) => GetAppliedLobbyTag(installation).HasValue;
 
+    public bool IsGamePatched(SteamInstallation installation) => DrgModdingPatch.IsPatched(installation);
+
+    public bool SynchronizeGamePatch(SteamInstallation installation, bool disableBuiltInModding)
+    {
+        var deployment = GetPaths(installation);
+        using var deploymentLock = AcquireLock(deployment);
+        if (disableBuiltInModding && !GetAppliedLobbyTag(deployment).HasValue)
+            return false;
+
+        return DrgModdingPatch.Synchronize(installation, disableBuiltInModding, _ensureGameClosed);
+    }
+
+    public bool RestorePatchForMissingPak(SteamInstallation installation)
+    {
+        var deployment = GetPaths(installation);
+        using var deploymentLock = AcquireLock(deployment);
+        var state = ReadState(deployment.Journal);
+        if (state.CurrentHash is null && state.PendingHash is null) return false;
+        using var installed = TryOpenRead(deployment.Target);
+        return installed is null && DrgModdingPatch.Synchronize(installation, false, _ensureGameClosed);
+    }
+
     internal bool? GetAppliedLobbyTag(SteamInstallation installation) => GetAppliedLobbyTag(GetPaths(installation));
 
     private static bool? GetAppliedLobbyTag(DeploymentPaths deployment)
@@ -57,7 +79,12 @@ public sealed class ModDeployment
     public Task ApplyAsync(SteamInstallation installation, string stagedPakPath, CancellationToken cancellationToken = default) =>
         ApplyAsync(installation, stagedPakPath, verifiedOnly: false, cancellationToken);
 
+    public Task ApplyAsync(SteamInstallation installation, string stagedPakPath, bool verifiedOnly,
+        CancellationToken cancellationToken = default) =>
+        ApplyAsync(installation, stagedPakPath, verifiedOnly, disableBuiltInModding: false, cancellationToken);
+
     public async Task ApplyAsync(SteamInstallation installation, string stagedPakPath, bool verifiedOnly,
+        bool disableBuiltInModding,
         CancellationToken cancellationToken = default)
     {
         var deployment = GetPaths(installation);
@@ -79,6 +106,7 @@ public sealed class ModDeployment
                 ?? throw new IOException("The staged PAK disappeared before deployment.");
             if (nextHash == previousHash)
             {
+                await Task.Run(() => DrgModdingPatch.Synchronize(installation, disableBuiltInModding, _ensureGameClosed), cancellationToken);
                 if (state.CurrentVerifiedOnly != verifiedOnly)
                     await WriteStateAsync(deployment.Journal, state with { CurrentVerifiedOnly = verifiedOnly }, cancellationToken);
                 SynchronizeLobbyName(deployment, tagged: !verifiedOnly);
@@ -91,10 +119,13 @@ public sealed class ModDeployment
             cancellationToken.ThrowIfCancellationRequested();
             _ensureGameClosed();
 
-            if (previousHash is null)
-                File.Move(staging, deployment.Target);
-            else
-                File.Replace(staging, deployment.Target, deployment.Backup(transactionId));
+            await SwapWithPatchAsync(installation, disableBuiltInModding, () =>
+            {
+                if (previousHash is null)
+                    File.Move(staging, deployment.Target);
+                else
+                    File.Replace(staging, deployment.Target, deployment.Backup(transactionId));
+            }, cancellationToken);
 
             await RecoverAsync(deployment, pending, CancellationToken.None);
             SynchronizeLobbyName(deployment, tagged: !verifiedOnly);
@@ -114,6 +145,7 @@ public sealed class ModDeployment
         var previousHash = await ReadOwnedHashAsync(deployment, state, cancellationToken);
         if (previousHash is null)
         {
+            await Task.Run(() => DrgModdingPatch.Synchronize(installation, false, _ensureGameClosed), cancellationToken);
             if (state.CurrentHash is not null)
                 await WriteStateAsync(deployment.Journal, new DeploymentState(), cancellationToken);
             SynchronizeLobbyName(deployment, tagged: false);
@@ -125,10 +157,27 @@ public sealed class ModDeployment
         await WriteStateAsync(deployment.Journal, pending, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         _ensureGameClosed();
-        File.Move(deployment.Target, deployment.Backup(transactionId));
+        await SwapWithPatchAsync(installation, false, () => File.Move(deployment.Target, deployment.Backup(transactionId)),
+            cancellationToken);
         await RecoverAsync(deployment, pending, CancellationToken.None);
         SynchronizeLobbyName(deployment, tagged: false);
     }
+
+    private Task SwapWithPatchAsync(SteamInstallation installation, bool disableBuiltInModding, Action swap,
+        CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        bool changed = DrgModdingPatch.Synchronize(installation, disableBuiltInModding, _ensureGameClosed);
+        try
+        {
+            _ensureGameClosed();
+            swap();
+        }
+        catch
+        {
+            if (changed) DrgModdingPatch.Synchronize(installation, !disableBuiltInModding, _ensureGameClosed);
+            throw;
+        }
+    }, cancellationToken);
 
     private void SynchronizeLobbyName(DeploymentPaths deployment, bool tagged)
     {

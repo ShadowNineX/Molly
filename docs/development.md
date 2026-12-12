@@ -90,6 +90,10 @@ dotnet run --project src/Molly.Smoke/Molly.Smoke.csproj -p:Platform=x64 -- --ins
 
 The inspector reads the server name and `Mods_s` for your current lobby. Append a numeric lobby ID to inspect a lobby that Steam makes visible to your account. The preview shows up to five mod entries and the overflow count. Set `MOLLY_MODIO_API_KEY` or `MOLLY_MODIO_OAUTH_TOKEN` in your environment to resolve names, or use the mod IDs shown by default.
 
+[DrgModdingCheck](../src/Molly.Core/Steam/DrgModdingCheck.cs) runs a single embedded [YARA-X hex pattern](https://virustotal.github.io/yara-x/docs/writing_rules/hex-patterns/) against the on-disk executable. It recognizes both startup layouts used by [MintFixed](https://github.com/Wasserkleber/mintfixed/blob/aa9108fc9ecd29782eae3d091b4e5e02881927f4/hook_resolvers/src/lib.rs#L99-L110). The Windows x64 runtime ships with Molly. There is no scanner service or external rule feed. The rule must match exactly once. Molly validates the PE sections, call destinations and referenced option string before accepting the match.
+
+[DrgModdingPatch](../src/Molly.Core/Steam/DrgModdingPatch.cs) computes SHA-256 for the original and expected output on each new build. With DRG closed, it verifies a staged copy and captures the original beside the game as `FSD-Win64-Shipping.exe.molly-<original SHA-256>.original`. Restoration requires the backup to match its digest and reproduce the installed patched image exactly. Test changes with the synthetic PE fixtures and a copy of the current game. Confirm that Steam verification triggers one repair, then disable mods and compare the restored digest.
+
 On Steam build `27284476`, live checks verified a localization replacement, both Blueprint startup hooks, a 36-row Modding tab, lobby name editing, and Steam launch and stop. The stock PAK and 23 existing save files matched their original SHA-256 hashes after the checks. Friends Only tests confirmed that Steam returned the advertised Brighter Objects entry for a tagged profile and the original server name for a Verified-only profile. These tests used one Steam account.
 
 ## Package a release
