@@ -71,11 +71,15 @@ To import a Mint list, select the destination profile and paste the list into **
 
 Both Molly formats reference local archives by filename and, when available, a content hash. Molly verifies the SHA-256 hash before reusing a matching local archive. If a cached copy is missing or damaged, choose the original PAK or ZIP when prompted.
 
-## Steam launch options
+## DRG’s built-in mod manager
 
-By default, Molly leaves DRG’s built-in mod manager alone. To turn it off for launches with an applied profile, enable **Settings → Disable DRG’s built-in mod manager**. Molly adds `-disablemodding` to that launch only. This setting applies across all profiles and takes effect on the next launch without reapplying your mods.
+**Apply mods** disables DRG’s built-in mod manager by default. Molly backs up the supported Steam executable and changes the game’s mod manager startup check. The **Game patched** check mark beside the applied profile confirms the change. Close Molly and launch directly from Steam. Molly never adds a launch flag or changes Steam’s saved options.
 
-Molly never edits your saved Steam launch options. If you already set `-disablemodding` in Steam, turning this switch off leaves that argument in place.
+**After Steam updates or verifies DRG**, open Molly once with the game closed. If your profile is still applied, Molly checks the new executable and reapplies the patch when it finds exactly one compatible startup check. The scanner runs inside Molly. You can close Molly as soon as **Game patched** appears.
+
+If Molly cannot verify the check, it leaves the executable alone. To apply mods without the patch, turn off **Settings → Disable DRG’s built-in mod manager**. This choice applies across profiles.
+
+Turning the switch off, selecting **Disable Molly mods**, or applying a profile with no enabled mods restores the original executable. Disable Molly mods before uninstalling Molly. If the backup is missing or damaged, verify DRG’s game files in Steam. This feature leaves your mod.io subscriptions and saved games alone.
 
 ## The in-game Modding tab
 

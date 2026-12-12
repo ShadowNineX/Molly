@@ -56,7 +56,7 @@
                         <TextBlock
                             x:Name="DisableBuiltInModdingHint"
                             Style="{StaticResource SecondaryTextStyle}"
-                            Text="Add -disablemodding only when launching DRG with an applied Molly profile. Your saved Steam launch options stay unchanged."
+                            Text="Back up and patch the DRG executable while Molly mods are applied. Works directly from Steam with Molly closed. Turning this off or disabling Molly mods restores the original."
                             TextWrapping="Wrap" />
                     </StackPanel>
                     <ToggleSwitch

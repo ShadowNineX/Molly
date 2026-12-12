@@ -12,7 +12,6 @@ public sealed partial record SteamInstallation(string GamePakPath, string? Steam
     internal const uint AppIdNumber = 548430;
     public const string GamePakName = "FSD-WindowsNoEditor.pak";
     private const string GameProcessName = "FSD-Win64-Shipping";
-    private const string DisableModdingArgument = "-disablemodding";
 
     public string PackageDirectory => Path.GetDirectoryName(GamePakPath)!;
     internal string GameExecutablePath => Path.GetFullPath(Path.Combine(PackageDirectory, "..", "..",
@@ -126,12 +125,9 @@ public sealed partial record SteamInstallation(string GamePakPath, string? Steam
     }
 
     [SupportedOSPlatform("windows")]
-    public void Launch() => Launch(disableBuiltInModding: false);
-
-    [SupportedOSPlatform("windows")]
-    public void Launch(bool disableBuiltInModding)
+    public void Launch()
     {
-        var startInfo = CreateLaunchStartInfo(disableBuiltInModding);
+        var startInfo = CreateLaunchStartInfo();
         if (startInfo.UseShellExecute)
         {
             using var process = Process.Start(startInfo);
@@ -141,21 +137,15 @@ public sealed partial record SteamInstallation(string GamePakPath, string? Steam
         Process.StartAndForget(startInfo);
     }
 
-    internal ProcessStartInfo CreateLaunchStartInfo(bool disableBuiltInModding)
+    internal ProcessStartInfo CreateLaunchStartInfo()
     {
         if (SteamExecutablePath is null)
-        {
-            var steamUrl = $"steam://run/{AppId}";
-            if (disableBuiltInModding) steamUrl += $"//{DisableModdingArgument}/";
-            return new ProcessStartInfo(steamUrl) { UseShellExecute = true };
-        }
+            return new ProcessStartInfo($"steam://run/{AppId}") { UseShellExecute = true };
 
-        var startInfo = new ProcessStartInfo(SteamExecutablePath, ["-applaunch", AppId])
+        return new ProcessStartInfo(SteamExecutablePath, ["-applaunch", AppId])
         {
             InheritedHandles = []
         };
-        if (disableBuiltInModding) startInfo.ArgumentList.Add(DisableModdingArgument);
-        return startInfo;
     }
 
     [SupportedOSPlatform("windows")]

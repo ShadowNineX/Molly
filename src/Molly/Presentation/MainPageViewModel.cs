@@ -54,7 +54,8 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         string.Equals(InstallationPath, applied.GamePakPath, StringComparison.OrdinalIgnoreCase) ? applied.Name : string.Empty;
     public string InstallationPath => _installation?.GamePakPath ?? string.Empty;
     public bool HasInstallation => _installation is not null;
-    public bool DisableBuiltInModding => _collection.DisableBuiltInModding;
+    public bool DisableBuiltInModding => _collection.DisableBuiltInModdingOnApply;
+    public bool IsGamePatched { get; private set; }
     internal bool IsInitialized { get; private set; }
     public bool HasOAuthToken => _credentials.Contains(ModIoCredentialKind.OAuthToken);
     public bool HasApiKey => _credentials.Contains(ModIoCredentialKind.ApiKey);
@@ -101,6 +102,7 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         }
 
         RefreshGameState();
+        await CheckGamePatchAsync();
         IsInitialized = true;
     });
 
@@ -124,14 +126,60 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         _isApplied = isApplied;
         RefreshGameState();
         Status = "Steam installation selected.";
+        await CheckGamePatchAsync();
     });
+
+    private async Task CheckGamePatchAsync()
+    {
+        IsGamePatched = false;
+        if (_installation is not { } installation) return;
+        try
+        {
+            IsGamePatched = await Task.Run(() => _deployment.IsGamePatched(installation));
+            if (IsGamePatched && !_isApplied && !IsGameRunning &&
+                await Task.Run(() => _deployment.RestorePatchForMissingPak(installation)))
+            {
+                IsGamePatched = false;
+                Status = "Molly’s mod PAK was removed. Restored the original game executable.";
+            }
+            else if (!IsGamePatched && DisableBuiltInModding && _isApplied)
+            {
+                if (!IsGameRunning)
+                {
+                    await Task.Run(() => _deployment.SynchronizeGamePatch(installation, true));
+                    IsGamePatched = await Task.Run(() => _deployment.IsGamePatched(installation));
+                }
+                Status = IsGamePatched ? "Game patched. DRG’s built-in mod manager is disabled."
+                    : "Game patch pending. Close DRG and apply mods again.";
+            }
+        }
+        catch (InvalidOperationException exception)
+        {
+            Status = exception.Message;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
+        {
+            Status = "Could not verify the DRG patch. Close DRG and check the Steam game folder.";
+        }
+    }
 
     public Task SetDisableBuiltInModdingAsync(bool disable) => RunAsync(async () =>
     {
-        await SaveCollectionAsync(_collection with { DisableBuiltInModding = disable });
-        Status = disable
-            ? "Molly will add -disablemodding when launching DRG with an applied profile."
-            : "Molly will launch DRG without adding -disablemodding.";
+        SteamInstallation.EnsureGameClosed();
+        var installation = RequireInstallation();
+        bool changed = await Task.Run(() => _deployment.SynchronizeGamePatch(installation, disable));
+        try
+        {
+            await SaveCollectionAsync(_collection with { DisableBuiltInModdingOnApply = disable });
+        }
+        catch
+        {
+            if (changed) await Task.Run(() => _deployment.SynchronizeGamePatch(installation, !disable));
+            throw;
+        }
+        IsGamePatched = await Task.Run(() => _deployment.IsGamePatched(installation));
+        Status = IsGamePatched ? "Game patched. DRG’s built-in mod manager is disabled."
+            : disable ? "Molly will patch DRG when you apply mods." : "DRG’s built-in mod manager is available.";
     });
 
     public Task SelectProfileAsync(Guid profileId) => RunAsync(async () =>
@@ -294,8 +342,9 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
             Status = "Building and validating the mod PAK…";
             var result = await Task.Run(() => new DrgPackageBuilder().Build(installation.GamePakPath, snapshot, archive));
             Status = "Applying the verified PAK…";
-            await _deployment.ApplyAsync(installation, archive, verifiedOnly: result.VerifiedOnly);
+            await _deployment.ApplyAsync(installation, archive, result.VerifiedOnly, DisableBuiltInModding);
             _isApplied = true;
+            IsGamePatched = DisableBuiltInModding;
             await SaveCollectionAsync(_collection.WithBuildProfile(snapshot) with
             {
                 AppliedProfile = new AppliedModProfile(installation.GamePakPath, snapshot.Name)
@@ -317,6 +366,7 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
     {
         await _deployment.DisableAsync(installation);
         _isApplied = false;
+        IsGamePatched = false;
         if (_collection.AppliedProfile is { } applied &&
             applied.GamePakPath.Equals(installation.GamePakPath, StringComparison.OrdinalIgnoreCase))
         {
@@ -353,11 +403,13 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
             }
 
             _isApplied = await Task.Run(() => _deployment.PrepareLaunch(installation));
-            bool disableBuiltInModding = _collection.ShouldDisableBuiltInModding(_isApplied);
-            installation.Launch(disableBuiltInModding);
-            Status = disableBuiltInModding
-                ? "Launch requested in Steam with Molly mods and -disablemodding."
-                : _isApplied ? "Launch requested in Steam with Molly mods." : "Launch requested with your Steam launch options.";
+            if (DisableBuiltInModding && _isApplied)
+            {
+                await CheckGamePatchAsync();
+                if (!IsGamePatched) return;
+            }
+            installation.Launch();
+            Status = _isApplied ? "Launch requested in Steam with Molly mods." : "Launch requested with your Steam launch options.";
         }
 
         _pendingGameState = !stopping;
@@ -758,6 +810,7 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
             Notify(nameof(HasOAuthToken));
             Notify(nameof(HasApiKey));
             Notify(nameof(IsApplied));
+            Notify(nameof(IsGamePatched));
             Notify(nameof(AppliedProfileName));
             IsBusy = false;
         }

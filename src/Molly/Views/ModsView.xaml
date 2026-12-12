@@ -373,18 +373,35 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <StackPanel VerticalAlignment="Center" Spacing="2">
-                <TextBlock
-                    x:Name="AppliedState"
-                    Foreground="{ThemeResource MollyTextBrush}"
-                    Text="No profile applied"
-                    TextTrimming="CharacterEllipsis" />
-                <TextBlock
-                    x:Name="ProfileCount"
-                    Style="{StaticResource SecondaryTextStyle}"
-                    Text="0 mods enabled"
-                    TextTrimming="CharacterEllipsis" />
-            </StackPanel>
+            <Grid ColumnSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel VerticalAlignment="Center" Spacing="2">
+                    <TextBlock
+                        x:Name="AppliedState"
+                        Foreground="{ThemeResource MollyTextBrush}"
+                        Text="No profile applied"
+                        TextTrimming="CharacterEllipsis" />
+                    <TextBlock
+                        x:Name="ProfileCount"
+                        Style="{StaticResource SecondaryTextStyle}"
+                        Text="0 mods enabled"
+                        TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <StackPanel
+                    x:Name="GamePatchIndicator"
+                    Grid.Column="1"
+                    VerticalAlignment="Center"
+                    Orientation="Horizontal"
+                    Spacing="6"
+                    ToolTipService.ToolTip="DRG’s built-in mod manager is disabled for Steam launches. Disable Molly mods to restore the original executable."
+                    Visibility="Collapsed">
+                    <FontIcon FontSize="14" Foreground="{ThemeResource MollyAccentBrush}" Glyph="&#xE73E;" />
+                    <TextBlock Foreground="{ThemeResource MollyAccentBrush}" Text="Game patched" />
+                </StackPanel>
+            </Grid>
             <StackPanel x:Name="ProfileActions" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="8">
                 <Button
                     x:Name="DisableButton"

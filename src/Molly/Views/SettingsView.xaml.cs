@@ -55,7 +55,7 @@ public sealed partial class SettingsView : UserControl
         OAuthState.Text = model.HasOAuthToken ? "Token saved" : "No token saved";
         ApiKeyState.Text = model.HasApiKey ? "API key saved" : "No API key saved";
         ChoosePakButton.IsEnabled = !busy;
-        DisableBuiltInModdingSwitch.IsEnabled = !busy;
+        DisableBuiltInModdingSwitch.IsEnabled = !busy && model.HasInstallation && !model.IsGameRunning && !model.IsGameActionPending;
         if (!busy) DisableBuiltInModdingSwitch.IsOn = model.DisableBuiltInModding;
         SaveOAuthButton.IsEnabled = !busy && !string.IsNullOrWhiteSpace(OAuthInput.Password);
         SaveApiKeyButton.IsEnabled = !busy && !string.IsNullOrWhiteSpace(ApiKeyInput.Password);
@@ -179,8 +179,31 @@ public sealed partial class SettingsView : UserControl
         bool disable = DisableBuiltInModdingSwitch.IsOn;
         if (disable == owner.ViewModel.DisableBuiltInModding) return;
 
-        await owner.RunAsync(() => owner.ViewModel.SetDisableBuiltInModdingAsync(disable),
-            "Molly could not save the launch setting. Check access to the profiles folder.");
+        await owner.RunAsync(async () =>
+        {
+            if (disable)
+            {
+                var dialog = new ContentDialog
+                {
+                    XamlRoot = XamlRoot,
+                    Title = "Patch Deep Rock Galactic?",
+                    Content = "Molly backs up the game executable and disables the built-in mod manager for Steam launches while a profile is applied. After a game update, open Molly with DRG closed to check compatibility and reapply the patch. Disable Molly mods before uninstalling Molly to restore the original.",
+                    PrimaryButtonText = "Enable patch",
+                    CloseButtonText = "Cancel",
+                    DefaultButton = ContentDialogButton.Close,
+                };
+                if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            }
+
+            try
+            {
+                await owner.ViewModel.SetDisableBuiltInModdingAsync(disable);
+            }
+            catch (InvalidOperationException exception)
+            {
+                owner.ViewError = exception.Message;
+            }
+        }, "Molly could not change the game patch. Close DRG and check access to the Steam and profiles folders.");
     }
 
     private void OnCredentialChanged(object sender, RoutedEventArgs e) => _owner?.RefreshControls();

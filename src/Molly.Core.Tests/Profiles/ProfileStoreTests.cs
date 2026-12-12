@@ -8,29 +8,31 @@ public sealed class ProfileStoreTests : IDisposable
 {
     private readonly DirectoryInfo _dataDirectory = Directory.CreateTempSubdirectory("molly-profile-tests-");
 
-    [Fact]
-    public async Task BuiltInModdingOverrideIsOptInAndPersistsAcrossProfilesAndRestarts()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PatchDefaultsOnIndependentlyOfLegacyLaunchFlagsAndHonorsOptOut(bool oldFlag)
     {
         var cancellation = TestContext.Current.CancellationToken;
         var store = new ProfileStore(_dataDirectory.FullName);
-        Assert.False((await store.LoadAsync(cancellation)).DisableBuiltInModding);
+        Assert.True((await store.LoadAsync(cancellation)).DisableBuiltInModdingOnApply);
         var id = Guid.NewGuid();
         var legacy = $$"""
-            {"ActiveProfileId":"{{id}}","Profiles":[{"Id":"{{id}}","Name":"Existing","Mods":[]}]}
+            {"ActiveProfileId":"{{id}}","DisableBuiltInModding":{{JsonSerializer.Serialize(oldFlag)}},"Profiles":[{"Id":"{{id}}","Name":"Existing","Mods":[]}]}
             """;
         await File.WriteAllTextAsync(Path.Combine(_dataDirectory.FullName, "profiles.json"), legacy, cancellation);
         var existing = await store.LoadAsync(cancellation);
-        Assert.False(existing.DisableBuiltInModding);
+        Assert.True(existing.DisableBuiltInModdingOnApply);
 
-        var enabled = existing with { DisableBuiltInModding = true };
-        await store.SaveAsync(enabled.Create("Second", copyCurrent: false), cancellation);
+        var optedOut = existing with { DisableBuiltInModdingOnApply = false };
+        await store.SaveAsync(optedOut.Create("Second", copyCurrent: false), cancellation);
         var reopened = new ProfileStore(_dataDirectory.FullName);
         var saved = await reopened.LoadAsync(cancellation);
-        Assert.True(saved.DisableBuiltInModding);
-        Assert.True(saved.Select(id).DisableBuiltInModding);
+        Assert.False(saved.DisableBuiltInModdingOnApply);
+        Assert.False(saved.Select(id).DisableBuiltInModdingOnApply);
 
-        await reopened.SaveAsync(saved with { DisableBuiltInModding = false }, cancellation);
-        Assert.False((await store.LoadAsync(cancellation)).DisableBuiltInModding);
+        await reopened.SaveAsync(saved with { DisableBuiltInModdingOnApply = true }, cancellation);
+        Assert.True((await store.LoadAsync(cancellation)).DisableBuiltInModdingOnApply);
     }
 
     [Fact]

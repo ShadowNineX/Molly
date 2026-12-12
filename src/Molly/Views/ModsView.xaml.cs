@@ -588,20 +588,23 @@ public sealed partial class ModsView : UserControl
     }
 
     private async void ApplyProfile(object sender, RoutedEventArgs e) =>
-        await _owner!.RunAsync(async () =>
+        await ChangeDeploymentAsync(ViewModel.ApplyAsync, "Molly could not apply the profile. Check that DRG is closed and the Steam folder is writable.");
+
+    private async void DisableProfile(object sender, RoutedEventArgs e) =>
+        await ChangeDeploymentAsync(ViewModel.DisableAsync, "Molly could not restore the Steam installation. Check that DRG is closed and try again.");
+
+    private Task ChangeDeploymentAsync(Func<Task> action, string error) =>
+        _owner!.RunAsync(async () =>
         {
             try
             {
-                await ViewModel.ApplyAsync();
+                await action();
             }
             catch (Exception exception) when (exception is InvalidDataException or InvalidOperationException)
             {
                 _owner.ViewError = exception.Message;
             }
-        }, "Molly could not apply the profile. Check that DRG is closed and the Steam folder is writable.");
-
-    private async void DisableProfile(object sender, RoutedEventArgs e) =>
-        await _owner!.RunAsync(ViewModel.DisableAsync, "Molly could not restore the Steam installation. Check that DRG is closed and try again.");
+        }, error);
 
     private async void ToggleGame(object sender, RoutedEventArgs e)
     {
@@ -669,6 +672,7 @@ public sealed partial class ModsView : UserControl
             _ => $"Applied to DRG: {ViewModel.AppliedProfileName}",
         };
         ToolTipService.SetToolTip(AppliedState, AppliedState.Text);
+        GamePatchIndicator.Visibility = ShowWhen(ViewModel.IsGamePatched);
         GameActionText.Text = (gameActionPending, running) switch
         {
             (true, true) => "Stopping…",

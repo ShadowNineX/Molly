@@ -14,9 +14,7 @@ public sealed record ModProfileCollection(
     List<SavedModProfile> Profiles,
     AppliedModProfile? AppliedProfile = null)
 {
-    public bool DisableBuiltInModding { get; init; }
-
-    public bool ShouldDisableBuiltInModding(bool modsApplied) => modsApplied && DisableBuiltInModding;
+    public bool DisableBuiltInModdingOnApply { get; init; } = true;
 
     [JsonIgnore]
     public SavedModProfile ActiveProfile => Profiles.Single(profile => profile.Id == ActiveProfileId);
