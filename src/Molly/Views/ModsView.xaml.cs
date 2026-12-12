@@ -408,6 +408,32 @@ public sealed partial class ModsView : UserControl
 
     private async void DuplicateProfile(object sender, RoutedEventArgs e) => await EditProfileAsync(ProfileAction.Duplicate);
 
+    private async void CompareProfiles(object sender, RoutedEventArgs e)
+    {
+        if (_owner is not { CanShowDialog: true } owner) return;
+        bool create = false;
+        await owner.RunAsync(async () =>
+        {
+            if (ViewModel.SavedProfiles.Count < 2)
+            {
+                var prompt = new ContentDialog
+                {
+                    XamlRoot = XamlRoot,
+                    Title = "Compare profiles",
+                    Content = "Create or import a second profile to see which mods are missing or different.",
+                    PrimaryButtonText = "New profile",
+                    CloseButtonText = "Close"
+                };
+                create = await prompt.ShowAsync() == ContentDialogResult.Primary;
+                return;
+            }
+
+            var dialog = new ProfileComparisonDialog(ViewModel.SavedProfiles, ViewModel.ActiveProfileId, XamlRoot);
+            await dialog.ShowAsync();
+        }, "Molly could not compare these profiles.");
+        if (create) await EditProfileAsync(ProfileAction.Create);
+    }
+
     private Task EditProfileAsync(ProfileAction action) =>
         _owner!.RunAsync(async () =>
         {

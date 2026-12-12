@@ -6,6 +6,8 @@ namespace Molly.Presentation;
 
 public sealed partial class MainPageViewModel
 {
+    internal IReadOnlyList<SavedModProfile> SavedProfiles => _collection.Profiles;
+
     public Task RenameProfileAsync(string name) => RunAsync(async () =>
     {
         await SaveCollectionAsync(_collection.RenameActive(name));

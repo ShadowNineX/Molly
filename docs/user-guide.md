@@ -21,11 +21,20 @@ On **Mods**, select a profile and open **Manage profile**.
 
 - **Rename profile** changes the name without changing the mod list.
 - **Duplicate profile** creates and selects an independent copy with the same load order, enabled mods, pinned versions, and dependencies. You can edit the suggested name before saving.
+- **Compare profiles** shows two saved profiles side by side without changing the active profile or applying anything to DRG.
 - **Delete profile** asks for confirmation. Molly selects a neighboring profile or creates an empty default if you delete the last one.
 
 After saving the deletion, Molly removes that profile’s unused cached archives, checksums, and thumbnails. It keeps files needed by other profiles, including disabled mods and shared dependencies. Your original imports stay where they are. Exported profiles contain references, so keep the original files for future imports.
 
 Renaming or deleting a profile leaves the mods already applied to DRG in place. Select **Apply mods** to replace them or **Disable Molly mods** to remove them.
+
+### Compare profiles
+
+Open **Mods → Manage profile → Compare profiles** and choose a profile above each column. Each column shows how many mods the profile contains and how many it lacks compared with the other profile. Selecting the profile already in the opposite column swaps the two sides.
+
+**Differences** shows missing mods, different versions, and enabled or disabled changes. Use **Only in** to list mods unique to either profile, **In both** to see shared mods, or **All mods** for the complete list. Search matches names in either profile. Disabled mods count as present.
+
+Comparison works offline. Molly matches mod.io entries by mod ID and compares their pinned file IDs when available. It matches local imports by their cached content hash or, for older imports, by archive path. Load order is ignored.
 
 ## Keep mod storage small
 

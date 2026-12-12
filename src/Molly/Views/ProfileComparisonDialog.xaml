@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ContentDialog
+    x:Class="Molly.Views.ProfileComparisonDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:presentation="using:Molly.Presentation"
+    xmlns:profiles="using:Molly.Core.Profiles"
+    xmlns:views="using:Molly.Views"
+    Title="Compare profiles"
+    CloseButtonText="Close"
+    CloseButtonStyle="{StaticResource MollyButtonStyle}"
+    CornerRadius="{ThemeResource OverlayCornerRadius}">
+    <ContentDialog.Resources>
+        <x:Double x:Key="ContentDialogMaxWidth">860</x:Double>
+        <DataTemplate x:Key="ProfileName" x:DataType="profiles:SavedModProfile">
+            <TextBlock Text="{x:Bind Name}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Name}" />
+        </DataTemplate>
+        <DataTemplate x:Key="ComparisonCell" x:DataType="presentation:ComparisonCell">
+            <Grid VerticalAlignment="Center">
+                <TextBlock FontWeight="SemiBold" Foreground="{ThemeResource MollyAccentBrush}"
+                    Text="Missing" Visibility="{x:Bind MissingVisibility}" />
+                <StackPanel Spacing="2" Visibility="{x:Bind PresentVisibility}">
+                    <TextBlock Text="{x:Bind State}" Foreground="{ThemeResource MollyTextBrush}" />
+                    <TextBlock Style="{StaticResource SecondaryTextStyle}" Text="{x:Bind Version}" Visibility="{x:Bind VersionVisibility}"
+                        TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Version}" />
+                </StackPanel>
+            </Grid>
+        </DataTemplate>
+    </ContentDialog.Resources>
+    <Grid x:Name="Layout" RowSpacing="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <Grid ColumnSpacing="10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="3*" />
+                <ColumnDefinition Width="2*" />
+            </Grid.ColumnDefinitions>
+            <TextBox x:Name="Search" PlaceholderText="Search mods" AutomationProperties.Name="Search compared mods"
+                TextChanged="OnSearchChanged" />
+            <ComboBox x:Name="Filter" Grid.Column="1" HorizontalAlignment="Stretch"
+                AutomationProperties.Name="Show compared mods" SelectionChanged="OnFilterChanged">
+                <ComboBoxItem x:Name="Differences" />
+                <ComboBoxItem x:Name="LeftOnly" />
+                <ComboBoxItem x:Name="RightOnly" />
+                <ComboBoxItem x:Name="Shared" />
+                <ComboBoxItem x:Name="AllMods" />
+            </ComboBox>
+        </Grid>
+        <Grid Grid.Row="1" Padding="12,0,16,0" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="2*" />
+                <ColumnDefinition Width="1.5*" />
+                <ColumnDefinition Width="1.5*" />
+            </Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center" Spacing="4">
+                <TextBlock Text="Mod" FontWeight="SemiBold" />
+                <TextBlock x:Name="MatchCount" Style="{StaticResource SecondaryTextStyle}"
+                    AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Spacing="4">
+                <ComboBox x:Name="LeftProfile" HorizontalAlignment="Stretch" AutomationProperties.Name="First profile"
+                    ItemTemplate="{StaticResource ProfileName}" SelectionChanged="OnProfileChanged" />
+                <TextBlock x:Name="LeftCount" Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
+            </StackPanel>
+            <StackPanel Grid.Column="2" Spacing="4">
+                <ComboBox x:Name="RightProfile" HorizontalAlignment="Stretch" AutomationProperties.Name="Second profile"
+                    ItemTemplate="{StaticResource ProfileName}" SelectionChanged="OnProfileChanged" />
+                <TextBlock x:Name="RightCount" Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
+            </StackPanel>
+        </Grid>
+        <Border Grid.Row="2" Background="{ThemeResource MollyPanelBrush}" BorderBrush="{ThemeResource MollyRuleBrush}"
+            BorderThickness="1" CornerRadius="8">
+            <Grid>
+                <ListView x:Name="Results" SelectionMode="None" AutomationProperties.Name="Profile comparison"
+                    ItemContainerStyle="{StaticResource MollyListItemStyle}">
+                    <ListView.ItemTemplate>
+                        <DataTemplate x:DataType="presentation:ProfileComparisonRow">
+                            <Grid Padding="11,8,15,8" ColumnSpacing="12" BorderThickness="0,0,0,1"
+                                BorderBrush="{ThemeResource MollyRuleBrush}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="2*" />
+                                    <ColumnDefinition Width="1.5*" />
+                                    <ColumnDefinition Width="1.5*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock Text="{x:Bind Name}" FontWeight="SemiBold" TextWrapping="Wrap"
+                                        Foreground="{ThemeResource MollyTextBrush}" />
+                                    <TextBlock Text="{x:Bind AlternateName}" TextWrapping="Wrap"
+                                        Visibility="{x:Bind AlternateVisibility}" Style="{StaticResource SecondaryTextStyle}" />
+                                    <Grid ColumnSpacing="6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <views:ApprovalBadge Category="{x:Bind ApprovalCategory}" />
+                                        <TextBlock Grid.Column="1" Text="{x:Bind Difference}" VerticalAlignment="Center"
+                                            Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
+                                    </Grid>
+                                </StackPanel>
+                                <ContentPresenter Grid.Column="1" Content="{x:Bind Left}" ContentTemplate="{StaticResource ComparisonCell}" />
+                                <ContentPresenter Grid.Column="2" Content="{x:Bind Right}" ContentTemplate="{StaticResource ComparisonCell}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+                <TextBlock x:Name="EmptyMessage" Margin="14" TextWrapping="Wrap" TextAlignment="Center"
+                    VerticalAlignment="Center" Style="{StaticResource SecondaryTextStyle}" />
+            </Grid>
+        </Border>
+    </Grid>
+</ContentDialog>

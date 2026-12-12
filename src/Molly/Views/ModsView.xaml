@@ -54,7 +54,7 @@
                     Grid.Column="1"
                     AutomationProperties.Name="Manage profile"
                     IsEnabled="False"
-                    ToolTipService.ToolTip="Rename, duplicate, share, or delete this profile">
+                    ToolTipService.ToolTip="Rename, duplicate, compare, share, or delete profiles">
                     <StackPanel Orientation="Horizontal" Spacing="7">
                         <TextBlock x:Name="ManageProfileLabel" Text="Manage profile" />
                         <FontIcon FontSize="10" Glyph="&#xE70D;" />
@@ -66,6 +66,9 @@
                             </MenuFlyoutItem>
                             <MenuFlyoutItem Click="DuplicateProfile" Text="Duplicate profile…">
                                 <MenuFlyoutItem.Icon><SymbolIcon Symbol="Copy" /></MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem x:Name="CompareProfilesItem" Click="CompareProfiles" Text="Compare profiles…">
+                                <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8AB;" /></MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
                             <MenuFlyoutSeparator />
                             <MenuFlyoutItem Click="ImportProfileFile" Text="Import profile…" />
