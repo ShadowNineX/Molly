@@ -252,17 +252,23 @@ public sealed class GitHubAppUpdatesTests
         bool draft = false,
         bool prerelease = false,
         bool extraAsset = false,
-        string? notes = null)
+        string? notes = null,
+        long? size = null,
+        string architecture = "x64",
+        bool duplicate = false)
     {
         static string Boolean(bool value) => value ? "true" : "false";
         string assetDigest = digest ?? $"\"sha256:{Digest}\"";
         string additional = extraAsset
             ? """{"name":"Molly-win-arm64.exe","state":"uploaded","size":100},"""
             : "";
+        string entry = $$"""
+            {"name":"Molly-win-{{architecture}}.exe","state":"uploaded","size":{{size ?? Package.LongLength}},"digest":{{assetDigest}},"browser_download_url":"{{asset}}"}
+            """;
         string json = $$"""
             {"tag_name":"{{tag}}","draft":{{Boolean(draft)}},"prerelease":{{Boolean(prerelease)}},"body":{{JsonSerializer.Serialize(notes)}},"assets":[
                 {{additional}}
-                {"name":"Molly-win-x64.exe","state":"uploaded","size":{{Package.LongLength}},"digest":{{assetDigest}},"browser_download_url":"{{asset}}"}
+                {{entry}}{{(duplicate ? "," + entry : "")}}
             ]}
             """;
         return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
@@ -291,5 +297,104 @@ public sealed class GitHubAppUpdatesTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
             Task.FromResult(respond(request));
+    }
+
+    [Theory]
+    [InlineData(-1L, false)]
+    [InlineData(0L, false)]
+    [InlineData(1L, true)]
+    [InlineData(1073741824L, true)]
+    [InlineData(1073741825L, false)]
+    [InlineData(long.MaxValue, false)]
+    public async Task OnlyPlausibleAssetSizesCanPromptForAnUpdate(long bytes, bool accepted)
+    {
+        using var http = Client(_ => Release(size: bytes));
+        var release = await new GitHubAppUpdates(http).GetLatestAsync(new Version(1, 0), "x64", TestContext.Current.CancellationToken);
+        if (accepted)
+        {
+            Assert.NotNull(release);
+            Assert.Equal(bytes, release.Size);
+        }
+        else Assert.Null(release);
+    }
+
+    [Theory]
+    [InlineData("sha256:", 63, 'f', false)]
+    [InlineData("sha256:", 64, 'a', true)]
+    [InlineData("sha256:", 64, 'F', true)]
+    [InlineData("sha256:", 64, 'G', false)]
+    [InlineData("sha256:", 65, 'f', false)]
+    [InlineData("sha1:", 64, 'a', false)]
+    [InlineData("", 64, 'a', false)]
+    public async Task ReleaseDigestMustSpecifyExactlyOneSha256(string prefix, int count, char digit, bool valid)
+    {
+        string digest = new(digit, count);
+        using var http = Client(_ => Release(digest: JsonSerializer.Serialize(prefix + digest)));
+        var release = await new GitHubAppUpdates(http).GetLatestAsync(new Version(1, 0), "x64", TestContext.Current.CancellationToken);
+        if (valid)
+        {
+            Assert.NotNull(release);
+            Assert.Equal(digest, release.Sha256);
+        }
+        else Assert.Null(release);
+    }
+
+    [Theory]
+    [InlineData("x86")]
+    [InlineData("arm64")]
+    [InlineData("x64")]
+    public async Task ArchitectureSpecificAssetsUseTheMatchingUriAndDigest(string architecture)
+    {
+        var url = Asset.Replace("x64", architecture, StringComparison.Ordinal);
+        using var http = Client(request => request.RequestUri!.AbsoluteUri switch
+        {
+            Api => Release(asset: url, architecture: architecture),
+            var actual when actual == url => PackageResponse(Package, Package.Length),
+            _ => throw new InvalidOperationException("Unexpected URL.")
+        });
+        var updates = new GitHubAppUpdates(http);
+        var token = TestContext.Current.CancellationToken;
+        var candidate = await updates.GetLatestAsync(new Version(1, 0), architecture, token);
+        Assert.NotNull(candidate);
+        using var bytes = new MemoryStream();
+        await updates.DownloadAsync(candidate, architecture, bytes, cancellationToken: token);
+        Assert.Equal(Package, bytes.ToArray());
+    }
+
+    [Theory]
+    [InlineData("x64")]
+    [InlineData("arm64")]
+    public async Task DuplicateArchitectureAssetsCannotPrompt(string architecture)
+    {
+        var url = Asset.Replace("x64", architecture, StringComparison.Ordinal);
+        using var http = Client(_ => Release(asset: url, architecture: architecture, duplicate: true));
+        Assert.Null(await new GitHubAppUpdates(http).GetLatestAsync(
+            new Version(1, 0), architecture, TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData("size")]
+    [InlineData("digest")]
+    [InlineData("revision")]
+    [InlineData("architecture")]
+    [InlineData("uri")]
+    public async Task DownloadRevalidatesTheSelectedAssetBeforeMakingAnyRequest(string change)
+    {
+        int calls = 0;
+        using var http = Client(_ => { calls++; return PackageResponse(Package, Package.Length); });
+        var candidate = change switch
+        {
+            "size" => Candidate() with { Size = 1073741825L },
+            "digest" => Candidate() with { Sha256 = new string('x', 64) },
+            "revision" => Candidate() with { Version = new Version(1, 2, 3, 1) },
+            "uri" => Candidate() with { AssetUri = new Uri(Asset + "?extra=1") },
+            _ => Candidate()
+        };
+        var architecture = change == "architecture" ? "arm64" : "x64";
+        using var output = new MemoryStream();
+        await Assert.ThrowsAsync<InvalidDataException>(() => new GitHubAppUpdates(http)
+            .DownloadAsync(candidate, architecture, output, cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Equal(0, calls);
+        Assert.Equal(0, output.Length);
     }
 }

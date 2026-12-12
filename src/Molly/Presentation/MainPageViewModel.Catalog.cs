@@ -97,19 +97,19 @@ public sealed partial class MainPageViewModel
         };
     }
 
-    public async Task<ModIoCatalogPage> FetchCatalogPageAsync(string query, ModIoCatalogSort sort,
-        ModIoApprovalCategory category, int offset, CancellationToken cancellationToken,
+    public async Task<ModIoCatalogPage> FetchCatalogPageAsync(ModIoCatalogQuery query,
+        int offset, CancellationToken cancellationToken,
         IProgress<TimeSpan>? rateLimitProgress = null)
     {
         using var client = await OpenModIoClientAsync(rateLimitProgress);
-        return await client.BrowseAsync(query, sort, category, offset, cancellationToken);
+        return await query.FetchAsync(client, offset, cancellationToken);
     }
 
-    public async Task<ModIoCatalogPage> ConnectCatalogWithApiKeyAsync(string key, string query,
-        ModIoCatalogSort sort, ModIoApprovalCategory category, CancellationToken cancellationToken)
+    public async Task<ModIoCatalogPage> ConnectCatalogWithApiKeyAsync(string key, ModIoCatalogQuery query,
+        CancellationToken cancellationToken)
     {
         using var client = _modIo.OpenWithApiKey(key);
-        var page = await client.BrowseAsync(query, sort, category, cancellationToken: cancellationToken, refresh: true);
+        var page = await query.FetchAsync(client, cancellationToken: cancellationToken, refresh: true);
         cancellationToken.ThrowIfCancellationRequested();
         await SaveCredentialAsync(ModIoCredentialKind.ApiKey, key, cancellationToken);
         return page;

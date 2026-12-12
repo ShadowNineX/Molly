@@ -8,37 +8,40 @@ internal sealed class ModIoMetadataCache(TimeProvider clock)
     private const int Capacity = 256;
     private const int CharacterBudget = 4 * 1024 * 1024;
     private long _characters;
+    private long _sequence;
     private readonly object _sync = new();
     private readonly OrderedDictionary<(string Scope, string Path), Entry> _entries = [];
-    private readonly Dictionary<(string Scope, string Path), Task> _pending = [];
+    private readonly Dictionary<(string Scope, string Path), Pending> _pending = [];
+
+    // Different catalog queries, batch checks and details can all describe the same mod.
+    public long BeginRead() => Interlocked.Increment(ref _sequence);
 
     public async Task<T> GetAsync<T>(string scope, string path, Func<CancellationToken, Task<T>> load,
-        CancellationToken cancellationToken) where T : class
+        CancellationToken cancellationToken, bool refresh = false) where T : class
     {
         var key = (scope, path);
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            Task<T> task;
+            Pending pending;
             bool owner;
             lock (_sync)
             {
-                if (_entries.TryGetValue(key, out var entry) && clock.GetElapsedTime(entry.Created) < Lifetime)
+                if (!refresh && _entries.TryGetValue(key, out var entry) && clock.GetElapsedTime(entry.Created) < Lifetime)
                     return (T)entry.Value;
 
-                owner = !_pending.TryGetValue(key, out var active);
+                owner = !_pending.TryGetValue(key, out pending!) || (refresh && !pending.Refresh);
                 if (owner)
                 {
-                    task = load(cancellationToken);
-                    _pending.Add(key, task);
+                    pending = new(BeginRead(), load(cancellationToken), refresh);
+                    _pending[key] = pending;
                 }
-                else task = (Task<T>)active!;
             }
 
             try
             {
-                var value = await task.WaitAsync(cancellationToken).ConfigureAwait(false);
-                if (owner) Remember(scope, path, value);
+                var value = await ((Task<T>)pending.Task).WaitAsync(cancellationToken).ConfigureAwait(false);
+                if (owner) Publish(key, pending, value);
                 return value;
             }
             catch (OperationCanceledException) when (!owner && !cancellationToken.IsCancellationRequested)
@@ -49,33 +52,53 @@ internal sealed class ModIoMetadataCache(TimeProvider clock)
             {
                 lock (_sync)
                 {
-                    if ((owner || task.IsCanceled) && _pending.GetValueOrDefault(key) == task)
+                    if ((owner || pending.Task.IsCanceled) && _pending.GetValueOrDefault(key) == pending)
                         _pending.Remove(key);
                 }
             }
         }
     }
 
-    public void Remember(string scope, string path, object value)
+    private void Publish((string Scope, string Path) key, Pending pending, object value)
     {
-        // A single large description or version history should not crowd out the entire cache.
-        long cost = path.Length + TextSize(value);
-        if (cost > CharacterBudget / 2) return;
         lock (_sync)
         {
-            long now = clock.GetTimestamp();
-            if (_entries.Remove((scope, path), out var old)) _characters -= old.Characters;
-            while (_entries.Count > 0)
-            {
-                var first = _entries.GetAt(0).Value;
-                if (_entries.Count < Capacity && _characters + cost <= CharacterBudget &&
-                    clock.GetElapsedTime(first.Created, now) < Lifetime) break;
-                _characters -= first.Characters;
-                _entries.RemoveAt(0);
-            }
-            _entries.Add((scope, path), new(now, value, cost));
-            _characters += cost;
+            if (_pending.GetValueOrDefault(key) != pending) return;
+            if (value is ModIoCatalogPage page)
+                foreach (var mod in page.Mods) StoreMod(key.Scope, mod, pending.Sequence);
+            Store(key, value, pending.Sequence);
         }
+    }
+
+    public void RememberMod(string scope, ModIoMod mod, long sequence)
+    {
+        lock (_sync) StoreMod(scope, mod, sequence);
+    }
+
+    private void StoreMod(string scope, ModIoMod mod, long sequence) =>
+        Store((scope, ModIoQuery.Mod(mod.Id).Details.Path), mod, sequence);
+
+    private void Store((string Scope, string Path) key, object value, long sequence)
+    {
+        if (_entries.TryGetValue(key, out var old) && old.Sequence > sequence) return;
+        if (_pending.TryGetValue(key, out var active) && active.Sequence <= sequence)
+            _pending.Remove(key);
+        if (_entries.Remove(key, out old)) _characters -= old.Characters;
+
+        // A single large description or version history should not crowd out the entire cache.
+        long cost = key.Path.Length + TextSize(value);
+        if (cost > CharacterBudget / 2) return;
+        long now = clock.GetTimestamp();
+        while (_entries.Count > 0)
+        {
+            var first = _entries.GetAt(0).Value;
+            if (_entries.Count < Capacity && _characters + cost <= CharacterBudget &&
+                clock.GetElapsedTime(first.Created, now) < Lifetime) break;
+            _characters -= first.Characters;
+            _entries.RemoveAt(0);
+        }
+        _entries.Add(key, new(now, value, cost, sequence));
+        _characters += cost;
     }
 
     private static long TextSize(object value) => value switch
@@ -89,5 +112,6 @@ internal sealed class ModIoMetadataCache(TimeProvider clock)
         _ => CharacterBudget
     };
 
-    private sealed record Entry(long Created, object Value, long Characters);
+    private sealed record Pending(long Sequence, Task Task, bool Refresh);
+    private sealed record Entry(long Created, object Value, long Characters, long Sequence);
 }

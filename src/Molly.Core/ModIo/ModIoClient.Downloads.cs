@@ -110,7 +110,9 @@ public sealed partial class ModIoClient
             throw new ModIoException("mod.io did not provide a download for this file.");
         }
 
-        var downloadPath = new Uri(ApiBase, FilePath(mod.Mod.Id, mod.File.Id) + "/download").AbsolutePath;
+        var expectedHash = ParseExpectedHash(metadata.Filehash?.Md5);
+        var download = ModIoQuery.Mod(mod.Mod.Id).Download(mod.File.Id);
+        var downloadPath = new Uri(ApiBase, download.Path).AbsolutePath;
         using var response = await OpenDownloadAsync(uri, downloadPath, credential, cancellationToken)
             .ConfigureAwait(false);
         if (metadata.Filesize is > 0 && response.Content.Headers.ContentLength is long length && length != metadata.Filesize)
@@ -118,7 +120,8 @@ public sealed partial class ModIoClient
             throw TransferError("The mod.io download length does not match the selected file.");
         }
 
-        await SaveDownloadAsync(response, metadata, destinationPath, validateArchive, cancellationToken)
+        var expectedSize = metadata.Filesize is > 0 ? metadata.Filesize : response.Content.Headers.ContentLength;
+        await SaveDownloadAsync(response, expectedSize, expectedHash, destinationPath, validateArchive, cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -178,13 +181,12 @@ public sealed partial class ModIoClient
 
     private async Task SaveDownloadAsync(
         HttpResponseMessage response,
-        ModIoFileResponse metadata,
+        long? expectedSize,
+        byte[]? expectedHash,
         string destinationPath,
         bool validateArchive,
         CancellationToken cancellationToken)
     {
-        var expectedSize = metadata.Filesize is > 0 ? metadata.Filesize : response.Content.Headers.ContentLength;
-        var expectedHash = ParseExpectedHash(metadata.Filehash?.Md5);
         using var digest = expectedHash is null ? null : IncrementalHash.CreateHash(HashAlgorithmName.MD5);
 
         var destination = Path.GetFullPath(destinationPath);

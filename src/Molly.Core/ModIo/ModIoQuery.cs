@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Molly.Core.ModIo;
 
 // Relative paths only. Authentication is added later, outside cache keys.
@@ -5,6 +7,17 @@ internal readonly record struct ModIoQuery(string Path)
 {
     public static ModIoQuery Mods { get; } =
         new(FormattableString.Invariant($"games/{ModIoClient.DeepRockGalacticGameId}/mods"));
+
+    public static ModRoute Mod(long id) => new(id);
+
+    internal readonly record struct ModRoute(long Id)
+    {
+        public ModIoQuery Details { get; } = new(Mods.Path + "/" + Id.ToString(CultureInfo.InvariantCulture));
+        public ModIoQuery Files => new(Details.Path + "/files");
+        public ModIoQuery File(long id) => new(Files.Path + "/" + id.ToString(CultureInfo.InvariantCulture));
+        public ModIoQuery Download(long id) => new(File(id).Path + "/download");
+        public ModIoQuery Dependencies => new(Details.Path + "/dependencies");
+    }
 
     public ModIoQuery With(string name, string? value) =>
         string.IsNullOrEmpty(value) ? this : Append(name + "=" + Uri.EscapeDataString(value));

@@ -27,6 +27,16 @@ public sealed class ProfileModViewTests
         Assert.Equal(["Extra Ammo", "Alpha Lamps", "Zebra Lamps"], Names(ProfileModView.Select(mods, "", ProfileModSort.EnabledFirst)));
     }
 
+    [Fact]
+    public void FilteringAndSortingComposeWithTheExistingViewAndKeepTiesInLoadOrder()
+    {
+        ProfileMod[] mods = [Mod("Lamp Z"), Mod("Lamp B", false), Mod("Lamp A"), Mod("Other")];
+        var visible = mods.MatchingName(" lamp ").SortBy(ProfileModSort.EnabledFirst);
+        Assert.Equal(["Lamp Z", "Lamp A", "Lamp B"], Names(visible));
+        Assert.Equal(ProfileModView.Select(mods, "lamp", ProfileModSort.EnabledFirst), visible);
+        Assert.Equal(["Lamp Z", "Lamp B", "Lamp A", "Other"], Names(mods));
+    }
+
     private static ProfileMod Mod(string name, bool enabled = true) => new(Guid.NewGuid(), name, name + ".pak", enabled);
 
     private static string[] Names(IEnumerable<ProfileMod> mods) => mods.Select(mod => mod.Name).ToArray();

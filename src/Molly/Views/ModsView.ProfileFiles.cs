@@ -8,46 +8,41 @@ namespace Molly.Views;
 
 public sealed partial class ModsView
 {
-    private async void ImportProfileFile(object sender, RoutedEventArgs e)
-    {
-        await _owner!.RunAsync(async () =>
-        {
-            var picker = MainPage.CreatePicker("Import a Molly profile", ".json");
-            if (await picker.PickSingleFileAsync() is not { } chosen) return;
-
-            try
+    private async void ImportProfileFile(object sender, RoutedEventArgs e) =>
+        await ImportSharedFileAsync("Import a Molly profile", ".json",
+            "Molly could not import this profile. Choose a Molly profile JSON file.", async input =>
             {
-                await using var input = File.OpenRead(chosen.Path);
                 var profile = await ProfileExchange.ReadAsync(input);
                 var local = await PickLocalArchivesAsync(profile.Mods.Select(mod => (mod.ArchiveFileName, mod.ArchiveSha256)));
                 if (local is not null) await ViewModel.ImportProfileAsync(profile, local);
-            }
-            catch (Exception exception) when (exception is InvalidDataException or InvalidOperationException)
-            {
-                _owner.ViewError = exception.Message;
-            }
-        }, "Molly could not import this profile. Choose a Molly profile JSON file.");
-    }
+            });
 
-    private async void ImportModListFile(object sender, RoutedEventArgs e)
+    private async void ImportModListFile(object sender, RoutedEventArgs e) =>
+        await ImportSharedFileAsync("Import a mod list into this profile", ".txt",
+            "Molly could not import this mod list. Check the file and your mod.io connection.", async input =>
+            {
+                var list = await ModListExchange.ReadAsync(input);
+                var local = await PickLocalArchivesAsync(list.Select(mod => (mod.ArchiveFileName, mod.ArchiveSha256)));
+                if (local is not null) await ViewModel.ImportModListAsync(list, local);
+            });
+
+    private Task ImportSharedFileAsync(string title, string extension, string error, Func<Stream, Task> import)
     {
-        await _owner!.RunAsync(async () =>
+        return _owner!.RunAsync(async () =>
         {
-            var picker = MainPage.CreatePicker("Import a mod list into this profile", ".txt");
+            var picker = MainPage.CreatePicker(title, extension);
             if (await picker.PickSingleFileAsync() is not { } chosen) return;
 
             try
             {
                 await using var input = File.OpenRead(chosen.Path);
-                var list = await ModListExchange.ReadAsync(input);
-                var local = await PickLocalArchivesAsync(list.Select(mod => (mod.ArchiveFileName, mod.ArchiveSha256)));
-                if (local is not null) await ViewModel.ImportModListAsync(list, local);
+                await import(input);
             }
             catch (Exception exception) when (exception is InvalidDataException or InvalidOperationException)
             {
                 _owner.ViewError = exception.Message;
             }
-        }, "Molly could not import this mod list. Check the file and your mod.io connection.");
+        }, error);
     }
 
     private async void ExportProfileFile(object sender, RoutedEventArgs e) =>

@@ -81,7 +81,7 @@ public sealed partial class ModsView : UserControl
         if (!sameProfile && ProfileSearchInput.Text.Length > 0) ProfileSearchInput.Text = string.Empty;
         var mods = ViewModel.ProfileMods;
         var dependencies = mods.Where(mod => mod.ModIoId is not null).ToLookup(mod => mod.ModIoId!.Value);
-        _visibleMods = ProfileModView.Select(mods, ProfileSearchInput.Text, Sort)
+        _visibleMods = mods.MatchingName(ProfileSearchInput.Text).SortBy(Sort)
             .Select(mod => new ProfileModRow(mod, ViewModel.CanRetryModDownload(mod),
                 ViewModel.GetProfileModSummary(mod), DescribeRequirements(mod, dependencies))).ToArray();
         _refreshingList = true;

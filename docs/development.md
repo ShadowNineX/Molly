@@ -26,6 +26,36 @@ Molly's external PAK workflow is inspired by Mint. It builds packages with UAsse
 
 Pushes to `main` and pull requests run the Windows build, xUnit tests, and Sonda's quality gate for changed code. The run summary shows the gate results, and the `sonda-report` artifact contains the full analysis. Dependabot checks for NuGet, .NET 11 SDK, and GitHub Actions updates weekly and opens security update pull requests as needed.
 
+## Composing C# operations
+
+Use `Molly.Core.ModIo` and `Molly.Core.Profiles` for catalog and profile operations. A catalog query holds only the filters. Reuse it for another page or derive a second query without changing the first.
+
+```csharp
+var query = ModIoCatalogQuery.Search("Shout Framework")
+    .InCategory(ModIoApprovalCategory.Verified)
+    .SortBy(ModIoCatalogSort.RecentlyUpdated);
+
+var first = await query.FetchAsync(client, cancellationToken: token);
+if (first.NextOffset is int offset)
+    await query.FetchAsync(client, offset, token);
+```
+
+`WithModEnabled`, `MoveMod` and `WithoutMods` return a profile without modifying the source. Filtering and sorting change only the displayed order. Save the returned collection to commit the edits.
+
+```csharp
+var edited = profiles.BuildProfile()
+    .WithModEnabled(modId, true)
+    .MoveMod(modId, -1);
+var visible = edited.Mods.MatchingName("shout").SortBy(ProfileModSort.EnabledFirst).ToArray();
+var review = await edited.CheckForUpdatesAsync(client, token);
+var copy = profiles.WithBuildProfile(edited).CopyModsTo(destinationId, [modId]);
+await store.SaveAsync(copy.Collection, token);
+```
+
+`CopyModsTo` and `MoveModsTo` use the same dependency checks as `ProfileTransfer.Transfer`. Only the move removes the selection from the source. Download planning calls `EnableKnownDependenciesFor` on a staged list. It edits that list in place and visits each required ID once, even when several mods share a dependency. Keep operations that write files, install updates or launch DRG explicit.
+
+In the Unreal patchers, `asset.ImportPackage("/Script/Engine").Class("KismetStringLibrary").Function("Trim")` finds or creates each import on that asset. Preserve import order and use `function.RequireImports(...)` to record serialization dependencies once.
+
 ## Smoke tests and Steam verification
 
 For UI regression checks, use a disposable profile folder. Confirm that an unreadable library blocks editing, retrying leaves its bytes unchanged, and restoring a valid copy enables **Try again** to reopen the library. Filter a profile, select visible rows, then switch profiles and check that selection and search reset. With a simulated catalog, fail a new query and verify that **Retry search** reruns it without showing the previous query’s cards.
@@ -38,7 +68,13 @@ The mod.io client limits each JSON response to 16 MiB and allows 45 seconds for 
 
 Molly follows [mod.io’s rate limits](https://docs.mod.io/restapi/rate-limiting/) for personal API keys (60 reads per minute) and OAuth tokens (120). All clients in the process share rolling budgets with an initial burst of six. HTTP 429 responses honor `Retry-After` and use 60 seconds when it is absent or zero. Error 11009 pauses the matching route across mod IDs. Other API throttles pause all requests.
 
-Profile metadata uses [ID filters](https://docs.mod.io/restapi/filtering) in groups of up to 50. Update and approval checks read fresh metadata. The 30-second in-memory cache shares successful browse, mod and file-list results within one credential, with a limit of 256 entries and a text budget. Dependency lists and signed download URLs stay outside this cache.
+Profile metadata uses [ID filters](https://docs.mod.io/restapi/filtering) in groups of up to 50. Update and approval checks read fresh metadata. Canceling a batch reader leaves other readers free to finish or retry the canceled request together.
+
+The 30-second in-memory cache shares successful browse, mod and file-list results within one credential, with a limit of 256 entries and a text budget. Concurrent refreshes of the same search share one request. A successful refresh replaces the page and its mod details. A failed refresh leaves the previous page available until it expires. When different searches return the same mod, an older request cannot overwrite newer cached details.
+
+Dependency lists and signed download URLs stay outside this cache. An empty dependency array is valid. Missing data, invalid dependency IDs and pagination that stops before the reported total cause resolution to fail so an incomplete list cannot be saved.
+
+Downloads check the format of a supplied checksum before opening the binary URL. Archive publication and cleanup take the same per-archive lock. Publication restores the previous checksum if the archive cannot be replaced. A version pin protects both ZIP and PAK copies, including their checksums and thumbnails, until the last profile releases that version.
 
 The native PAK bindings need a [UTF-8 process code page](https://learn.microsoft.com/windows/apps/design/globalizing/use-utf8-code-page) for non-ASCII paths. Keep the executable, package and PAK tool manifests aligned. Use the generated executable when testing the manifest, since running a DLL through another host uses that host’s code page.
 

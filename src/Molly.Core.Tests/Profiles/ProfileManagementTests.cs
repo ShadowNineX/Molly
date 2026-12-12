@@ -290,4 +290,137 @@ public sealed class ProfileManagementTests : IDisposable
         Assert.All(Files(mod), path => Assert.Equal(exists, File.Exists(path)));
 
     public void Dispose() => _root.Delete(recursive: true);
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task TransferThenDeletePreservesDestinationPinsUntilLastReference(bool move, bool deleteDestinationFirst)
+    {
+        var store = new ProfileStore(_root.FullName);
+        var root = CachedMod(1, 10, 2);
+        var originalPin = CachedMod(2, 20, 3);
+        var originalChild = CachedMod(3, 30);
+        var destinationPin = CachedMod(2, 21, 4) with { Enabled = false };
+        var destinationChild = CachedMod(4, 40) with { Enabled = false };
+        var source = ModProfileCollection.CreateDefault(new("Source", null, [root, originalPin, originalChild]));
+        var target = AddProfile(source, "Destination", [destinationPin, destinationChild]);
+        var destinationId = target.ActiveProfileId;
+        var sourceId = source.ActiveProfileId;
+        var library = target.Select(sourceId);
+        await store.SaveAsync(library, Cancellation);
+
+        var transfer = move ? library.MoveModsTo(destinationId, [root.Id]) : library.CopyModsTo(destinationId, [root.Id]);
+        Assert.True(await store.SaveAsync(transfer.Collection, Cancellation));
+        var reader = new ProfileStore(_root.FullName);
+        var reopened = await reader.LoadAsync(Cancellation);
+        var destination = reopened.Select(destinationId).BuildProfile();
+        Assert.Equal([21L, 40L, 10L], destination.Mods.Select(mod => mod.ModIoFileId!.Value));
+        Assert.All(destination.Mods, mod => Assert.True(mod.Enabled));
+        destination.EnsureEnabledDependencies();
+        var remaining = reopened.Select(sourceId).BuildProfile();
+        remaining.EnsureEnabledDependencies();
+        Assert.Equal(move ? new long[] { 20, 30 } : [10, 20, 30], remaining.Mods.Select(mod => mod.ModIoFileId!.Value));
+
+        var firstId = deleteDestinationFirst ? destinationId : sourceId;
+        await reader.SaveAsync(reopened.Select(firstId), Cancellation);
+        var (survivor, cleaned) = await reader.DeleteActiveAsync(firstId, Cancellation);
+        Assert.True(cleaned);
+        survivor.BuildProfile().EnsureEnabledDependencies();
+        AssertCached(root, !move || !deleteDestinationFirst);
+        AssertCached(originalPin, deleteDestinationFirst);
+        AssertCached(originalChild, deleteDestinationFirst);
+        AssertCached(destinationPin, !deleteDestinationFirst);
+        AssertCached(destinationChild, !deleteDestinationFirst);
+
+        await reader.DeleteActiveAsync(survivor.ActiveProfileId, Cancellation);
+        Assert.Empty(Cache.GetFiles());
+        Assert.Empty((await store.LoadAsync(Cancellation)).ActiveProfile.Mods);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AlternateArchiveFormatsStayProtectedUntilLastVersionReference(bool removeZipFirst)
+    {
+        var store = new ProfileStore(_root.FullName);
+        var zip = CachedMod(1, 11);
+        var pak = CachedFile("modio-1-11.pak") with { ModIoId = 1, ModIoFileId = 11, Enabled = false };
+        var first = ModProfileCollection.CreateDefault(new("Zip", null, [zip]));
+        var both = AddProfile(first, "Pak", [pak]);
+        var selected = removeZipFirst ? both.Select(first.ActiveProfileId) : both;
+        await store.SaveAsync(selected, Cancellation);
+        var (survivor, cleaned) = await store.DeleteActiveAsync(selected.ActiveProfileId, Cancellation);
+        Assert.True(cleaned);
+        AssertCached(pak, true);
+        AssertCached(zip, true);
+        Assert.Equal(0, (await store.ClearUnusedCacheAsync(Cancellation)).UnusedFiles);
+
+        await store.DeleteActiveAsync(survivor.ActiveProfileId, Cancellation);
+        AssertCached(zip, false);
+        AssertCached(pak, false);
+    }
+
+    [Fact]
+    public async Task CanceledLibraryChangesCannotReleaseAnyArchivesOrUpdateSavedState()
+    {
+        var store = new ProfileStore(_root.FullName);
+        var mod = CachedMod(1, 11);
+        var unused = CachedMod(2, 22);
+        var original = ModProfileCollection.CreateDefault(new("Original", null, [mod]));
+        await store.SaveAsync(original, Cancellation);
+        using var canceled = new CancellationTokenSource();
+        canceled.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => store.ClearUnusedCacheAsync(canceled.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => store.DeleteActiveAsync(original.ActiveProfileId, canceled.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => store.SaveAsync(original.RenameActive("Changed"), canceled.Token));
+
+        var reopened = await new ProfileStore(_root.FullName).LoadAsync(Cancellation);
+        Assert.Equal("Original", reopened.ActiveProfile.Name);
+        Assert.Equal(mod.Id, Assert.Single(reopened.ActiveProfile.Mods).Id);
+        AssertCached(mod, true);
+        AssertCached(unused, true);
+    }
+
+    [Fact]
+    public async Task ClearingUnusedFilesSkipsAnArchiveBeingPublishedAndCanRetryLater()
+    {
+        var store = new ProfileStore(_root.FullName);
+        await store.SaveAsync(ModProfileCollection.CreateDefault(), Cancellation);
+        var busy = CachedMod(20, 1);
+        var idle = CachedMod(21, 1);
+        await using (new FileStream(busy.ArchivePath + ".lock", FileMode.CreateNew, FileAccess.Write,
+            FileShare.None, 1, FileOptions.DeleteOnClose))
+        {
+            await store.ClearUnusedCacheAsync(Cancellation);
+            AssertCached(busy, true);
+            AssertCached(idle, false);
+        }
+        await store.ClearUnusedCacheAsync(Cancellation);
+        AssertCached(busy, false);
+    }
+
+    [Theory]
+    [InlineData("modio-1-2.pak")]
+    [InlineData("modio-1-3.zip")]
+    [InlineData("modio-1-2.zip.bak")]
+    [InlineData("modio-1-2.zip.notes")]
+    [InlineData("modio-01-2.zip")]
+    public async Task LastReferenceCleanupNeverRemovesAnExplicitlyRetainedOrUnmanagedFile(string name)
+    {
+        var store = new ProfileStore(_root.FullName);
+        var removed = CachedMod(1, 2);
+        var keep = CachedFile(name);
+        var original = ModProfileCollection.CreateDefault(new("Remove", null, [removed]));
+        var remaining = AddProfile(original, "Keep", [keep]);
+        await store.SaveAsync(remaining.Select(original.ActiveProfileId), Cancellation);
+
+        var (_, cleaned) = await store.DeleteActiveAsync(original.ActiveProfileId, Cancellation);
+        Assert.True(cleaned);
+        AssertCached(removed, false);
+        AssertCached(keep, true);
+        await store.ClearUnusedCacheAsync(Cancellation);
+        AssertCached(keep, true);
+    }
 }

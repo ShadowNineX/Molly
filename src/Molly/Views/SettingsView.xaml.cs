@@ -131,12 +131,8 @@ public sealed partial class SettingsView : UserControl
         }, "Molly could not clear unused files. Check access to the Archives folder.");
     }
 
-    internal void UpdateViewport(double gutter, bool shortViewport)
-    {
-        Title.Margin = new Thickness(gutter, shortViewport ? 13 : 25, gutter, shortViewport ? 11 : 22);
-        Title.FontSize = shortViewport ? 27 : 33;
-        ContentScroller.Margin = new Thickness(gutter, 0, gutter, shortViewport ? 8 : 14);
-    }
+    internal void UpdateViewport(double gutter, bool shortViewport) =>
+        MainPage.ApplySectionLayout(Title, ContentScroller, gutter, shortViewport);
 
     internal async Task CheckAppUpdateOnStartupAsync()
     {

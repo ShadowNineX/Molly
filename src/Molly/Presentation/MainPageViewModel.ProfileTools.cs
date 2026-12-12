@@ -48,9 +48,7 @@ public sealed partial class MainPageViewModel
         {
             using var client = await OpenModIoClientAsync();
             Status = "Checking this profile for mod updates…";
-            var mods = CurrentProfile.Mods;
-            var ids = mods.Where(mod => mod is { ModIoId: > 0, ModIoFileId: > 0 }).Select(mod => mod.ModIoId!.Value);
-            result = await ModIoUpdateReview.CheckAsync(mods, client.CreateBatchLookup(ids));
+            result = await CurrentProfile.CheckForUpdatesAsync(client);
             Status = result.Updates.Count == 0 ? "No mod updates found." : $"Found {result.Updates.Count} mod updates.";
         });
         return result;
@@ -169,7 +167,7 @@ public sealed partial class MainPageViewModel
             string path;
             if (entry.ModIoId is long modId && entry.ModIoFileId is long fileId)
             {
-                var stem = Path.Combine(CacheDirectory, $"modio-{modId}-{fileId}");
+                var stem = Path.Combine(CacheDirectory, ModIoArchiveCache.VersionStem(modId, fileId));
                 path = File.Exists(stem + ".pak") ? stem + ".pak" : stem + ".zip";
             }
             else

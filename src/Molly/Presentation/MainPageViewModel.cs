@@ -150,7 +150,7 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
 
     public Task TransferModsAsync(IReadOnlyCollection<Guid> modIds, Guid destinationId, bool move) => RunAsync(async () =>
     {
-        var result = ProfileTransfer.Transfer(_collection, modIds, destinationId, move);
+        var result = move ? _collection.MoveModsTo(destinationId, modIds) : _collection.CopyModsTo(destinationId, modIds);
         var destination = result.Collection.Profiles.Single(profile => profile.Id == destinationId);
         await SaveCollectionAsync(result.Collection);
         var selection = result.SelectedCount == 1 ? "mod" : $"{result.SelectedCount} mods";
@@ -238,15 +238,8 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         Status = $"Downloaded {mod.Name} again. Apply mods when you’re ready.";
     });
 
-    public Task SetEnabledAsync(Guid modId, bool enabled) => EditModsAsync(mods =>
-    {
-        var index = mods.FindIndex(mod => mod.Id == modId);
-        if (index < 0) return;
-
-        if (!enabled) CurrentProfile.EnsureModIsNotRequired(mods[index]);
-        mods[index] = mods[index] with { Enabled = enabled };
-        if (enabled) EnableKnownDependencies(mods, mods[index]);
-    });
+    public Task SetEnabledAsync(Guid modId, bool enabled) =>
+        EditModsAsync(profile => profile.WithModEnabled(modId, enabled));
 
     public Task RemoveAsync(IReadOnlyCollection<Guid> modIds) => RunAsync(async () =>
     {
@@ -260,17 +253,7 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         Status = $"Removed {removed} {label} from the profile. Apply to update the game.";
     });
 
-    public Task MoveAsync(Guid modId, int offset) => EditModsAsync(mods =>
-    {
-        var index = mods.FindIndex(mod => mod.Id == modId);
-        var destination = index + offset;
-        if (index >= 0 && destination >= 0 && destination < mods.Count)
-        {
-            var selected = mods[index];
-            mods.RemoveAt(index);
-            mods.Insert(destination, selected);
-        }
-    });
+    public Task MoveAsync(Guid modId, int offset) => EditModsAsync(profile => profile.MoveMod(modId, offset));
 
     public Task SaveCredentialAsync(ModIoCredentialKind kind, string value, CancellationToken cancellationToken = default) => RunAsync(async () =>
     {
@@ -527,11 +510,8 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         }
 
         if (preserveDisabledDependencies) return;
-        foreach (var mod in mods.ToArray())
-        {
-            if (mod.Enabled && mod.ModIoId is long id && scheduled.Contains(id))
-                EnableKnownDependencies(mods, mod);
-        }
+        mods.EnableKnownDependenciesFor(mods.Where(mod =>
+            mod.Enabled && mod.ModIoId is long id && scheduled.Contains(id)));
     }
 
     private ProfileMod UpdatePlannedMod(ModIoResolvedMod resolved, List<ProfileMod> mods, bool enableSelection,
@@ -677,7 +657,8 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
     }
 
     private static string RemoteCachePath(ModIoResolvedMod selection) =>
-        Path.Combine(CacheDirectory, $"modio-{selection.Mod.Id}-{selection.File.Id}{ArchiveExtension(selection.File.Name)}");
+        Path.Combine(CacheDirectory, ModIoArchiveCache.VersionStem(selection.Mod.Id, selection.File.Id) +
+            ArchiveExtension(selection.File.Name));
 
     private static string CacheLocalArchive(string path)
     {
@@ -715,28 +696,9 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         using var archive = ModArchive.Open(path);
     }
 
-    private static void EnableKnownDependencies(List<ProfileMod> mods, ProfileMod selected)
+    private Task EditModsAsync(Func<ModProfile, ModProfile> edit) => RunAsync(async () =>
     {
-        var pending = new Queue<long>(selected.RequiredModIoIds ?? []);
-        var visited = new HashSet<long>();
-        while (pending.TryDequeue(out var id))
-        {
-            if (!visited.Add(id)) continue;
-
-            var index = mods.FindIndex(mod => mod.ModIoId == id);
-            if (index < 0) continue;
-
-            var dependency = mods[index];
-            mods[index] = dependency with { Enabled = true };
-            foreach (var next in dependency.RequiredModIoIds ?? []) pending.Enqueue(next);
-        }
-    }
-
-    private Task EditModsAsync(Action<List<ProfileMod>> edit) => RunAsync(async () =>
-    {
-        var mods = CurrentProfile.Mods.ToList();
-        edit(mods);
-        await SaveProfileAsync(CurrentProfile with { Mods = mods });
+        await SaveProfileAsync(edit(CurrentProfile));
         Status = "Profile saved. Apply to update the game.";
     });
 

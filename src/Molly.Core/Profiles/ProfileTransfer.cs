@@ -4,6 +4,12 @@ public sealed record ProfileTransferResult(ModProfileCollection Collection, int 
 
 public static class ProfileTransfer
 {
+    public static ProfileTransferResult CopyModsTo(this ModProfileCollection collection, Guid destinationId,
+        IReadOnlyCollection<Guid> modIds) => Transfer(collection, modIds, destinationId, move: false);
+
+    public static ProfileTransferResult MoveModsTo(this ModProfileCollection collection, Guid destinationId,
+        IReadOnlyCollection<Guid> modIds) => Transfer(collection, modIds, destinationId, move: true);
+
     public static ProfileTransferResult Transfer(ModProfileCollection collection, IReadOnlyCollection<Guid> modIds,
         Guid destinationId, bool move)
     {

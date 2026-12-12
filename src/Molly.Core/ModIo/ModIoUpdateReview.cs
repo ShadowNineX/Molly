@@ -13,6 +13,15 @@ public sealed record ModIoUpdateReviewResult(
 
 public static class ModIoUpdateReview
 {
+    public static Task<ModIoUpdateReviewResult> CheckForUpdatesAsync(this ModProfile profile,
+        ModIoClient client, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var ids = profile.Mods.Where(mod => mod is { ModIoId: > 0, ModIoFileId: > 0 })
+            .Select(mod => mod.ModIoId!.Value);
+        return CheckAsync(profile.Mods, client.CreateBatchLookup(ids), cancellationToken);
+    }
+
     public static async Task<ModIoUpdateReviewResult> CheckAsync(
         IEnumerable<ProfileMod> mods,
         Func<long, CancellationToken, Task<ModIoMod>> getModAsync,

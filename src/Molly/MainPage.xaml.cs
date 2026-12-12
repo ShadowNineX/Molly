@@ -341,6 +341,13 @@ public sealed partial class MainPage : Page
         }
     }
 
+    internal static void ApplySectionLayout(TextBlock title, FrameworkElement content, double gutter, bool shortViewport)
+    {
+        title.Margin = new Thickness(gutter, shortViewport ? 13 : 25, gutter, shortViewport ? 11 : 22);
+        title.FontSize = shortViewport ? 27 : 33;
+        content.Margin = new Thickness(gutter, 0, gutter, shortViewport ? 8 : 14);
+    }
+
     private void UpdateViewport(double width, double height)
     {
         var navigationLabels = ShowWhen(width >= 560);

@@ -4,6 +4,30 @@ public sealed record ModProfile(string Name, string? GamePakPath, List<ProfileMo
 {
     public static ModProfile CreateDefault() => new("Default profile", null, []);
 
+    public ModProfile WithModEnabled(Guid modId, bool enabled)
+    {
+        var index = Mods.FindIndex(mod => mod.Id == modId);
+        if (index < 0) return this;
+        if (!enabled) EnsureModIsNotRequired(Mods[index]);
+
+        var staged = Mods.ToList();
+        staged[index] = staged[index] with { Enabled = enabled };
+        if (enabled) staged.EnableKnownDependenciesFor([staged[index]]);
+        return this with { Mods = staged };
+    }
+
+    public ModProfile MoveMod(Guid modId, int offset)
+    {
+        var index = Mods.FindIndex(mod => mod.Id == modId);
+        var destination = index + offset;
+        if (index < 0 || destination < 0 || destination >= Mods.Count) return this;
+
+        var staged = Mods.ToList();
+        staged.RemoveAt(index);
+        staged.Insert(destination, Mods[index]);
+        return this with { Mods = staged };
+    }
+
     public ModProfile WithoutMods(IReadOnlyCollection<Guid> modIds)
     {
         var removedIds = modIds.ToHashSet();

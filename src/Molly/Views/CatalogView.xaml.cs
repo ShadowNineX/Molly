@@ -34,7 +34,7 @@ public sealed partial class CatalogView : UserControl
     private string _lastTypedQuery = string.Empty;
     private readonly ObservableCollection<CatalogEntry> _liveEntries = new();
     private readonly Dictionary<(Guid ProfileId, long ModId), long?> _downloadRetries = new();
-    private (ModIoCatalogSort Sort, ModIoApprovalCategory Category, IReadOnlyList<CatalogEntry> Entries, int? NextOffset)? _defaultCatalog;
+    private (ModIoCatalogQuery Query, IReadOnlyList<CatalogEntry> Entries, int? NextOffset)? _defaultCatalog;
 
     public CatalogView()
     {
@@ -168,9 +168,7 @@ public sealed partial class CatalogView : UserControl
 
     internal void UpdateViewport(double width, double gutter, bool shortViewport)
     {
-        CatalogTitle.Margin = new Thickness(gutter, shortViewport ? 13 : 25, gutter, shortViewport ? 11 : 22);
-        CatalogTitle.FontSize = shortViewport ? 27 : 33;
-        CatalogContent.Margin = new Thickness(gutter, 0, gutter, shortViewport ? 8 : 14);
+        MainPage.ApplySectionLayout(CatalogTitle, CatalogContent, gutter, shortViewport);
         CatalogEmptyState.Padding = new Thickness(0, shortViewport ? 8 : 14, 12, 14);
         bool stackSort = width is > 0 and < 610;
         Grid.SetRow(CatalogSortSelector, stackSort ? 1 : 0);
@@ -329,21 +327,23 @@ public sealed partial class CatalogView : UserControl
         if (!_hasCredentials || _catalogAuthRejected) await PromptForApiKeyAsync();
     }
 
+    private ModIoCatalogQuery CurrentQuery() => ModIoCatalogQuery.Search(CatalogSearchInput.Text)
+        .SortBy((ModIoCatalogSort)Math.Max(0, CatalogSortSelector.SelectedIndex))
+        .InCategory(_approvalCategory);
+
     private async Task PromptForApiKeyAsync()
     {
         if (_owner is not { CanShowDialog: true } owner) return;
 
         CancelCatalogRequest();
-        var query = CatalogSearchInput.Text.Trim();
-        var sort = (ModIoCatalogSort)Math.Max(0, CatalogSortSelector.SelectedIndex);
-        var category = _approvalCategory;
+        var query = CurrentQuery();
         await owner.RunAsync(async () =>
         {
             var prompt = new ModIoApiKeyDialog(async (key, cancellationToken) =>
             {
-                var page = await owner.ViewModel.ConnectCatalogWithApiKeyAsync(key, query, sort, category, cancellationToken);
+                var page = await owner.ViewModel.ConnectCatalogWithApiKeyAsync(key, query, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
-                ApplyCatalogPage(page, query, sort, category, append: false);
+                ApplyCatalogPage(page, query, append: false);
                 _requestedLiveCatalog = true;
             }) { XamlRoot = XamlRoot };
             await prompt.ShowAsync();
@@ -361,13 +361,8 @@ public sealed partial class CatalogView : UserControl
         int offset = loadMore ? _nextCatalogOffset.GetValueOrDefault() : 0;
         if (loadMore && (offset == 0 || _catalogRequest is not null)) return;
 
-        var query = CatalogSearchInput.Text.Trim();
-        var sort = (ModIoCatalogSort)Math.Max(0, CatalogSortSelector.SelectedIndex);
-        var category = _approvalCategory;
-        if (!loadMore)
-        {
-            PrepareCatalogSearch(query, sort, category);
-        }
+        var query = CurrentQuery();
+        if (!loadMore) PrepareCatalogSearch(query);
 
         CancelCatalogRequest();
         _catalogFailed = false;
@@ -388,9 +383,9 @@ public sealed partial class CatalogView : UserControl
                 _rateLimitMessage = MainPageViewModel.RateLimitMessage(wait);
                 owner.RefreshControls();
             });
-            var page = await owner.ViewModel.FetchCatalogPageAsync(query, sort, category, offset, request.Token, progress);
+            var page = await owner.ViewModel.FetchCatalogPageAsync(query, offset, request.Token, progress);
             request.Token.ThrowIfCancellationRequested();
-            ApplyCatalogPage(page, query, sort, category, loadMore);
+            ApplyCatalogPage(page, query, loadMore);
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested)
         {
@@ -421,9 +416,9 @@ public sealed partial class CatalogView : UserControl
         _catalogAuthRejected = exception is ModIoException { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden };
     }
 
-    private void PrepareCatalogSearch(string query, ModIoCatalogSort sort, ModIoApprovalCategory category)
+    private void PrepareCatalogSearch(ModIoCatalogQuery query)
     {
-        if (query.Length == 0 && _defaultCatalog is { } cached && cached.Sort == sort && cached.Category == category)
+        if (_defaultCatalog is { } cached && cached.Query == query)
         {
             ReplaceCatalogEntries(cached.Entries);
             _nextCatalogOffset = cached.NextOffset;
@@ -435,8 +430,7 @@ public sealed partial class CatalogView : UserControl
         _liveEntries.Clear();
     }
 
-    private void ApplyCatalogPage(ModIoCatalogPage page, string query, ModIoCatalogSort sort,
-        ModIoApprovalCategory category, bool append)
+    private void ApplyCatalogPage(ModIoCatalogPage page, ModIoCatalogQuery query, bool append)
     {
         var entries = page.Mods.Select(mod => new CatalogEntry(mod)).DistinctBy(entry => entry.Remote.Id);
         if (append)
@@ -454,7 +448,7 @@ public sealed partial class CatalogView : UserControl
         _catalogFailed = false;
         _nextPageFailed = false;
         _catalogAuthRejected = false;
-        if (query.Length == 0) _defaultCatalog = (sort, category, _liveEntries.ToArray(), _nextCatalogOffset);
+        if (query.Term.Length == 0) _defaultCatalog = (query, _liveEntries.ToArray(), _nextCatalogOffset);
     }
 
     private void ReplaceCatalogEntries(IEnumerable<CatalogEntry> entries)

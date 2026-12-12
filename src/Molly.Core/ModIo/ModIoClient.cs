@@ -103,11 +103,8 @@ public sealed partial class ModIoClient : IDisposable
         var request = ModIoQuery.Mods.Page(catalogPageSize, offset)
             .With("_q", term).With("_sort", sortField).With("tags-in", categoryTag);
 
-        if (refresh)
-            return await ReadCatalogPageAsync(request, offset, catalogPageSize, cancellationToken).ConfigureAwait(false);
-
         return await _limits.Metadata.GetAsync(_cacheScope, request.Path,
-            token => ReadCatalogPageAsync(request, offset, catalogPageSize, token), cancellationToken)
+            token => ReadCatalogPageAsync(request, offset, catalogPageSize, token), cancellationToken, refresh)
             .ConfigureAwait(false);
     }
 
@@ -115,13 +112,12 @@ public sealed partial class ModIoClient : IDisposable
         CancellationToken cancellationToken)
     {
         var page = await GetPageAsync<ModIoModResponse>(request, cancellationToken).ConfigureAwait(false);
-        var rows = page.Data ?? [];
+        var rows = page.Data;
         // The API offsets count all returned rows, including any Molly cannot display.
         var nextPosition = (long)offset + rows.Length;
         var hasMore = rows.Length > 0 && nextPosition <= int.MaxValue &&
             (page.ResultTotal is int total ? nextPosition < total : rows.Length >= catalogPageSize);
         var mods = rows.Where(IsValidMod).Select(ToMod).ToArray();
-        foreach (var mod in mods) _limits.Metadata.Remember(_cacheScope, ModPath(mod.Id), mod);
         return new ModIoCatalogPage(Array.AsReadOnly(mods), hasMore ? (int)nextPosition : null);
     }
 
@@ -134,8 +130,9 @@ public sealed partial class ModIoClient : IDisposable
         }
 
         var request = ModIoQuery.Mods.With("name_id", link.Slug).Page(1);
+        var sequence = _limits.Metadata.BeginRead();
         var page = await GetPageAsync<ModIoModResponse>(request, cancellationToken).ConfigureAwait(false);
-        var mod = (page.Data ?? []).FirstOrDefault(candidate =>
+        var mod = page.Data.FirstOrDefault(candidate =>
             IsValidMod(candidate) && string.Equals(candidate.NameId, link.Slug, StringComparison.OrdinalIgnoreCase));
         if (mod is null)
         {
@@ -143,7 +140,7 @@ public sealed partial class ModIoClient : IDisposable
         }
 
         var result = ToMod(mod);
-        _limits.Metadata.Remember(_cacheScope, ModPath(result.Id), result);
+        _limits.Metadata.RememberMod(_cacheScope, result, sequence);
         return await ResolveAsync(result, null, cancellationToken).ConfigureAwait(false);
     }
 
@@ -165,15 +162,16 @@ public sealed partial class ModIoClient : IDisposable
     public async Task<ModIoMod> GetModAsync(long modId, CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(modId);
-        return await _limits.Metadata.GetAsync(_cacheScope, ModPath(modId),
-            token => ReadModAsync(modId, token), cancellationToken).ConfigureAwait(false);
+        var route = ModIoQuery.Mod(modId);
+        return await _limits.Metadata.GetAsync(_cacheScope, route.Details.Path,
+            token => ReadModAsync(route, token), cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<ModIoMod> ReadModAsync(long modId, CancellationToken cancellationToken)
+    private async Task<ModIoMod> ReadModAsync(ModIoQuery.ModRoute route, CancellationToken cancellationToken)
     {
-        var mod = await GetAsync<ModIoModResponse>(ModPath(modId), _credential, cancellationToken)
+        var mod = await GetAsync<ModIoModResponse>(route.Details, _credential, cancellationToken)
             .ConfigureAwait(false);
-        if (mod.Id != modId || !IsValidMod(mod))
+        if (mod.Id != route.Id || !IsValidMod(mod))
         {
             throw InvalidMetadata();
         }
@@ -184,17 +182,18 @@ public sealed partial class ModIoClient : IDisposable
     public async Task<IReadOnlyList<ModIoFile>> GetFilesAsync(long modId, CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(modId);
-        return await _limits.Metadata.GetAsync(_cacheScope, ModPath(modId) + "/files",
-            token => ReadFilesAsync(modId, token), cancellationToken).ConfigureAwait(false);
+        var route = ModIoQuery.Mod(modId);
+        return await _limits.Metadata.GetAsync(_cacheScope, route.Files.Path,
+            token => ReadFilesAsync(route, token), cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<IReadOnlyList<ModIoFile>> ReadFilesAsync(long modId, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<ModIoFile>> ReadFilesAsync(ModIoQuery.ModRoute route, CancellationToken cancellationToken)
     {
         var files = new List<ModIoFile>();
-        var request = new ModIoQuery(ModPath(modId) + "/files").With("_sort", "-date_added");
+        var request = route.Files.With("_sort", "-date_added");
         await foreach (var file in ReadPagesAsync<ModIoFileResponse>(request, cancellationToken))
         {
-            if (file.Id > 0 && (file.ModId == 0 || file.ModId == modId) && IsWindowsFile(file))
+            if (file is { Id: > 0 } && (file.ModId == 0 || file.ModId == route.Id) && IsWindowsFile(file))
             {
                 files.Add(ToFile(file));
             }
@@ -219,13 +218,12 @@ public sealed partial class ModIoClient : IDisposable
             file = await GetLatestWindowsFileAsync(mod, cancellationToken).ConfigureAwait(false);
         var dependencies = new List<long>();
         var seen = new HashSet<long> { mod.Id };
-        var request = new ModIoQuery(ModPath(mod.Id) + "/dependencies").With("recursive", "true");
+        var request = ModIoQuery.Mod(mod.Id).Dependencies.With("recursive", "true");
         await foreach (var dependency in ReadPagesAsync<ModIoDependencyResponse>(request, cancellationToken))
         {
-            if (dependency.ModId > 0 && seen.Add(dependency.ModId))
-            {
-                dependencies.Add(dependency.ModId);
-            }
+            if (dependency is not { ModId: > 0 })
+                throw new ModIoException("mod.io returned an invalid dependency. Try again before adding this mod.");
+            if (seen.Add(dependency.ModId)) dependencies.Add(dependency.ModId);
         }
 
         return new(mod, file, dependencies);
@@ -248,7 +246,7 @@ public sealed partial class ModIoClient : IDisposable
         }
 
         // A missing live file can mean a cached version list is also out of date.
-        var files = await ReadFilesAsync(mod.Id, cancellationToken).ConfigureAwait(false);
+        var files = await ReadFilesAsync(ModIoQuery.Mod(mod.Id), cancellationToken).ConfigureAwait(false);
         return files.FirstOrDefault() ?? throw new ModIoException("This mod does not have a published Windows file.");
     }
 
@@ -259,7 +257,7 @@ public sealed partial class ModIoClient : IDisposable
         CancellationToken cancellationToken,
         bool requireWindows = true)
     {
-        var file = await GetAsync<ModIoFileResponse>(FilePath(modId, fileId), credential, cancellationToken)
+        var file = await GetAsync<ModIoFileResponse>(ModIoQuery.Mod(modId).File(fileId), credential, cancellationToken)
             .ConfigureAwait(false);
         if (file.Id != fileId || (file.ModId != 0 && file.ModId != modId))
         {
@@ -274,41 +272,39 @@ public sealed partial class ModIoClient : IDisposable
         return file;
     }
 
-    private Task<ModIoPage<T>> GetPageAsync<T>(ModIoQuery query, CancellationToken cancellationToken) =>
-        GetAsync<ModIoPage<T>>(query.Path, _credential, cancellationToken);
+    private async Task<(T[] Data, int? ResultTotal)> GetPageAsync<T>(ModIoQuery query, CancellationToken cancellationToken)
+    {
+        var page = await GetAsync<ModIoPage<T>>(query, _credential, cancellationToken).ConfigureAwait(false);
+        return (page.Data ?? throw InvalidMetadata(), page.ResultTotal);
+    }
 
-    private async IAsyncEnumerable<T> ReadPagesAsync<T>(
+    private async IAsyncEnumerable<T?> ReadPagesAsync<T>(
         ModIoQuery query,
-        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken) where T : class
     {
         var offset = 0;
+        int? total = null;
         while (true)
         {
-            var page = await GetPageAsync<T>(query.Page(PageSize, offset), cancellationToken)
+            var (rows, reportedTotal) = await GetPageAsync<T>(query.Page(PageSize, offset), cancellationToken)
                 .ConfigureAwait(false);
-            var rows = page.Data ?? [];
-            foreach (var row in rows)
-            {
-                if (row is not null)
-                {
-                    yield return row;
-                }
-            }
+            total = reportedTotal ?? total;
+            // A partial dependency list would silently drop required mods from the profile.
+            if (rows.Length == 0 && total > offset)
+                throw new ModIoException("mod.io returned an incomplete list. Try again.");
+            foreach (var row in rows) yield return row;
 
             offset += rows.Length;
-            if (rows.Length == 0 || (page.ResultTotal is int total ? offset >= total : rows.Length < PageSize))
-            {
-                yield break;
-            }
+            if (total.HasValue ? offset >= total : rows.Length < PageSize) yield break;
         }
     }
 
     private async Task<T> GetAsync<T>(
-        string relativeUrl,
+        ModIoQuery query,
         ModIoCredential credential,
         CancellationToken cancellationToken)
     {
-        var uri = new Uri(ApiBase, relativeUrl);
+        var uri = new Uri(ApiBase, query.Path);
         using var response = await SendAsync(() => CreateApiRequest(uri, credential), cancellationToken)
             .ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
@@ -562,12 +558,6 @@ public sealed partial class ModIoClient : IDisposable
             ?? platforms.FirstOrDefault(entry => string.Equals(entry?.Platform, "all", StringComparison.OrdinalIgnoreCase));
         return platform?.Status == 1;
     }
-
-    private static string ModPath(long modId) =>
-        ModIoQuery.Mods.Path + "/" + modId.ToString(CultureInfo.InvariantCulture);
-
-    private static string FilePath(long modId, long fileId) =>
-        ModPath(modId) + "/files/" + fileId.ToString(CultureInfo.InvariantCulture);
 
     private static ModIoException InvalidMetadata() =>
         new("mod.io returned file or mod metadata that Molly could not read.");

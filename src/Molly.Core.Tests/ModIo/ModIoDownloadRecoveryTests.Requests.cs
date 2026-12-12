@@ -104,6 +104,11 @@ public sealed partial class ModIoDownloadRecoveryTests
     [Theory]
     [InlineData("""{"error":{"error_ref":11008}}""")]
     [InlineData("invalid error body")]
+    [InlineData("null")]
+    [InlineData("[]")]
+    [InlineData("""{"error":null}""")]
+    [InlineData("""{"error":{"error_ref":"11009"}}""")]
+    [InlineData("""{"error":{"error_ref":99999999999999}}""")]
     [InlineData("""{"error":{"error_ref":"unrecognized"}}""")]
     public async Task GlobalOrUnknownLimitsPauseOtherRoutesEvenWhenCanceled(string body)
     {
@@ -139,8 +144,8 @@ public sealed partial class ModIoDownloadRecoveryTests
         var mods = Enumerable.Range(1, 100).Select(id =>
             new ProfileMod(Guid.NewGuid(), "Fixture", "test.zip", ModIoId: id, ModIoFileId: 5)).ToList();
         mods.Add(mods[0] with { Id = Guid.NewGuid() });
-        var lookup = client.CreateBatchLookup(mods.Select(mod => mod.ModIoId!.Value));
-        var result = await ModIoUpdateReview.CheckAsync(mods, lookup, token);
+        var profile = new ModProfile("Fixture", null, mods);
+        var result = await profile.CheckForUpdatesAsync(client, token);
 
         Assert.Equal(2, calls);
         Assert.Equal(3, Assert.Single(result.Issues).Mod.ModIoId);

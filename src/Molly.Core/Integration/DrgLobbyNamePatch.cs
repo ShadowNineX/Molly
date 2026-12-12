@@ -10,8 +10,6 @@ namespace Molly.Core.Integration;
 internal static class DrgLobbyNamePatch
 {
     private const string Package = "FSD/Content/UI/Menu_Options/Options_GameServerName";
-    private const string CorePackage = "/Script/CoreUObject";
-    private const string FunctionImport = "Function";
     public const string HeaderPath = Package + CookedPackage.AssetExtension;
     public const string ExportsPath = Package + CookedPackage.ExportsExtension;
 
@@ -35,18 +33,14 @@ internal static class DrgLobbyNamePatch
 
         var (jumps, redirects) = FindBranchTargets(asset, graph, code, functions);
 
-        var none = FPackageIndex.FromRawIndex(0);
-        var engine = Import("Package", none, "/Script/Engine");
-        var strings = Import("Class", engine, "KismetStringLibrary");
-        var startsWith = Import(FunctionImport, strings, "StartsWith");
-        var rightChop = Import(FunctionImport, strings, "RightChop");
-        var trim = Import(FunctionImport, strings, "Trim");
-        var math = Import("Class", engine, "KismetMathLibrary");
-        var select = Import(FunctionImport, math, "SelectString");
-        var concat = Import(FunctionImport, strings, "Concat_StrStr");
-        foreach (var import in new[] { startsWith, rightChop, trim, select, concat })
-            if (!graph.CreateBeforeSerializationDependencies.Any(current => current.Index == import.Index))
-                graph.CreateBeforeSerializationDependencies.Add(import);
+        var engine = asset.ImportPackage("/Script/Engine");
+        var strings = engine.Class("KismetStringLibrary");
+        var startsWith = strings.Function("StartsWith");
+        var rightChop = strings.Function("RightChop");
+        var trim = strings.Function("Trim");
+        var select = engine.Class("KismetMathLibrary").Function("SelectString");
+        var concat = strings.Function("Concat_StrStr");
+        graph.RequireImports(startsWith, rightChop, trim, select, concat);
 
         // Show the editable portion and apply the mandatory tag only when passing the name to DRG.
         display.Parameters[0] = EditableName(display.Parameters[0]);
@@ -73,17 +67,6 @@ internal static class DrgLobbyNamePatch
         }
 
         string? ImportName(FPackageIndex reference) => reference.IsImport() ? reference.ToImport(asset)?.ObjectName.ToString() : null;
-
-        FPackageIndex Import(string type, FPackageIndex outer, string name)
-        {
-            var index = asset.Imports.FindIndex(import => import.OuterIndex.Index == outer.Index &&
-                import.ClassPackage.ToString() == CorePackage && import.ClassName.ToString() == type && import.ObjectName.ToString() == name);
-            return index >= 0
-                ? FPackageIndex.FromImport(index)
-                : asset.AddImport(new Import(Name(CorePackage), Name(type), outer, Name(name), false));
-        }
-
-        FName Name(string value) => new(asset, asset.AddNameReference(new FString(value)));
     }
 
     private static ((EX_Jump Jump, KismetExpression Target)[] Jumps, (EX_IntConst Entry, KismetExpression Target)[] Redirects)

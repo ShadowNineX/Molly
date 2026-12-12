@@ -6,6 +6,37 @@ namespace Molly.Core.Tests.ModIo;
 
 public sealed class ModIoCatalogTests
 {
+    [Fact]
+    public async Task FluentQueriesAreReusableAndShareTheExistingRequestCache()
+    {
+        int requests = 0;
+        using var handler = new CatalogHandler(query =>
+        {
+            requests++;
+            Assert.Equal("shout%20%26%20flare", query["_q"]);
+            Assert.Equal("Verified", query["tags-in"]);
+            Assert.Equal("-date_updated", query["_sort"]);
+            Assert.Equal("13", query["_offset"]);
+            return """{"data":[{"id":42,"name":"Fixture","name_id":"fixture"}]}""";
+        });
+        using var client = CreateClient(handler);
+        var token = TestContext.Current.CancellationToken;
+        var search = ModIoCatalogQuery.Search("  shout & flare  ");
+        var filtered = search.InCategory(ModIoApprovalCategory.Verified).SortBy(ModIoCatalogSort.RecentlyUpdated);
+        Assert.Equal(ModIoApprovalCategory.All, search.Category);
+        Assert.Equal(ModIoCatalogSort.Relevance, search.Sort);
+        Assert.Equal(ModIoCatalogQuery.Search("shout & flare").SortBy(filtered.Sort).InCategory(filtered.Category), filtered);
+        Assert.Equal(0, requests);
+
+        var first = await filtered.FetchAsync(client, 13, token);
+        var cached = await client.BrowseAsync(search.Term, filtered.Sort, filtered.Category, 13, token);
+        Assert.Same(first, cached);
+        Assert.Equal(1, requests);
+        var fresh = await filtered.FetchAsync(client, 13, token, refresh: true);
+        Assert.Equal(42, Assert.Single(fresh.Mods).Id);
+        Assert.Equal(2, requests);
+    }
+
     [Theory]
     [InlineData(ModIoCatalogSort.MostDownloaded, "-downloads_total")]
     [InlineData(ModIoCatalogSort.TrendingToday, "-downloads_today")]
@@ -305,5 +336,53 @@ public sealed class ModIoCatalogTests
                 Content = new StringContent(respond(query), Encoding.UTF8, "application/json"),
             });
         }
+    }
+
+    [Fact]
+    public async Task DefaultAndWhitespaceOnlyQueriesReuseTheSamePage()
+    {
+        var requests = 0;
+        using var handler = new CatalogHandler(query =>
+        {
+            requests++;
+            Assert.DoesNotContain("_q", query.Keys);
+            Assert.Equal("-downloads_total", query["_sort"]);
+            return """{"data":[]}""";
+        });
+        using var client = CreateClient(handler);
+        var token = TestContext.Current.CancellationToken;
+        var query = ModIoCatalogQuery.Search("    ");
+        Assert.Equal(ModIoCatalogQuery.Search(string.Empty), query);
+        var page = await query.FetchAsync(client, cancellationToken: token);
+        Assert.Same(page, await default(ModIoCatalogQuery).FetchAsync(client, cancellationToken: token));
+        Assert.Equal(1, requests);
+    }
+
+    [Fact]
+    public async Task InvalidCatalogArgumentsFailBeforeAnyNetworkRequest()
+    {
+        using var handler = new CatalogHandler(_ => throw new InvalidOperationException("Unexpected HTTP request."));
+        using var client = CreateClient(handler);
+        var token = TestContext.Current.CancellationToken;
+        Assert.Throws<ArgumentNullException>(() => ModIoCatalogQuery.Search(null!));
+        var query = ModIoCatalogQuery.Search("framework");
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => query.FetchAsync(client, -1, token));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => query.SortBy((ModIoCatalogSort)99)
+            .FetchAsync(client, cancellationToken: token));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => query.InCategory((ModIoApprovalCategory)99)
+            .FetchAsync(client, cancellationToken: token));
+    }
+
+    [Theory]
+    [InlineData(int.MaxValue - 50, int.MaxValue)]
+    [InlineData(int.MaxValue - 49, null)]
+    [InlineData(int.MaxValue, null)]
+    public async Task CatalogOffsetNeverWrapsPastIntMaxValue(int offset, int? expected)
+    {
+        var rows = string.Join(',', Enumerable.Repeat("""{"id":42,"name":"Fixture","name_id":"fixture"}""", 50));
+        using var handler = new CatalogHandler(_ => $$"""{"data":[{{rows}}]}""");
+        using var client = CreateClient(handler);
+        var page = await ModIoCatalogQuery.Search("fixture").FetchAsync(client, offset, TestContext.Current.CancellationToken);
+        Assert.Equal(expected, page.NextOffset);
     }
 }

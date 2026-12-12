@@ -8,6 +8,7 @@ using UAssetAPI.Kismet.Bytecode.Expressions;
 using UAssetAPI.PropertyTypes.Objects;
 using UAssetAPI.PropertyTypes.Structs;
 using UAssetAPI.UnrealTypes;
+using static Molly.Core.Integration.UnrealImports;
 
 namespace Molly.Core.Integration;
 
@@ -16,11 +17,8 @@ internal static class DrgProfileScreen
     private const string TabPackage = "FSD/Content/UI/Menu_EscapeMenu/Modding/ITM_Tab_Modding";
     private const string RowPackage = "FSD/Content/UI/Menu_EscapeMenu/Modding/ITM_IngameTab_Mod";
     private const string RowClass = "ITM_IngameTab_Mod_C";
-    private const string CorePackage = "/Script/CoreUObject";
     private const string EnginePackage = "/Script/Engine";
     private const string FallbackTexture = "UI/Art/Job_Terminal/Icons_Placeholder_Image";
-    private const string ClassImport = "Class";
-    private const string FunctionImport = "Function";
     private const string TextBlockClass = "TextBlock";
     private const string VerticalBoxSlotClass = "VerticalBoxSlot";
     private const string SizeBoxClass = "SizeBox";
@@ -209,7 +207,7 @@ internal static class DrgProfileScreen
         if (hasFallback)
         {
             var thumbnail = Widget(asset, "ModThumbnail", "Image");
-            var fallbackPackage = Import(asset, "Package", FPackageIndex.FromRawIndex(0), $"/Game/{FallbackTexture}");
+            var fallbackPackage = asset.ImportPackage($"/Game/{FallbackTexture}").Reference;
             var fallback = asset.AddImport(new Import(Name(asset, EnginePackage), Name(asset, "Texture2D"), fallbackPackage,
                 Name(asset, "Icons_Placeholder_Image"), false));
             var brush = Property<StructPropertyData>(thumbnail, "Brush");
@@ -221,24 +219,13 @@ internal static class DrgProfileScreen
         var rowOwner = ExportIndex(asset, rowClass);
         var functionOwner = ExportIndex(asset, construct);
         var none = FPackageIndex.FromRawIndex(0);
-        var engine = Import(asset, "Package", none, EnginePackage);
-        var umg = Import(asset, "Package", none, "/Script/UMG");
-        var converter = Import(asset, FunctionImport, Import(asset, ClassImport, engine, "KismetTextLibrary"), "Conv_StringToText");
-        var setter = Import(asset, FunctionImport, Import(asset, ClassImport, umg, TextBlockClass), "SetText");
-        foreach (var dependency in new[] { converter, setter })
-            if (!construct.CreateBeforeSerializationDependencies.Any(existing => existing.Index == dependency.Index))
-                construct.CreateBeforeSerializationDependencies.Add(dependency);
+        var engine = asset.ImportPackage(EnginePackage);
+        var umg = asset.ImportPackage("/Script/UMG");
+        var converter = engine.Class("KismetTextLibrary").Function("Conv_StringToText");
+        var setter = umg.Class(TextBlockClass).Function("SetText");
+        construct.RequireImports(converter, setter);
 
-        var local = new FGenericProperty
-        {
-            Name = Name(asset, "MollyRowText"),
-            SerializedType = Name(asset, "TextProperty"),
-            Flags = EObjectFlags.RF_Public,
-            ArrayDim = (EArrayDim)1,
-            ElementSize = 24,
-            RepNotifyFunc = Name(asset, "None"),
-            BlueprintReplicationCondition = ELifetimeCondition.COND_None
-        };
+        var local = new FGenericProperty().AsLocal(asset, "MollyRowText", "TextProperty", 24);
         construct.LoadedProperties = [.. construct.LoadedProperties, local];
         var storage = new KismetPropertyPointer(new FFieldPath([local.Name], functionOwner));
         var script = new List<KismetExpression>();
@@ -271,30 +258,19 @@ internal static class DrgProfileScreen
         void AppendThumbnail()
         {
             const string thumbnailProperty = "ModAuthorURL";
-            var imageClass = Import(asset, ClassImport, umg, "Image");
-            var textureClass = Import(asset, ClassImport, engine, "Texture2D");
-            var renderLibrary = Import(asset, ClassImport, engine, "KismetRenderingLibrary");
-            var stringLibrary = Import(asset, ClassImport, engine, "KismetStringLibrary");
-            var systemLibrary = Import(asset, ClassImport, engine, "KismetSystemLibrary");
-            var load = Import(asset, FunctionImport, renderLibrary, "ImportFileAsTexture2D");
-            var setBrush = Import(asset, FunctionImport, imageClass, "SetBrushFromTexture");
-            var notEqual = Import(asset, FunctionImport, stringLibrary, "NotEqual_StrStr");
-            var isValid = Import(asset, FunctionImport, systemLibrary, "IsValid");
-            foreach (var dependency in new[] { load, setBrush, notEqual, isValid, textureClass })
-                if (!construct.CreateBeforeSerializationDependencies.Any(existing => existing.Index == dependency.Index))
-                    construct.CreateBeforeSerializationDependencies.Add(dependency);
+            var imageClass = umg.Class("Image");
+            var textureClass = engine.Class("Texture2D").Reference;
+            var renderLibrary = engine.Class("KismetRenderingLibrary");
+            var stringLibrary = engine.Class("KismetStringLibrary");
+            var systemLibrary = engine.Class("KismetSystemLibrary");
+            var load = renderLibrary.Function("ImportFileAsTexture2D");
+            var setBrush = imageClass.Function("SetBrushFromTexture");
+            var notEqual = stringLibrary.Function("NotEqual_StrStr");
+            var isValid = systemLibrary.Function("IsValid");
+            construct.RequireImports(load, setBrush, notEqual, isValid, textureClass);
 
-            var texture = new FObjectProperty
-            {
-                Name = Name(asset, "MollyThumbnail"),
-                SerializedType = Name(asset, "ObjectProperty"),
-                Flags = EObjectFlags.RF_Public,
-                ArrayDim = (EArrayDim)1,
-                ElementSize = 8,
-                RepNotifyFunc = Name(asset, "None"),
-                BlueprintReplicationCondition = ELifetimeCondition.COND_None,
-                PropertyClass = textureClass
-            };
+            var texture = new FObjectProperty { PropertyClass = textureClass }
+                .AsLocal(asset, "MollyThumbnail", "ObjectProperty", 8);
             construct.LoadedProperties = [.. construct.LoadedProperties, texture];
             var pointer = new KismetPropertyPointer(new FFieldPath([texture.Name], functionOwner));
             var empty = new EX_StringConst();
@@ -331,15 +307,6 @@ internal static class DrgProfileScreen
 
     private static EX_CallMath StaticCall(FPackageIndex function, params KismetExpression[] arguments) =>
         new() { StackNode = function, Parameters = arguments };
-
-    private static FPackageIndex Import(UAsset asset, string type, FPackageIndex outer, string name)
-    {
-        var index = asset.Imports.FindIndex(import => import.OuterIndex.Index == outer.Index &&
-            import.ClassPackage.ToString() == CorePackage && import.ClassName.ToString() == type && import.ObjectName.ToString() == name);
-        return index >= 0
-            ? FPackageIndex.FromImport(index)
-            : asset.AddImport(new Import(Name(asset, CorePackage), Name(asset, type), outer, Name(asset, name), false));
-    }
 
     internal static string ProfileHeading(string profile, int count) =>
         $"{SingleLine(profile)}   •   {count} {(count == 1 ? "mod" : "mods")}";
@@ -433,8 +400,6 @@ internal static class DrgProfileScreen
         widget.Data.OfType<T>().SingleOrDefault(property => property.Name.ToString() == name) ?? throw UnsupportedScreen();
 
     private static FPackageIndex ExportIndex(UAsset asset, Export export) => FPackageIndex.FromExport(asset.Exports.IndexOf(export));
-
-    private static FName Name(UAsset asset, string value) => new(asset, asset.AddNameReference(new FString(value)));
 
     private static InvalidDataException UnsupportedScreen() => new("The Modding tab layout is not supported by Molly’s profile view.");
 }

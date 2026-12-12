@@ -12,13 +12,15 @@ internal sealed partial class ProfileArchiveCleanup
     private readonly HashSet<string> _names;
     private readonly HashSet<string> _versions;
     private readonly HashSet<long> _dependencies;
+    private readonly HashSet<string> _releasedVersions = new(StringComparer.OrdinalIgnoreCase);
 
     private ProfileArchiveCleanup(ModProfileCollection remaining, IReadOnlyList<ProfileMod> previous)
     {
         var retained = remaining.Profiles.SelectMany(profile => profile.Mods).ToArray();
         _names = retained.Select(mod => Path.GetFileName(mod.ArchivePath)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         _versions = retained.Where(mod => mod.ModIoId is > 0 && mod.ModIoFileId is > 0)
-            .Select(mod => $"modio-{mod.ModIoId}-{mod.ModIoFileId}").ToHashSet(StringComparer.OrdinalIgnoreCase);
+            .Select(mod => ModIoArchiveCache.VersionStem(mod.ModIoId!.Value, mod.ModIoFileId!.Value))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         _dependencies = UnpinnedDependencies(previous, remaining);
     }
 
@@ -36,7 +38,12 @@ internal sealed partial class ProfileArchiveCleanup
                 .Distinct(StringComparer.OrdinalIgnoreCase);
 
             bool complete = true;
-            foreach (var path in unused) complete &= TryRemoveArchive(path);
+            foreach (var path in unused)
+            {
+                complete &= TryRemoveArchive(path);
+                // A pin protects both ZIP and PAK copies. Release both when its last reference goes away.
+                keep._releasedVersions.Add(Path.GetFileNameWithoutExtension(path));
+            }
             var leftover = keep.Scan(cache, CacheAction.TrimOldDownloads);
             return complete && leftover.UnusedFiles == 0;
         }
@@ -95,7 +102,8 @@ internal sealed partial class ProfileArchiveCleanup
         archive = match.Groups["archive"].Value;
         bool old = file.LastWriteTimeUtc < cutoff;
         if (action == CacheAction.TrimOldDownloads &&
-            (!old || archive.StartsWith("local-", StringComparison.OrdinalIgnoreCase))) return false;
+            (archive.StartsWith("local-", StringComparison.OrdinalIgnoreCase) ||
+             !old && !_releasedVersions.Contains(Path.GetFileNameWithoutExtension(archive)))) return false;
 
         removable = !_names.Contains(file.Name) && (match.Success ? CanPurge(archive) : old);
         return true;
@@ -112,6 +120,7 @@ internal sealed partial class ProfileArchiveCleanup
     {
         try
         {
+            using var writer = archive.Length == 0 ? null : ModIoArchiveCache.LockForUpdate(Path.Combine(file.DirectoryName!, archive));
             // Archives sort ahead of their longer sidecar names. Keep the checksum if the archive was locked.
             if (archive.Length > 0 && file.Name.Length > archive.Length &&
                 File.Exists(Path.Combine(file.DirectoryName!, archive))) return false;
@@ -166,7 +175,8 @@ internal sealed partial class ProfileArchiveCleanup
             return false;
 
         return mod.ModIoId is > 0 && mod.ModIoFileId is > 0
-            ? Path.GetFileNameWithoutExtension(name).Equals($"modio-{mod.ModIoId}-{mod.ModIoFileId}", StringComparison.OrdinalIgnoreCase)
+            ? Path.GetFileNameWithoutExtension(name).Equals(
+                ModIoArchiveCache.VersionStem(mod.ModIoId.Value, mod.ModIoFileId.Value), StringComparison.OrdinalIgnoreCase)
             : ProfileExchange.LocalArchiveHash(name) is not null;
     }
 
@@ -174,6 +184,7 @@ internal sealed partial class ProfileArchiveCleanup
     {
         try
         {
+            using var writer = ModIoArchiveCache.LockForUpdate(path);
             File.Delete(path);
             File.Delete(path + ".sha256");
             File.Delete(ModIoThumbnail.CachePath(path));

@@ -6,6 +6,8 @@ namespace Molly.Core.ModIo;
 
 public static class ModIoArchiveCache
 {
+    public static string VersionStem(long modId, long fileId) => $"modio-{modId}-{fileId}";
+
     public static string? FindThumbnail(string archivePath)
     {
         var path = ModIoThumbnail.CachePath(archivePath);
@@ -69,12 +71,38 @@ public static class ModIoArchiveCache
 
             await File.WriteAllTextAsync(checksum, Convert.ToHexString(digest), cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            File.Move(staged, destination, overwrite: true);
-            File.Move(checksum, destination + ".sha256", overwrite: true);
+            PublishPair(staged, destination, checksum);
         }
         finally
         {
             File.Delete(checksum);
         }
+    }
+
+    internal static FileStream LockForUpdate(string path) =>
+        new(path + ".lock", FileMode.CreateNew, FileAccess.Write, FileShare.None, bufferSize: 1, FileOptions.DeleteOnClose);
+
+    private static void PublishPair(string staged, string destination, string checksum)
+    {
+        // Serialize the two renames across Molly windows. Back up only the small sidecar so
+        // a locked archive can be left untouched without copying a potentially large mod.
+        using var writer = LockForUpdate(destination);
+        var target = destination + ".sha256";
+        var backup = checksum + ".previous";
+        var replacing = File.Exists(target);
+        if (replacing) File.Replace(checksum, target, backup);
+        else File.Move(checksum, target);
+
+        try
+        {
+            File.Move(staged, destination, overwrite: true);
+        }
+        catch
+        {
+            if (replacing) File.Move(backup, target, overwrite: true);
+            else File.Delete(target);
+            throw;
+        }
+        if (replacing) File.Delete(backup);
     }
 }

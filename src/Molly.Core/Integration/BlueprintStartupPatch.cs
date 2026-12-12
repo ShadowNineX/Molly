@@ -4,6 +4,7 @@ using UAssetAPI.FieldTypes;
 using UAssetAPI.Kismet.Bytecode;
 using UAssetAPI.Kismet.Bytecode.Expressions;
 using UAssetAPI.UnrealTypes;
+using static Molly.Core.Integration.UnrealImports;
 
 namespace Molly.Core.Integration;
 
@@ -35,11 +36,9 @@ internal sealed record BlueprintInitializer(string ClassPath, bool IsSpaceRig)
 
 internal static class BlueprintStartupPatch
 {
-    private const string CorePackage = "/Script/CoreUObject";
     private const string EnginePackage = "/Script/Engine";
     private const string GamePackage = "/Script/FSD";
     private const string ControllerClass = "BP_PlayerControllerBase_C";
-    private const string ClassImport = "Class";
 
     public static (byte[] Header, byte[] Exports) Apply(
         byte[] uasset,
@@ -78,35 +77,29 @@ internal static class BlueprintStartupPatch
         }
 
         var owner = FPackageIndex.FromExport(asset.Exports.IndexOf(beginPlay));
-        FPackageIndex ImportType(string package, string type, string name)
-        {
-            var packageIndex = FindOrAddImport(asset, CorePackage, "Package", FPackageIndex.FromRawIndex(0), package);
-            return FindOrAddImport(asset, CorePackage, type, packageIndex, name);
-        }
-        FPackageIndex ImportFunction(string className, string name) =>
-            FindOrAddImport(asset, CorePackage, "Function", ImportType(EnginePackage, ClassImport, className), name);
-
-        var actor = ImportType(EnginePackage, ClassImport, "Actor");
-        var classType = ImportType(CorePackage, ClassImport, "Class");
-        var transformType = ImportType(CorePackage, "ScriptStruct", "Transform");
-        var isLocalController = ImportFunction("Controller", "IsLocalPlayerController");
-        var loadClass = ImportFunction("KismetSystemLibrary", "LoadClassAsset_Blocking");
-        var isValid = ImportFunction("KismetSystemLibrary", "IsValid");
-        var notBool = ImportFunction("KismetMathLibrary", "Not_PreBool");
-        var makeTransform = ImportFunction("KismetMathLibrary", "MakeTransform");
-        var findExisting = ImportFunction("GameplayStatics", "GetActorOfClass");
-        var beginSpawn = ImportFunction("GameplayStatics", "BeginDeferredActorSpawnFromClass");
-        var finishSpawn = ImportFunction("GameplayStatics", "FinishSpawningActor");
+        var engine = asset.ImportPackage(EnginePackage);
+        var actor = engine.Class("Actor").Reference;
+        var core = asset.ImportPackage(CorePackage);
+        var classType = core.Class("Class").Reference;
+        var transformType = core.ScriptStruct("Transform");
+        var isLocalController = engine.Class("Controller").Function("IsLocalPlayerController");
+        var system = engine.Class("KismetSystemLibrary");
+        var loadClass = system.Function("LoadClassAsset_Blocking");
+        var isValid = system.Function("IsValid");
+        var math = engine.Class("KismetMathLibrary");
+        var notBool = math.Function("Not_PreBool");
+        var makeTransform = math.Function("MakeTransform");
+        var gameplay = engine.Class("GameplayStatics");
+        var findExisting = gameplay.Function("GetActorOfClass");
+        var beginSpawn = gameplay.Function("BeginDeferredActorSpawnFromClass");
+        var finishSpawn = gameplay.Function("FinishSpawningActor");
 
         var properties = new FProperty[]
         {
-            new FClassProperty { PropertyClass = classType, MetaClass = actor },
-            new FObjectProperty { PropertyClass = actor },
-            new FStructProperty { Struct = transformType }
+            new FClassProperty { PropertyClass = classType, MetaClass = actor }.AsLocal(asset, "MollyInitClass", "ClassProperty", 8),
+            new FObjectProperty { PropertyClass = actor }.AsLocal(asset, "MollyInitActor", "ObjectProperty", 8),
+            new FStructProperty { Struct = transformType }.AsLocal(asset, "MollyInitTransform", "StructProperty", 48)
         };
-        ConfigureProperty(asset, properties[0], "MollyInitClass", "ClassProperty", 8);
-        ConfigureProperty(asset, properties[1], "MollyInitActor", "ObjectProperty", 8);
-        ConfigureProperty(asset, properties[2], "MollyInitTransform", "StructProperty", 48);
         if (beginPlay.LoadedProperties.Any(property => properties.Any(added => added.Name == property.Name)))
         {
             throw UnsupportedController();
@@ -199,37 +192,6 @@ internal static class BlueprintStartupPatch
         }
     }
 
-    private static void ConfigureProperty(UAsset asset, FProperty property, string name, string type, int size)
-    {
-        property.Name = Name(asset, name);
-        property.SerializedType = Name(asset, type);
-        property.Flags = EObjectFlags.RF_Public;
-        property.ArrayDim = (EArrayDim)1;
-        property.ElementSize = size;
-        property.RepNotifyFunc = Name(asset, "None");
-        property.BlueprintReplicationCondition = ELifetimeCondition.COND_None;
-    }
-
-    private static FPackageIndex FindOrAddImport(
-        UAsset asset,
-        string classPackage,
-        string className,
-        FPackageIndex outer,
-        string objectName)
-    {
-        for (var index = 0; index < asset.Imports.Count; index++)
-        {
-            var import = asset.Imports[index];
-            if (import.OuterIndex.Index == outer.Index && import.ClassPackage.ToString() == classPackage &&
-                import.ClassName.ToString() == className && import.ObjectName.ToString() == objectName)
-            {
-                return FPackageIndex.FromImport(index);
-            }
-        }
-
-        return asset.AddImport(new Import(Name(asset, classPackage), Name(asset, className), outer, Name(asset, objectName), false));
-    }
-
     private static void ApplyBranchOffsets(UAsset asset, List<KismetExpression> script,
         List<(KismetExpression Instruction, int Target)> branches)
     {
@@ -251,9 +213,6 @@ internal static class BlueprintStartupPatch
             }
         }
     }
-
-    private static FName Name(UAsset asset, string value) =>
-        new(asset, asset.AddNameReference(new FString(value)));
 
     private static KismetPropertyPointer Pointer(FName name, FPackageIndex owner) =>
         new(new FFieldPath([name], owner));
