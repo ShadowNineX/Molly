@@ -50,6 +50,8 @@ If Molly can’t load your profiles, it pauses editing and shows the profile fol
 
 Browse and search accept a mod.io API key or a read-only OAuth token. Some downloads require OAuth. Molly saves the selected versions so you can add a token in **Settings** and finish with **Apply mods**. Local imports work without mod.io credentials.
 
+To look up a numeric mod ID, type `id:123` in **Browse mod.io**. Paste up to 50 IDs at once, such as `id:123,456`. Use **All** approval categories to see every available match. Searching does not add mods to your profile.
+
 **In profile** means the active profile already contains the mod, even if it is disabled or pinned to an older version. Manage it on the **Mods** page. Switch to another profile to add the same mod there. Molly reuses matching cached files and keeps each profile’s enabled state separate.
 
 Molly groups requests and briefly reuses recent search results to stay within [mod.io’s request limits](https://docs.mod.io/restapi/rate-limiting/). If mod.io asks Molly to wait, a retry happens automatically. A limit on a specific endpoint still allows other endpoints to work.

@@ -7,6 +7,36 @@ namespace Molly.Core.Tests.ModIo;
 public sealed class ModIoCatalogTests
 {
     [Fact]
+    public async Task ExactIdSearchUsesOneDeduplicatedBatchAndKeepsFilters()
+    {
+        int requests = 0;
+        using var handler = new CatalogHandler(query =>
+        {
+            requests++;
+            Assert.Equal("42%2C53", query["id-in"]);
+            Assert.Equal("Approved", query["tags-in"]);
+            Assert.False(query.ContainsKey("_q"));
+            return """{"data":[{"id":42,"name":"Dwarf","name_id":"dwarf"}]}""";
+        });
+        using var client = CreateClient(handler);
+        var token = TestContext.Current.CancellationToken;
+        var query = ModIoCatalogQuery.Search("ID: 42, 53 042").InCategory(ModIoApprovalCategory.Approved);
+        var result = await query.FetchAsync(client, cancellationToken: token);
+        Assert.Equal("Dwarf", Assert.Single(result.Mods).Name);
+        Assert.Same(result, await query.FetchAsync(client, cancellationToken: token));
+        Assert.Equal(1, requests);
+    }
+
+    [Fact]
+    public async Task InvalidOrIncompleteIdSearchDoesNotSendFreeText()
+    {
+        using var handler = new CatalogHandler(_ => throw new InvalidOperationException("Unexpected HTTP request."));
+        using var client = CreateClient(handler);
+        foreach (var query in new[] { "id:", "id:0", "id:1,-2", "id:1,abc", "id:" + string.Join(',', Enumerable.Range(1, 51)) })
+            Assert.Empty(await client.SearchAsync(query, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task FluentQueriesAreReusableAndShareTheExistingRequestCache()
     {
         int requests = 0;

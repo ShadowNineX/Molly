@@ -58,7 +58,7 @@
                     AutomationProperties.Name="Search Deep Rock Galactic mods"
                     KeyDown="OnCatalogKeyDown"
                     TextChanged="OnCatalogQueryChanged"
-                    PlaceholderText="Search Deep Rock Galactic mods" />
+                    PlaceholderText="Search mods or enter IDs like id:123,456" />
                 <Button
                     x:Name="SearchButton"
                     Grid.Column="1"

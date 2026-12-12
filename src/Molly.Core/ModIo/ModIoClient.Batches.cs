@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Net;
 
 namespace Molly.Core.ModIo;
@@ -65,8 +64,7 @@ public sealed partial class ModIoClient
         }
         else
         {
-            var filter = string.Join(',', ids.Select(id => id.ToString(CultureInfo.InvariantCulture)));
-            var query = ModIoQuery.Mods.With("id-in", filter).Page(ids.Length);
+            var query = ModIoQuery.Mods.WithIds(ids).Page(ids.Length);
             var page = await GetPageAsync<ModIoModResponse>(query, token).ConfigureAwait(false);
             foreach (var row in page.Data)
             {

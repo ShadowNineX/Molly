@@ -10,6 +10,9 @@ internal readonly record struct ModIoQuery(string Path)
 
     public static ModRoute Mod(long id) => new(id);
 
+    public ModIoQuery WithIds(IEnumerable<long> ids) =>
+        With("id-in", string.Join(',', ids.Select(id => id.ToString(CultureInfo.InvariantCulture))));
+
     internal readonly record struct ModRoute(long Id)
     {
         public ModIoQuery Details { get; } = new(Mods.Path + "/" + Id.ToString(CultureInfo.InvariantCulture));

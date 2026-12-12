@@ -100,8 +100,24 @@ public sealed partial class ModIoClient : IDisposable
             _ => throw new ArgumentOutOfRangeException(nameof(category)),
         };
 
-        var request = ModIoQuery.Mods.Page(catalogPageSize, offset)
-            .With("_q", term).With("_sort", sortField).With("tags-in", categoryTag);
+        var request = ModIoQuery.Mods.Page(catalogPageSize, offset);
+        if (term.StartsWith("id:", StringComparison.OrdinalIgnoreCase))
+        {
+            // Treat the explicit prefix as an exact lookup, even while the user is still typing.
+            if (term.Length > 1100 || offset != 0) return new([], null);
+            var ids = new HashSet<long>();
+            foreach (var item in term[3..].Split([',', ' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (!long.TryParse(item, NumberStyles.None, CultureInfo.InvariantCulture, out long id) || id <= 0)
+                    return new([], null);
+                ids.Add(id);
+                if (ids.Count > catalogPageSize) return new([], null);
+            }
+            if (ids.Count == 0) return new([], null);
+            request = request.WithIds(ids);
+        }
+        else request = request.With("_q", term);
+        request = request.With("_sort", sortField).With("tags-in", categoryTag);
 
         return await _limits.Metadata.GetAsync(_cacheScope, request.Path,
             token => ReadCatalogPageAsync(request, offset, catalogPageSize, token), cancellationToken, refresh)
