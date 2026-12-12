@@ -106,6 +106,8 @@ internal sealed class ModIoDependencyResponse
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower)]
 [JsonSerializable(typeof(ModIoPage<ModIoModResponse>))]
+[JsonSerializable(typeof(ModIoPage<LobbyModName>))]
+[JsonSerializable(typeof(LobbyNameIndex))]
 [JsonSerializable(typeof(ModIoPage<ModIoFileResponse>))]
 [JsonSerializable(typeof(ModIoPage<ModIoDependencyResponse>))]
 [JsonSerializable(typeof(ModIoModResponse))]

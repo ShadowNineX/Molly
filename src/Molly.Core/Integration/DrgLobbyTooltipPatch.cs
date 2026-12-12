@@ -64,7 +64,7 @@ internal static class DrgLobbyTooltipPatch
         {
             IndexTerm = announced,
             Cases = names.Where(pair => pair.Key > 0 && !string.IsNullOrWhiteSpace(pair.Value))
-                .Take(1024).OrderBy(pair => pair.Key)
+                .Take(3072).OrderBy(pair => pair.Key)
                 .Select(pair => new FKismetSwitchCase(Literal(pair.Key.ToString(CultureInfo.InvariantCulture)),
                     0, Literal(CleanName(pair.Value)))).ToArray(),
             DefaultTerm = fallback

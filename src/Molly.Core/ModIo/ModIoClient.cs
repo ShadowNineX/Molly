@@ -101,11 +101,12 @@ public sealed partial class ModIoClient : IDisposable
         };
 
         var request = ModIoQuery.Mods.Page(catalogPageSize, offset);
+        HashSet<long>? ids = null;
         if (term.StartsWith("id:", StringComparison.OrdinalIgnoreCase))
         {
             // Treat the explicit prefix as an exact lookup, even while the user is still typing.
             if (term.Length > 1100 || offset != 0) return new([], null);
-            var ids = new HashSet<long>();
+            ids = [];
             foreach (var item in term[3..].Split([',', ' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
             {
                 if (!long.TryParse(item, NumberStyles.None, CultureInfo.InvariantCulture, out long id) || id <= 0)
@@ -119,21 +120,23 @@ public sealed partial class ModIoClient : IDisposable
         else request = request.With("_q", term);
         request = request.With("_sort", sortField).With("tags-in", categoryTag);
 
-        return await _limits.Metadata.GetAsync(_cacheScope, request.Path,
-            token => ReadCatalogPageAsync(request, offset, catalogPageSize, token), cancellationToken, refresh)
+        var result = await _limits.Metadata.GetAsync(_cacheScope, request.Path,
+            token => ReadCatalogPageAsync(request, offset, catalogPageSize, ids, token), cancellationToken, refresh)
             .ConfigureAwait(false);
+        if (ids is not null) _limits.Metadata.RememberExactNames(_cacheScope, result.Mods);
+        return result;
     }
 
     private async Task<ModIoCatalogPage> ReadCatalogPageAsync(ModIoQuery request, int offset, int catalogPageSize,
-        CancellationToken cancellationToken)
+        HashSet<long>? ids, CancellationToken cancellationToken)
     {
         var page = await GetPageAsync<ModIoModResponse>(request, cancellationToken).ConfigureAwait(false);
         var rows = page.Data;
         // The API offsets count all returned rows, including any Molly cannot display.
         var nextPosition = (long)offset + rows.Length;
-        var hasMore = rows.Length > 0 && nextPosition <= int.MaxValue &&
+        var hasMore = ids is null && rows.Length > 0 && nextPosition <= int.MaxValue &&
             (page.ResultTotal is int total ? nextPosition < total : rows.Length >= catalogPageSize);
-        var mods = rows.Where(IsValidMod).Select(ToMod).ToArray();
+        var mods = rows.Where(row => IsValidMod(row) && (ids is null || ids.Contains(row.Id))).Select(ToMod).ToArray();
         return new ModIoCatalogPage(Array.AsReadOnly(mods), hasMore ? (int)nextPosition : null);
     }
 

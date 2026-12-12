@@ -346,10 +346,19 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         var archive = Path.Combine(staging, $"{Guid.NewGuid():N}.pak");
         try
         {
-            var snapshot = await RefreshApprovalCategoriesAsync(CurrentProfile);
+            using var client = await TryOpenMetadataClientAsync();
+            var snapshot = await RefreshApprovalCategoriesAsync(CurrentProfile, client);
+            var lobbyNames = new Dictionary<long, string>();
+            foreach (var mod in _collection.Profiles.SelectMany(profile => profile.Mods))
+                if (mod.ModIoId is > 0) lobbyNames.TryAdd(mod.ModIoId.Value, mod.Name);
+            if (DisableBuiltInModding && client is not null)
+            {
+                Status = "Preparing offline lobby mod names…";
+                foreach (var pair in await client.GetLobbyModNamesAsync(DataDirectory)) lobbyNames[pair.Key] = pair.Value;
+            }
             Status = "Building and validating the mod PAK…";
             if (ShowLobbyModList) LobbyActivation.RegisterPortable(true);
-            var builder = new DrgPackageBuilder { ShowLobbyModList = ShowLobbyModList };
+            var builder = new DrgPackageBuilder { ShowLobbyModList = ShowLobbyModList, LobbyModNames = lobbyNames };
             var result = await Task.Run(() => builder.Build(installation.GamePakPath, snapshot, archive));
             Status = "Applying the verified PAK…";
             await _deployment.ApplyAsync(installation, archive, result.VerifiedOnly, DisableBuiltInModding);

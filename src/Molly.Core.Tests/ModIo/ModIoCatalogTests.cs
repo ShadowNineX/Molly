@@ -16,13 +16,14 @@ public sealed class ModIoCatalogTests
             Assert.Equal("42%2C53", query["id-in"]);
             Assert.Equal("Approved", query["tags-in"]);
             Assert.False(query.ContainsKey("_q"));
-            return """{"data":[{"id":42,"name":"Dwarf","name_id":"dwarf"}]}""";
+            return """{"result_total":99,"data":[{"id":42,"name":"Dwarf","name_id":"dwarf"},{"id":7,"name":"Other","name_id":"other"}]}""";
         });
         using var client = CreateClient(handler);
         var token = TestContext.Current.CancellationToken;
         var query = ModIoCatalogQuery.Search("ID: 42, 53 042").InCategory(ModIoApprovalCategory.Approved);
         var result = await query.FetchAsync(client, cancellationToken: token);
         Assert.Equal("Dwarf", Assert.Single(result.Mods).Name);
+        Assert.Null(result.NextOffset);
         Assert.Same(result, await query.FetchAsync(client, cancellationToken: token));
         Assert.Equal(1, requests);
     }
@@ -34,6 +35,163 @@ public sealed class ModIoCatalogTests
         using var client = CreateClient(handler);
         foreach (var query in new[] { "id:", "id:0", "id:1,-2", "id:1,abc", "id:" + string.Join(',', Enumerable.Range(1, 51)) })
             Assert.Empty(await client.SearchAsync(query, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task LobbyNamesReuseBrowsedNamesAndCacheBothLobbyCategories()
+    {
+        int requests = 0;
+        using var handler = new CatalogHandler(query =>
+        {
+            if (query.ContainsKey("_q")) return """{"data":[{"id":42,"name":"Dwarf","name_id":"dwarf"}]}""";
+            requests++;
+            Assert.Equal("100", query["_limit"]);
+            Assert.Equal("-downloads_total", query["_sort"]);
+            return query.GetValueOrDefault("tags-in") switch
+            {
+                "Approved" => """{"data":[{"id":11,"name":"Approved mod"}]}""",
+                "Sandbox" => """{"data":[{"id":12,"name":"Sandbox mod"}]}""",
+                _ => """{"data":[{"id":10,"name":"Crystals"}]}"""
+            };
+        });
+        using var client = CreateClient(handler);
+        var token = TestContext.Current.CancellationToken;
+        await client.SearchAsync("Dwarf", token);
+        using var cache = new LobbyDirectory();
+        var names = await client.GetLobbyModNamesAsync(cache.Path, token);
+        Assert.Equal("Dwarf", names[42]);
+        Assert.Equal("Crystals", names[10]);
+        Assert.Equal("Approved mod", names[11]);
+        Assert.Equal("Sandbox mod", names[12]);
+        Assert.Equal(names, await client.GetLobbyModNamesAsync(cache.Path, token));
+        using var reopened = CreateClient(handler);
+        var persisted = await reopened.GetLobbyModNamesAsync(cache.Path, token);
+        Assert.Equal(3, persisted.Count);
+        Assert.False(persisted.ContainsKey(42));
+        Assert.Equal(3, requests);
+    }
+
+    [Fact]
+    public async Task OfflineLobbyNamesKeepPreviouslyBrowsedEntries()
+    {
+        using var handler = new CatalogHandler(query => query.ContainsKey("_q")
+            ? """{"data":[{"id":51,"name":"Existing","name_id":"existing"}]}"""
+            : throw new HttpRequestException("Offline"));
+        using var client = CreateClient(handler);
+        var token = TestContext.Current.CancellationToken;
+        await client.SearchAsync("Existing", token);
+        using var cache = new LobbyDirectory();
+        Assert.Equal("Existing", (await client.GetLobbyModNamesAsync(cache.Path, token))[51]);
+    }
+
+    [Fact]
+    public async Task ManualMatchesSurviveOfflineRestartWithoutSavingCatalogDetails()
+    {
+        using var cache = new LobbyDirectory();
+        using var handler = new CatalogHandler(query => query.ContainsKey("id-in")
+            ? """{"data":[{"id":42,"name":"Dwarf","name_id":"dwarf","summary":"discard this"}]}"""
+            : throw new HttpRequestException("Offline"));
+        var token = TestContext.Current.CancellationToken;
+        using var client = CreateClient(handler);
+        await client.SearchAsync("id:42,53", token);
+        Assert.Equal("Dwarf", (await client.GetLobbyModNamesAsync(cache.Path, token))[42]);
+        var file = await File.ReadAllTextAsync(Path.Combine(cache.Path, "lobby-names.json"), token);
+        Assert.DoesNotContain("discard this", file);
+        Assert.DoesNotContain("fixture-value", file);
+        using var offline = new CatalogHandler(_ => throw new InvalidOperationException("Early retry"));
+        using var reopened = CreateClient(offline);
+        Assert.Equal("Dwarf", Assert.Single(await reopened.GetLobbyModNamesAsync(cache.Path, token)).Value);
+    }
+
+    [Fact]
+    public async Task LobbyCatalogFollowsOffsetsAndIgnoresInvalidRows()
+    {
+        using var cache = new LobbyDirectory();
+        using var handler = new CatalogHandler(query => (query.GetValueOrDefault("tags-in"), query["_offset"]) switch
+        {
+            (null, "0") => """{"data":[{"id":0,"name":"Bad"},null]}""",
+            ("Approved", "0") => """{"result_total":3,"data":[{"id":1,"name":"Crystal"},{"id":2,"name":null}]}""",
+            ("Approved", "2") => """{"result_total":3,"data":[{"id":3,"name":"Driller"}]}""",
+            ("Sandbox", "0") => """{"data":[]}""",
+            _ => throw new InvalidOperationException("Unexpected page.")
+        });
+        using var client = CreateClient(handler);
+        var names = await client.GetLobbyModNamesAsync(cache.Path, TestContext.Current.CancellationToken);
+        Assert.Equal(2, names.Count);
+        Assert.Equal("Driller", names[3]);
+    }
+
+    [Fact]
+    public async Task LobbyCatalogStopsAtThePageBudgetAndRecoversFromCorruptCache()
+    {
+        using var cache = new LobbyDirectory();
+        var token = TestContext.Current.CancellationToken;
+        await File.WriteAllTextAsync(Path.Combine(cache.Path, "lobby-names.json"), "{", token);
+        int requests = 0;
+        using var handler = new CatalogHandler(_ =>
+        {
+            requests++;
+            return """{"result_total":99999,"data":[{"id":1,"name":"Crystal"}]}""";
+        });
+        using var client = CreateClient(handler);
+        Assert.Single(await client.GetLobbyModNamesAsync(cache.Path, token));
+        Assert.Equal(1 + 2 * LobbyNameIndex.PagesPerCategory, requests);
+    }
+
+    [Fact]
+    public async Task CachedLobbyNamesCannotCrossCredentialScopes()
+    {
+        using var cache = new LobbyDirectory();
+        using var handler = new CatalogHandler(_ => """{"data":[{"id":5,"name":"First scope"}]}""");
+        using var client = CreateClient(handler);
+        var token = TestContext.Current.CancellationToken;
+        Assert.Single(await client.GetLobbyModNamesAsync(cache.Path, token));
+        string path = Path.Combine(cache.Path, "lobby-names.json");
+        Assert.Null(await LobbyNameIndex.ReadAsync(path, "other", token));
+    }
+
+    [Fact]
+    public async Task OfflineRefreshKeepsPreviousCatalogAndExplicitNames()
+    {
+        using var cache = new LobbyDirectory();
+        using var handler = new CatalogHandler(_ => """{"data":[{"id":7,"name":"Crystal","name_id":"crystal"}]}""");
+        using var client = CreateClient(handler);
+        var token = TestContext.Current.CancellationToken;
+        await client.SearchAsync("id:7", token);
+        await client.GetLobbyModNamesAsync(cache.Path, token);
+        string path = Path.Combine(cache.Path, "lobby-names.json");
+        var saved = System.Text.Json.JsonSerializer.Deserialize(await File.ReadAllTextAsync(path, token),
+            ModIoJsonContext.Default.LobbyNameIndex)!;
+        await (saved with { RefreshAfter = DateTimeOffset.UnixEpoch, Catalog = new() { [9] = "Old name" } })
+            .SaveAsync(path, token);
+        using var offline = new CatalogHandler(_ => throw new HttpRequestException("Offline"));
+        using var reopened = CreateClient(offline);
+        var names = await reopened.GetLobbyModNamesAsync(cache.Path, token);
+        Assert.Equal("Old name", names[9]);
+        Assert.Equal("Crystal", names[7]);
+    }
+
+    [Fact]
+    public async Task CancelledLookupDoesNotWriteAnEmptySnapshot()
+    {
+        using var cache = new LobbyDirectory();
+        using var handler = new CatalogHandler(_ => throw new InvalidOperationException("Unexpected request"));
+        using var client = CreateClient(handler);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            client.GetLobbyModNamesAsync(cache.Path, new CancellationToken(canceled: true)));
+        Assert.Empty(Directory.GetFiles(cache.Path));
+    }
+
+    [Fact]
+    public void LobbyNamesRemainBoundedAndIsolatedByCredential()
+    {
+        var cache = new ModIoMetadataCache(TimeProvider.System);
+        for (int id = 1; id <= 1025; id++)
+            cache.RememberMod("scope", new ModIoMod(id, "Public", "mod", "", "", null, null), cache.BeginRead());
+        var names = cache.LobbyNames("scope");
+        Assert.Equal(1024, names.Count);
+        Assert.False(names.ContainsKey(1));
+        Assert.Empty(cache.LobbyNames("other"));
     }
 
     [Fact]
@@ -341,6 +499,13 @@ public sealed class ModIoCatalogTests
         var mod = Assert.Single(page.Mods);
         Assert.Equal(descriptionPrefix + "🚀 More details.", mod.Description);
         Assert.Equal(authorPrefix, mod.Author);
+    }
+
+    private sealed class LobbyDirectory : IDisposable
+    {
+        private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("molly-lobby-tests-");
+        public string Path => _root.FullName;
+        public void Dispose() => _root.Delete(recursive: true);
     }
 
     private static ModIoClient CreateClient(CatalogHandler handler) =>
