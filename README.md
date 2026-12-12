@@ -21,6 +21,7 @@
 
 - Browse mod.io and import local PAK or ZIP mods.
 - Create, duplicate, rename, delete, and share profiles with their own load order.
+- See color-coded Verified, Approved, and Sandbox labels for mod.io mods.
 - See cache usage and clear unused mod downloads.
 - Resolve dependencies and pin mod versions.
 - Apply mods and launch DRG through Steam.

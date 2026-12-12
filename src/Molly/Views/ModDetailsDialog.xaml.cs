@@ -57,7 +57,7 @@ public sealed partial class ModDetailsDialog : ContentDialog
     {
         var metadata = new List<string>(7);
         if (!string.IsNullOrWhiteSpace(entry.Author)) metadata.Add($"By {entry.Author}");
-        if (entry.ApprovalLabel is { } approval) metadata.Add(approval);
+        Approval.Category = entry.ApprovalCategory;
         if (!string.IsNullOrWhiteSpace(mod.Version)) metadata.Add($"Version {mod.Version}");
         if (mod.UpdatedAt is { } updated) metadata.Add($"Updated {updated.LocalDateTime:d}");
         if (mod.DownloadCount is long downloads) metadata.Add($"{downloads:N0} downloads");

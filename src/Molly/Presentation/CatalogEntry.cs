@@ -20,8 +20,7 @@ public sealed class CatalogEntry(ModIoMod remote) : INotifyPropertyChanged
     public string? Author => Remote.Author;
     public string? Byline => Author is { Length: > 0 } author ? $"By {author}" : null;
     public Visibility BylineVisibility => Byline is null ? Visibility.Collapsed : Visibility.Visible;
-    public string? ApprovalLabel => Remote.ApprovalCategory?.ToString();
-    public Visibility ApprovalVisibility => Remote.ApprovalCategory is null ? Visibility.Collapsed : Visibility.Visible;
+    public ModIoApprovalCategory ApprovalCategory => Remote.ApprovalCategory.GetValueOrDefault();
 
     public override string ToString() => Name;
 

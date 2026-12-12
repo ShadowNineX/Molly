@@ -259,9 +259,9 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
     {
         await _credentials.StoreAsync(kind, value, cancellationToken);
         CredentialVersion++;
-        foreach (var id in _legacyModSummaries.Where(entry => entry.Value is null).Select(entry => entry.Key).ToArray())
+        foreach (var id in _profileMetadata.Where(entry => entry.Value is null).Select(entry => entry.Key).ToArray())
         {
-            _legacyModSummaries.Remove(id);
+            _profileMetadata.Remove(id);
         }
         Status = "mod.io credential saved.";
     });

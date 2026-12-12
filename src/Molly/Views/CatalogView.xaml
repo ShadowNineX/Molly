@@ -3,7 +3,8 @@
     x:Class="Molly.Views.CatalogView"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:presentation="using:Molly.Presentation">
+    xmlns:presentation="using:Molly.Presentation"
+    xmlns:views="using:Molly.Views">
 
     <UserControl.Resources>
         <Style x:Key="CatalogCardItemStyle" TargetType="GridViewItem">
@@ -207,19 +208,7 @@
                                             Text="{x:Bind Byline}"
                                             TextTrimming="CharacterEllipsis"
                                             Visibility="{x:Bind BylineVisibility}" />
-                                        <Border
-                                            Grid.Column="1"
-                                            Padding="5,0"
-                                            Background="{ThemeResource MollyPanelBrush}"
-                                            BorderBrush="{ThemeResource MollyRuleBrush}"
-                                            BorderThickness="1"
-                                            CornerRadius="4"
-                                            Visibility="{x:Bind ApprovalVisibility}">
-                                            <TextBlock
-                                                FontSize="11"
-                                                Foreground="{ThemeResource MollyTextBrush}"
-                                                Text="{x:Bind ApprovalLabel}" />
-                                        </Border>
+                                        <views:ApprovalBadge Grid.Column="1" Category="{x:Bind ApprovalCategory}" />
                                     </Grid>
                                     <TextBlock
                                         FontSize="12"

@@ -82,8 +82,7 @@ public sealed partial class ModsView : UserControl
         var mods = ViewModel.ProfileMods;
         var dependencies = mods.Where(mod => mod.ModIoId is not null).ToLookup(mod => mod.ModIoId!.Value);
         _visibleMods = mods.MatchingName(ProfileSearchInput.Text).SortBy(Sort)
-            .Select(mod => new ProfileModRow(mod, ViewModel.CanRetryModDownload(mod),
-                ViewModel.GetProfileModSummary(mod), DescribeRequirements(mod, dependencies))).ToArray();
+            .Select(mod => ViewModel.CreateModRow(mod, DescribeRequirements(mod, dependencies))).ToArray();
         _refreshingList = true;
         try
         {
@@ -669,7 +668,7 @@ public sealed partial class ModsView : UserControl
         ProfileList.IsEnabled = !busy;
         RefreshModSelection(busy);
         if (!busy) SyncProfileSelector();
-        if (!busy && hasCredentials) _ = ViewModel.LoadMissingProfileModSummariesAsync();
+        if (!busy && hasCredentials) _ = ViewModel.LoadMissingProfileMetadataAsync();
     }
 
     internal void UpdateViewport(double width, double gutter, bool shortViewport)

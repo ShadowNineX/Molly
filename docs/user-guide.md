@@ -13,6 +13,8 @@ Molly targets the Steam edition of Deep Rock Galactic on Windows x64.
 
 On **Mods**, press **Ctrl+F** to search the current profile and **Esc** in the search box to clear the filter. **Select visible** selects only matching rows. Switching profiles clears the filter and selection.
 
+The category badge uses blue for **Verified**, green for **Approved**, and yellow for **Sandbox**. Molly shows these labels on the Mods page, in Browse, and in mod details. A local archive or a mod without a known category has no badge.
+
 ## Manage profiles
 
 On **Mods**, select a profile and open **Manage profile**.

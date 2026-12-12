@@ -7,21 +7,25 @@ namespace Molly.Presentation;
 
 public sealed partial class MainPageViewModel
 {
-    private readonly Dictionary<long, string?> _legacyModSummaries = [];
+    private readonly Dictionary<long, (string? Summary, ModIoApprovalCategory? Category)?> _profileMetadata = [];
     private readonly SemaphoreSlim _profileArtwork = new(1, 1);
     private HashSet<long> _profileModIds = [];
 
     internal bool IsInActiveProfile(long modId) => _profileModIds.Contains(modId);
 
-    internal string? GetProfileModSummary(ProfileMod mod) =>
-        mod.Summary ?? (mod.ModIoId is long id ? _legacyModSummaries.GetValueOrDefault(id) : null);
+    internal ProfileModRow CreateModRow(ProfileMod mod, string? requirements)
+    {
+        var metadata = mod.ModIoId is long id ? _profileMetadata.GetValueOrDefault(id) : null;
+        var category = mod.ModIoId is > 0 ? mod.ApprovalCategory ?? metadata?.Category : null;
+        return new(mod, CanRetryModDownload(mod), mod.Summary ?? metadata?.Summary, requirements, category.GetValueOrDefault());
+    }
 
-    internal async Task LoadMissingProfileModSummariesAsync()
+    internal async Task LoadMissingProfileMetadataAsync()
     {
         if (!HasApiKey && !HasOAuthToken) return;
 
-        var pending = ProfileMods.Where(mod => mod is { ModIoId: > 0, Summary: null })
-            .Where(mod => _legacyModSummaries.TryAdd(mod.ModIoId!.Value, null))
+        var pending = ProfileMods.Where(mod => mod.ModIoId is > 0 && (mod.Summary is null || mod.ApprovalCategory is null))
+            .Where(mod => _profileMetadata.TryAdd(mod.ModIoId!.Value, null))
             .ToArray();
         if (pending.Length == 0) return;
 
@@ -34,7 +38,7 @@ public sealed partial class MainPageViewModel
                 try
                 {
                     var remote = await lookup(mod.ModIoId!.Value, CancellationToken.None);
-                    _legacyModSummaries[remote.Id] = remote.Summary;
+                    _profileMetadata[remote.Id] = (remote.Summary, remote.ApprovalCategory);
                     // A late metadata response must not recreate artwork after a profile was deleted.
                     await _profileArtwork.WaitAsync();
                     try
@@ -52,7 +56,7 @@ public sealed partial class MainPageViewModel
                 }
                 catch (Exception exception) when (exception is HttpRequestException or JsonException or TaskCanceledException)
                 {
-                    // Description and artwork are optional for an existing profile entry.
+                    // Description, category and artwork are optional for an existing profile entry.
                 }
             }
         }

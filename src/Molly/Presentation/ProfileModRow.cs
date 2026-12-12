@@ -4,7 +4,8 @@ using Molly.Core.Profiles;
 
 namespace Molly.Presentation;
 
-public sealed record ProfileModRow(ProfileMod Mod, bool CanRetryDownload, string? Summary, string? Requirements)
+public sealed record ProfileModRow(ProfileMod Mod, bool CanRetryDownload, string? Summary, string? Requirements,
+    ModIoApprovalCategory ApprovalCategory)
 {
     public Uri? ThumbnailUri { get; } =
         Mod.ModIoId is not null && ModIoArchiveCache.FindThumbnail(Mod.ArchivePath) is { } path &&

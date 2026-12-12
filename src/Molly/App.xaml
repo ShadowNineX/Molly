@@ -29,6 +29,9 @@
                     <SolidColorBrush x:Key="MollySecondaryBrush" Color="{StaticResource MollySecondaryColor}" />
                     <SolidColorBrush x:Key="MollyAccentBrush" Color="{StaticResource SystemAccentColorLight2}" />
                     <SolidColorBrush x:Key="MollyDangerBrush" Color="#FFFF9F89" />
+                    <SolidColorBrush x:Key="MollyVerifiedBrush" Color="#FF86C6FF" />
+                    <SolidColorBrush x:Key="MollyApprovedBrush" Color="#FF87DEA2" />
+                    <SolidColorBrush x:Key="MollySandboxBrush" Color="#FFFFD863" />
 
                     <SolidColorBrush x:Key="TextFillColorPrimaryBrush" Color="{StaticResource MollyTextColor}" />
                     <SolidColorBrush x:Key="TextFillColorSecondaryBrush" Color="{StaticResource MollySecondaryColor}" />
@@ -62,6 +65,9 @@
                     <SolidColorBrush x:Key="MollySecondaryBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
                     <SolidColorBrush x:Key="MollyAccentBrush" Color="{ThemeResource SystemColorHighlightColor}" />
                     <SolidColorBrush x:Key="MollyDangerBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="MollyVerifiedBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="MollyApprovedBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="MollySandboxBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
             <CornerRadius x:Key="ControlCornerRadius">6</CornerRadius>

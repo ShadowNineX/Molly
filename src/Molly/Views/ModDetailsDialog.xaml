@@ -3,6 +3,7 @@
     x:Class="Molly.Views.ModDetailsDialog"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:views="using:Molly.Views"
     CloseButtonStyle="{StaticResource MollyButtonStyle}"
     CloseButtonText="Close"
     CornerRadius="{ThemeResource OverlayCornerRadius}"
@@ -21,10 +22,15 @@
                 Visibility="Collapsed">
                 <Image x:Name="ThumbnailImage" ImageFailed="OnThumbnailFailed" Stretch="Uniform" />
             </Border>
-            <TextBlock
-                x:Name="MetadataText"
-                Style="{StaticResource SecondaryTextStyle}"
-                TextWrapping="Wrap" />
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <views:ApprovalBadge x:Name="Approval" />
+                <TextBlock x:Name="MetadataText" Grid.Column="1" VerticalAlignment="Center"
+                    Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
+            </Grid>
             <StackPanel x:Name="Gallery" Spacing="6" Visibility="Collapsed">
                 <TextBlock Style="{StaticResource SectionHeadingStyle}" Text="Screenshots" />
                 <Border Background="{ThemeResource MollyCanvasBrush}" CornerRadius="8">
