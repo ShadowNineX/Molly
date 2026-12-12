@@ -68,7 +68,7 @@ public sealed class ModDeploymentTests : IDisposable
     }
 
     [Fact]
-    public async Task SwitchingToVerifiedOnlyKeepsTheEditedNameAndLaunchesWithMods()
+    public async Task ApplyingProfilesUpdatesTheLobbyNameBeforeEitherLauncherRuns()
     {
         var cancellation = TestContext.Current.CancellationToken;
         var tagged = await StageAsync("tagged.pak", "tagged profile", cancellation);
@@ -80,20 +80,79 @@ public sealed class ModDeploymentTests : IDisposable
 
         await _deployment.ApplyAsync(_installation, verified, verifiedOnly: true, cancellation);
 
-        var reopened = new ModDeployment(_dataDirectory, static () => { });
-        Assert.True(reopened.PrepareLaunch(_installation));
+        Assert.True(_deployment.IsApplied(_installation));
         Assert.Equal(edited, await File.ReadAllTextAsync(_settingsPath, cancellation));
         Assert.Equal("verified profile", await File.ReadAllTextAsync(DeployedPak, cancellation));
-        await reopened.ApplyAsync(_installation, tagged, cancellation);
-        Assert.True(reopened.PrepareLaunch(_installation));
+        await _deployment.ApplyAsync(_installation, tagged, cancellation);
         Assert.Contains("LocalGameServerName=[MODDED] New name", await File.ReadAllTextAsync(_settingsPath, cancellation), StringComparison.Ordinal);
         await AssertProtectedFilesAsync(cancellation);
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StartupAndReapplyKeepRenamesAndRepairOnlyMissingPrefixes(bool alreadyTagged)
+    {
+        var cancellation = TestContext.Current.CancellationToken;
+        var tagged = await StageAsync("tagged.pak", "tagged profile", cancellation);
+        await _deployment.ApplyAsync(_installation, tagged, cancellation);
+        var renamed = OriginalSettings.Replace("Solo rig", "New name", StringComparison.Ordinal);
+        var expected = renamed.Replace("New name", "[MODDED] New name", StringComparison.Ordinal);
+        await File.WriteAllTextAsync(_settingsPath, alreadyTagged ? expected : renamed, Encoding.Unicode, cancellation);
+
+        var reopened = new ModDeployment(_dataDirectory, static () => { });
+        Assert.Equal((true, false), reopened.CheckOnStartup(_installation, gameRunning: false));
+        Assert.Equal(expected, await File.ReadAllTextAsync(_settingsPath, cancellation));
+        await reopened.ApplyAsync(_installation, tagged, cancellation);
+        Assert.Equal(expected, await File.ReadAllTextAsync(_settingsPath, cancellation));
+        await reopened.DisableAsync(_installation, cancellation);
+        Assert.Equal(renamed, await File.ReadAllTextAsync(_settingsPath, cancellation));
+    }
+
+    [Fact]
+    public async Task StartupWhilePlayingOnlyReadsTheAppliedState()
+    {
+        var cancellation = TestContext.Current.CancellationToken;
+        var tagged = await StageAsync("tagged.pak", "tagged profile", cancellation);
+        await _deployment.ApplyAsync(_installation, tagged, cancellation);
+        await File.WriteAllTextAsync(_settingsPath, OriginalSettings, Encoding.Unicode, cancellation);
+        var reopened = new ModDeployment(_dataDirectory, () => Assert.Fail("Attempted to change settings while playing."));
+
+        Assert.Equal((true, false), reopened.CheckOnStartup(_installation, gameRunning: true));
+        Assert.Equal(OriginalSettings, await File.ReadAllTextAsync(_settingsPath, cancellation));
+    }
+
+    [Fact]
+    public async Task GameStartingDuringStartupDefersNameRepairWithoutHidingAppliedMods()
+    {
+        var cancellation = TestContext.Current.CancellationToken;
+        var tagged = await StageAsync("tagged.pak", "tagged profile", cancellation);
+        await _deployment.ApplyAsync(_installation, tagged, cancellation);
+        await File.WriteAllTextAsync(_settingsPath, OriginalSettings, Encoding.Unicode, cancellation);
+        var reopened = new ModDeployment(_dataDirectory, () => throw new InvalidOperationException("Game started."));
+
+        Assert.Equal((true, true), reopened.CheckOnStartup(_installation, gameRunning: false));
+        Assert.Equal(OriginalSettings, await File.ReadAllTextAsync(_settingsPath, cancellation));
+        Assert.True(reopened.IsApplied(_installation));
+    }
+
+    [Fact]
+    public async Task StartupRemovesMollyPrefixWhenTheAppliedPakWasRemoved()
+    {
+        var cancellation = TestContext.Current.CancellationToken;
+        var tagged = await StageAsync("tagged.pak", "tagged profile", cancellation);
+        await _deployment.ApplyAsync(_installation, tagged, cancellation);
+        File.Delete(DeployedPak);
+
+        Assert.Equal((false, false), _deployment.CheckOnStartup(_installation, gameRunning: false));
+        Assert.Equal(OriginalSettings, await File.ReadAllTextAsync(_settingsPath, cancellation));
+        Assert.False(File.Exists(JournalPath + ".lobby.json"));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task LaunchUsesTheTagPolicyOfTheArchiveThatActuallyReachedTheGame(bool swapped)
+    public async Task StartupUsesTheTagPolicyOfTheArchiveThatActuallyReachedTheGame(bool swapped)
     {
         var cancellation = TestContext.Current.CancellationToken;
         var tagged = await StageAsync("tagged.pak", "tagged profile", cancellation);
@@ -109,7 +168,7 @@ public sealed class ModDeploymentTests : IDisposable
             File.Copy(verified, DeployedPak);
         }
 
-        Assert.True(_deployment.PrepareLaunch(_installation));
+        Assert.Equal((true, false), _deployment.CheckOnStartup(_installation, gameRunning: false));
         var settings = await File.ReadAllTextAsync(_settingsPath, cancellation);
         Assert.Equal(!swapped, settings.Contains("[MODDED]", StringComparison.Ordinal));
         await AssertProtectedFilesAsync(cancellation);
@@ -126,6 +185,7 @@ public sealed class ModDeploymentTests : IDisposable
         await File.WriteAllTextAsync(DeployedPak, "another manager's bytes", cancellation);
         var settingsBytes = await File.ReadAllBytesAsync(_settingsPath, cancellation);
 
+        Assert.Equal((false, false), _deployment.CheckOnStartup(_installation, gameRunning: false));
         await Assert.ThrowsAsync<InvalidOperationException>(() => _deployment.ApplyAsync(_installation, first, cancellation));
         await Assert.ThrowsAsync<InvalidOperationException>(() => _deployment.DisableAsync(_installation, cancellation));
 

@@ -9,7 +9,7 @@ Molly targets the Steam edition of Deep Rock Galactic on Windows x64.
 1. Open Molly with DRG closed. If Molly does not detect Steam automatically, select `FSD-WindowsNoEditor.pak` under **Settings → Steam installation**.
 2. Select **New profile**, then open **Add mods** to browse mod.io, paste links, or import a PAK or ZIP.
 3. Enable the mods you want. Check **Requires** for dependencies. Right-click a mod or open its **…** menu to change its version or priority. Reordering is available in **Load order** with the search cleared.
-4. Select **Apply mods**. You can close Molly and press **Play** in Steam, or use **Launch DRG** in Molly. DRG loads the last applied profile from `mods_P.pak` until you apply a different one or disable Molly mods. **Stop game** requests a normal close.
+4. Select **Apply mods**. You can close Molly and press **Play** in Steam, or use **Launch DRG** in Molly. Both start DRG through Steam with the last applied profile. **Launch DRG** leaves your mods, lobby name and game files untouched. **Stop game** requests a normal close.
 
 On **Mods**, press **Ctrl+F** to search the current profile and **Esc** in the search box to clear the filter. **Select visible** selects only matching rows. Switching profiles clears the filter and selection.
 
@@ -97,7 +97,7 @@ The helper uses a dedicated `MollyLobby` subfolder in the standard Steam `FSD/Sa
 
 ### Share your own mod list
 
-An enabled mod without Verified approval adds `[MODDED]` to the advertised server name. Your lobby name remains editable in DRG, and Molly preserves the prefix when you rename it. A Verified-only profile leaves the lobby name untagged and omits the mod list.
+**Apply mods** adds `[MODDED]` to the server name if any enabled mod lacks Verified approval. The applied PAK keeps the prefix when you rename your lobby in DRG, even with Molly closed and both lobby options off. Opening Molly with DRG closed repairs a missing prefix. Applying a Verified-only profile removes Molly’s prefix and omits the mod list.
 
 To show the applied profile’s mod.io entries in the server-browser tooltip, close DRG, enable **Settings → Show mods in Steam lobbies**, and select **Apply mods**. You can then close Molly and start DRG directly from Steam. Reapply after changing the setting or moving the portable executable.
 

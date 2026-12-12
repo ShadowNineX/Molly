@@ -90,6 +90,7 @@ using (var lookupOnly = ModArchive.Open(lookupPath))
 new DrgPackageBuilder().Build(stockPath, profile, noHelperPath);
 using (var withoutHelper = ModArchive.Open(noHelperPath))
 {
+    Molly.Smoke.BlueprintProbe.VerifyServerNameEditor(stock, withoutHelper);
     Molly.Smoke.SteamTooltipAssetProbe.VerifyFallback(withoutHelper);
     Require(!withoutHelper.Contains(DrgLobbyStartupPatch.HeaderPath) && !withoutHelper.Contains(DrgLobbyStartupPatch.ExportsPath),
         "A disabled lobby setting still started a helper.");
@@ -103,9 +104,12 @@ var pretendStock = Path.Combine(game, SteamInstallation.GamePakName);
 await File.WriteAllTextAsync(pretendStock, "protected stock sentinel");
 var install = new SteamInstallation(pretendStock, null, null);
 var deploy = new ModDeployment(Path.Combine(work, "Ownership"));
+var settings = Path.Combine(installRoot, "Saved", "Config", "WindowsNoEditor", "GameUserSettings.ini");
 const string mixedPayload = """[{"name":"42","version":"2.1","category":3},{"name":"55","version":"","category":3}]""";
 Require(SteamModListReporter.ReadAppliedPayload(install, deploy) is null, "The reporter found a mod list before applying the profile.");
 await deploy.ApplyAsync(install, noHelperPath, verifiedOnly: false);
+Require((await File.ReadAllTextAsync(settings)).Contains("LocalGameServerName=[MODDED]", StringComparison.Ordinal),
+    "Applying without the helper did not set the Game Server Name tag.");
 Require(deploy.IsApplied(install) && SteamModListReporter.ReadAppliedPayload(install, deploy) is null,
     "An owned, tagged PAK without the game startup trigger was allowed to report a mod list.");
 await deploy.ApplyAsync(install, output, result.VerifiedOnly);
@@ -115,12 +119,10 @@ Require(SteamModListReporter.ReadAppliedPayload(install, deploy) == mixedPayload
 var otherDeployment = new ModDeployment(Path.Combine(work, "OtherOwnership"));
 Require(SteamModListReporter.ReadAppliedPayload(install, otherDeployment) is null,
     "The reporter read a mod list from a PAK it did not own.");
-var settings = Path.Combine(installRoot, "Saved", "Config", "WindowsNoEditor", "GameUserSettings.ini");
 Require((await File.ReadAllTextAsync(settings)).Contains("LocalGameServerName=[MODDED]", StringComparison.Ordinal),
     "The deployed profile was missing its Game Server Name tag.");
-Require(deploy.PrepareLaunch(install), "The launch did not detect the deployed archive.");
 await deploy.ApplyAsync(install, verifiedPath, verified.VerifiedOnly);
-Require(deploy.PrepareLaunch(install), "The launch did not detect the Verified-only profile.");
+Require(deploy.IsApplied(install), "The Verified-only profile did not deploy.");
 Require(!File.Exists(settings), "The Verified-only profile kept the previous lobby tag.");
 Require(SteamModListReporter.ReadAppliedPayload(install, deploy) is null,
     "The reporter produced a mod list for a Verified-only profile.");

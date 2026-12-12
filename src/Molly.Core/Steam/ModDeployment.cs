@@ -66,14 +66,29 @@ public sealed class ModDeployment
         return backupHash == state.CurrentHash ? !state.PendingVerifiedOnly : null;
     }
 
-    public bool PrepareLaunch(SteamInstallation installation)
+    public (bool IsApplied, bool LobbyNamePending) CheckOnStartup(SteamInstallation installation, bool gameRunning)
     {
+        if (gameRunning) return (IsApplied(installation), false);
+
         var deployment = GetPaths(installation);
-        _ensureGameClosed();
+        if (!File.Exists(deployment.Journal)) return (false, false);
+
         using var deploymentLock = AcquireLock(deployment);
         var lobbyTag = GetAppliedLobbyTag(deployment);
-        SynchronizeLobbyName(deployment, tagged: lobbyTag == true);
-        return lobbyTag.HasValue;
+        // A missing PAK can leave our prefix behind. Leave another manager's PAK and name alone.
+        if (lobbyTag is null && File.Exists(deployment.Target)) return (false, false);
+
+        try
+        {
+            SynchronizeLobbyName(deployment, tagged: lobbyTag == true);
+            return (lobbyTag.HasValue, false);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
+            InvalidDataException or JsonException or InvalidOperationException)
+        {
+            // A locked settings file or a game starting mid-check must not hide an applied profile.
+            return (lobbyTag.HasValue, true);
+        }
     }
 
     public Task ApplyAsync(SteamInstallation installation, string stagedPakPath, CancellationToken cancellationToken = default) =>

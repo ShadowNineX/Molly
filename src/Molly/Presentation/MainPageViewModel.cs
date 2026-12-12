@@ -89,12 +89,22 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         Status = "Checking the Steam installation…";
         try
         {
-            var installation = await Task.Run(() => File.Exists(collection.GamePakPath)
+            _installation = await Task.Run(() => File.Exists(collection.GamePakPath)
                 ? SteamInstallation.FromPakPath(collection.GamePakPath!)
                 : SteamInstallation.Discover());
-            _isApplied = installation is not null && await Task.Run(() => _deployment.IsApplied(installation));
-            _installation = installation;
-            Status = installation is null ? "Choose your Steam game archive in Settings to apply mods." : "Ready.";
+            RefreshGameState();
+            if (_installation is { } installation)
+            {
+                var startup = await Task.Run(() => _deployment.CheckOnStartup(installation, IsGameRunning));
+                _isApplied = startup.IsApplied;
+                Status = startup.LobbyNamePending
+                    ? "Could not update the lobby name. Close DRG and apply mods again."
+                    : "Ready.";
+            }
+            else
+            {
+                Status = "Choose your Steam game archive in Settings to apply mods.";
+            }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
             InvalidDataException or JsonException or System.Security.SecurityException)
@@ -102,7 +112,6 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
             Status = "Molly could not verify the Steam installation. Check the game folder and select the base PAK in Settings.";
         }
 
-        RefreshGameState();
         await CheckGamePatchAsync();
         IsInitialized = true;
     });
@@ -413,14 +422,8 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
                 return;
             }
 
-            _isApplied = await Task.Run(() => _deployment.PrepareLaunch(installation));
-            if (DisableBuiltInModding && _isApplied)
-            {
-                await CheckGamePatchAsync();
-                if (!IsGamePatched) return;
-            }
             installation.Launch();
-            Status = _isApplied ? "Launch requested in Steam with Molly mods." : "Launch requested with your Steam launch options.";
+            Status = "Asked Steam to launch DRG.";
         }
 
         _pendingGameState = !stopping;
