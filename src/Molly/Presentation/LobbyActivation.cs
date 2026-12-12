@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Microsoft.UI.Xaml;
 using Microsoft.Windows.AppLifecycle;
+using Molly.Core.ModIo;
 using Molly.Core.Steam;
 using Windows.ApplicationModel.Activation;
 
@@ -27,7 +28,12 @@ internal static class LobbyActivation
         try
         {
             if (activation.Data is IProtocolActivatedEventArgs protocol)
-                await SteamModListReporter.RunForActivationAsync(protocol.Uri.OriginalString, MainPageViewModel.DataDirectory);
+            {
+                var directory = MainPageViewModel.DataDirectory;
+                var credentials = new CredentialStore(Path.Combine(directory, "Credentials"));
+                using var clients = new ModIoClientFactory(credentials.ReadAsync);
+                await SteamModListReporter.RunForActivationAsync(protocol.Uri.OriginalString, directory, clients: clients);
+            }
         }
         catch (Exception exception)
         {

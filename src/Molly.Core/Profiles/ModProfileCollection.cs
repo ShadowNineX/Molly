@@ -16,6 +16,7 @@ public sealed record ModProfileCollection(
 {
     public bool DisableBuiltInModdingOnApply { get; init; } = true;
     public bool ShowLobbyModList { get; init; }
+    public bool LookupLobbyMods { get; init; }
 
     [JsonIgnore]
     public SavedModProfile ActiveProfile => Profiles.Single(profile => profile.Id == ActiveProfileId);

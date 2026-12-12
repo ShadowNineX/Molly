@@ -58,7 +58,9 @@ public sealed partial class SettingsView : UserControl
         DisableBuiltInModdingSwitch.IsEnabled = !busy && model.HasInstallation && !model.IsGameRunning && !model.IsGameActionPending;
         if (!busy) DisableBuiltInModdingSwitch.IsOn = model.DisableBuiltInModding;
         LobbyModListSwitch.IsEnabled = !busy && !model.IsGameRunning;
+        LookupLobbyModsSwitch.IsEnabled = !busy && !model.IsGameRunning;
         if (!busy) LobbyModListSwitch.IsOn = model.ShowLobbyModList;
+        if (!busy) LookupLobbyModsSwitch.IsOn = model.LookupLobbyMods;
         SaveOAuthButton.IsEnabled = !busy && !string.IsNullOrWhiteSpace(OAuthInput.Password);
         SaveApiKeyButton.IsEnabled = !busy && !string.IsNullOrWhiteSpace(ApiKeyInput.Password);
         RemoveOAuthButton.IsEnabled = !busy && model.HasOAuthToken;
@@ -211,11 +213,12 @@ public sealed partial class SettingsView : UserControl
     private async void OnLobbyModListToggled(object sender, RoutedEventArgs e)
     {
         if (_owner is not { CanShowDialog: true } owner) return;
-        bool enabled = LobbyModListSwitch.IsOn;
-        if (enabled == owner.ViewModel.ShowLobbyModList) return;
-
-        await owner.RunAsync(() => owner.ViewModel.SetShowLobbyModListAsync(enabled),
-            "Molly could not update lobby reporting. Close DRG and check your Windows app settings.");
+        var model = owner.ViewModel;
+        bool publish = ReferenceEquals(sender, LobbyModListSwitch) ? LobbyModListSwitch.IsOn : model.ShowLobbyModList;
+        bool lookup = ReferenceEquals(sender, LookupLobbyModsSwitch) ? LookupLobbyModsSwitch.IsOn : model.LookupLobbyMods;
+        if (publish == model.ShowLobbyModList && lookup == model.LookupLobbyMods) return;
+        await owner.RunAsync(() => model.SetLobbyOptionsAsync(publish, lookup),
+            "Molly could not update lobby settings. Close DRG and check your Windows app settings.");
     }
 
     private void OnCredentialChanged(object sender, RoutedEventArgs e) => _owner?.RefreshControls();

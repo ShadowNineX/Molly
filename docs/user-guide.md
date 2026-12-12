@@ -87,14 +87,20 @@ The in-game **Modding** tab shows the applied profile and its thumbnails. Make c
 
 ## Multiplayer
 
-When browsing servers, you can leave Molly closed and DRG’s built-in mod manager disabled. **Apply mods** includes a list of mod names in the PAK. If DRG can’t look up a name, the tooltip uses that list or shows the ID supplied by the host. To add a missing name, search for it with `id:123` in **Browse mod.io**, close DRG and reapply your profile. You don’t need to download the mod or enable lobby sharing.
+### See other players’ mods
 
-With a mod.io connection, Molly supplements saved profile names with popular mods and the Approved and Sandbox catalogs. It caches the list for a day and remembers up to 256 exact matches when you apply. These are names and IDs only. Molly never sends player or lobby details to mod.io.
+With DRG closed, save your mod.io connection in **Settings**, enable **Look up lobby mod names**, and select **Apply mods**. Close Molly and launch DRG directly from Steam. Hover over a modded lobby to see the names. This works independently of sharing your own list, including with a Verified-only profile.
+
+When DRG can’t resolve a name, its tooltip shows the host’s ID while the game-started helper asks mod.io for the title. The helper batches numeric IDs and reuses up to 256 replies for the running game. It sends no player or lobby identifiers, downloads no mods and makes no subscription changes. Private, unavailable or timed-out entries can still show an ID.
+
+The helper uses a dedicated `MollyLobby` subfolder in the standard Steam `FSD/Saved/SaveGames` directory for temporary requests and replies. It cleans them up when the game exits. Custom save directories may prevent live lookup.
+
+### Share your own mod list
 
 An enabled mod without Verified approval adds `[MODDED]` to the advertised server name. Your lobby name remains editable in DRG, and Molly preserves the prefix when you rename it. A Verified-only profile leaves the lobby name untagged and omits the mod list.
 
 To show the applied profile’s mod.io entries in the server-browser tooltip, close DRG, enable **Settings → Show mods in Steam lobbies**, and select **Apply mods**. You can then close Molly and start DRG directly from Steam. Reapply after changing the setting or moving the portable executable.
 
-When DRG loads an eligible PAK, it opens a local Windows link that starts one windowless Molly helper. The helper exits with DRG. It publishes only to a tagged lobby you host and preserves DRG’s own PAK entry. Verified-only and local-only profiles skip the helper. A mod that replaces DRG’s game instance takes priority and Molly warns you when applying.
+When DRG loads an eligible PAK, it opens a local Windows link that starts one windowless Molly helper. The helper exits with DRG. It publishes only to a tagged lobby you host and preserves DRG’s own PAK entry. Verified-only and local-only profiles skip publication. They can still use the helper to look up other players’ mods. A mod that replaces DRG’s game instance takes priority and Molly warns you when applying.
 
 The list is informational. Guests install any required client mods themselves. Local PAKs have no mod.io ID for the stock tooltip to resolve.

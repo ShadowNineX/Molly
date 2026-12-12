@@ -17,14 +17,18 @@ public sealed class ProfileStoreTests : IDisposable
         Assert.False(initial.ShowLobbyModList);
         var applied = initial with { AppliedProfile = new AppliedModProfile("applied.pak", "Default") };
         await store.SaveAsync(applied, token);
-        Assert.Null(await store.ReadLobbyGamePakAsync(token));
+        Assert.Null(await store.ReadLobbyOptionsAsync(token));
 
         var other = applied.Create("Other", copyCurrent: false) with { ShowLobbyModList = true, GamePakPath = "other.pak" };
         await store.SaveAsync(other, token);
         var reader = new ProfileStore(_dataDirectory.FullName);
-        Assert.Equal("applied.pak", await reader.ReadLobbyGamePakAsync(token));
+        Assert.Equal("applied.pak", (await reader.ReadLobbyOptionsAsync(token))?.AppliedProfile?.GamePakPath);
+        await store.SaveAsync(applied with { LookupLobbyMods = true }, token);
+        var lookup = await reader.ReadLobbyOptionsAsync(token);
+        Assert.True(lookup?.LookupLobbyMods);
+        Assert.False(lookup?.ShowLobbyModList);
         await store.SaveAsync(other with { AppliedProfile = null }, token);
-        Assert.Null(await reader.ReadLobbyGamePakAsync(token));
+        Assert.Null(await reader.ReadLobbyOptionsAsync(token));
     }
 
     [Fact]
@@ -32,9 +36,9 @@ public sealed class ProfileStoreTests : IDisposable
     {
         var token = TestContext.Current.CancellationToken;
         var store = new ProfileStore(_dataDirectory.FullName);
-        Assert.Null(await store.ReadLobbyGamePakAsync(token));
+        Assert.Null(await store.ReadLobbyOptionsAsync(token));
         await File.WriteAllTextAsync(Path.Combine(_dataDirectory.FullName, "profile.json"), "{}", token);
-        Assert.Null(await store.ReadLobbyGamePakAsync(token));
+        Assert.Null(await store.ReadLobbyOptionsAsync(token));
         Assert.False(File.Exists(Path.Combine(_dataDirectory.FullName, "profiles.json")));
     }
 

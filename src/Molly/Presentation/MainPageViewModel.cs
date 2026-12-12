@@ -56,6 +56,7 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
     public bool DisableBuiltInModding => _collection.DisableBuiltInModdingOnApply;
     public bool IsGamePatched { get; private set; }
     public bool ShowLobbyModList => _collection.ShowLobbyModList;
+    public bool LookupLobbyMods => _collection.LookupLobbyMods;
     internal bool IsInitialized { get; private set; }
     public bool HasOAuthToken => _credentials.Contains(ModIoCredentialKind.OAuthToken);
     public bool HasApiKey => _credentials.Contains(ModIoCredentialKind.ApiKey);
@@ -182,12 +183,12 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
             : disable ? "Molly will patch DRG when you apply mods." : "DRG’s built-in mod manager is available.";
     });
 
-    public Task SetShowLobbyModListAsync(bool enabled) => RunAsync(async () =>
+    public Task SetLobbyOptionsAsync(bool publish, bool lookup) => RunAsync(async () =>
     {
         SteamInstallation.EnsureGameClosed();
-        LobbyActivation.RegisterPortable(enabled);
-        await SaveCollectionAsync(_collection with { ShowLobbyModList = enabled });
-        Status = "Apply your profile again to update Steam lobby reporting.";
+        LobbyActivation.RegisterPortable(publish || lookup);
+        await SaveCollectionAsync(_collection with { ShowLobbyModList = publish, LookupLobbyMods = lookup });
+        Status = "Apply your profile again to update Steam lobby settings.";
     });
 
     public Task SelectProfileAsync(Guid profileId) => RunAsync(async () =>
@@ -348,8 +349,8 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         {
             var snapshot = await RefreshApprovalCategoriesAsync(CurrentProfile);
             Status = "Building and validating the mod PAK…";
-            if (ShowLobbyModList) LobbyActivation.RegisterPortable(true);
-            var builder = new DrgPackageBuilder { ShowLobbyModList = ShowLobbyModList };
+            if (ShowLobbyModList || LookupLobbyMods) LobbyActivation.RegisterPortable(true);
+            var builder = new DrgPackageBuilder { ShowLobbyModList = ShowLobbyModList, LookupLobbyMods = LookupLobbyMods };
             var result = await Task.Run(() => builder.Build(installation.GamePakPath, snapshot, archive));
             Status = "Applying the verified PAK…";
             await _deployment.ApplyAsync(installation, archive, result.VerifiedOnly, DisableBuiltInModding);
@@ -762,6 +763,7 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         Notify(nameof(ActiveProfileName));
         Notify(nameof(DisableBuiltInModding));
         Notify(nameof(ShowLobbyModList));
+        Notify(nameof(LookupLobbyMods));
         Notify(nameof(AppliedProfileName));
     }
 

@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Molly.Core.Integration;
+using Molly.Core.ModIo;
 using Molly.Core.Profiles;
 
 namespace Molly.Core.Steam;
@@ -25,22 +26,23 @@ public static class SteamModListReporter
 
     // Steam tracks the caller until its process exits, even after SteamAPI_Shutdown.
     // Run only in the headless protocol activation, never in the manager window.
-    public static async Task RunForActivationAsync(string? uri, string dataDirectory, CancellationToken cancellationToken = default)
+    public static async Task RunForActivationAsync(string? uri, string dataDirectory, CancellationToken cancellationToken = default,
+        ModIoClientFactory? clients = null)
     {
         if (!IsLobbyActivation(uri) || !OperatingSystem.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64)
             return;
         cancellationToken.ThrowIfCancellationRequested();
         try
         {
-            var path = await new ProfileStore(dataDirectory).ReadLobbyGamePakAsync(cancellationToken).ConfigureAwait(false);
-            if (path is null) return;
+            var options = await new ProfileStore(dataDirectory).ReadLobbyOptionsAsync(cancellationToken).ConfigureAwait(false);
+            if (options?.AppliedProfile?.GamePakPath is not { } path) return;
             var installation = SteamInstallation.FromPakPath(path);
             using var game = installation.OpenRunningGame();
             if (game is null) return;
             using var session = TryClaimSession(game.Id);
             if (session is null) return;
             var deployment = new ModDeployment(dataDirectory);
-            await RunUntilExitAsync(game, token => PublishAsync(installation, deployment, token), cancellationToken)
+            await RunUntilExitAsync(game, token => RunSessionAsync(installation, deployment, options, clients, token), cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or
@@ -75,11 +77,21 @@ public static class SteamModListReporter
         catch (TimeoutException) when (!reporting.IsCompleted) { }
     }
 
-    private static async Task PublishAsync(SteamInstallation installation, ModDeployment deployment, CancellationToken token)
+    private static async Task RunSessionAsync(SteamInstallation installation, ModDeployment deployment,
+        ModProfileCollection options, ModIoClientFactory? clients, CancellationToken token)
     {
-        if (FindSteamLibrary(installation) is not { } library ||
-            ReadAppliedPayload(installation, deployment, token) is not { } payload) return;
+        var (manifest, tagged) = ReadAppliedManifest(installation, deployment, token);
+        if (manifest is null) return;
+        var lookup = options.LookupLobbyMods && manifest.LookupLobbyMods && clients is not null
+            ? LobbyModLookup.RunAsync(installation, clients, token) : Task.CompletedTask;
+        var publish = options.ShowLobbyModList && tagged && manifest.PublishLobbyMods &&
+            BuildPayload(manifest.Mods) is { } payload && FindSteamLibrary(installation) is { } library
+            ? PublishAsync(library, payload, token) : Task.CompletedTask;
+        await Task.WhenAll(lookup, publish).ConfigureAwait(false);
+    }
 
+    private static async Task PublishAsync(string library, string payload, CancellationToken token)
+    {
         SteamLobbyClient? client = null;
         try
         {
@@ -97,13 +109,19 @@ public static class SteamModListReporter
     internal static string? ReadAppliedPayload(SteamInstallation installation, ModDeployment deployment,
         CancellationToken cancellationToken = default)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        if (deployment.GetAppliedLobbyTag(installation) is not true) return null;
+        var (manifest, tagged) = ReadAppliedManifest(installation, deployment, cancellationToken);
+        return tagged && manifest is { PublishLobbyMods: true } ? BuildPayload(manifest.Mods) : null;
+    }
 
+    private static (BundleManifest? Manifest, bool Tagged) ReadAppliedManifest(SteamInstallation installation,
+        ModDeployment deployment, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (deployment.GetAppliedLobbyTag(installation) is not bool tagged) return default;
         using var archive = ModArchive.Open(Path.Combine(installation.PackageDirectory, DrgPackageBuilder.OutputFileName), cancellationToken);
-        if (!DrgLobbyStartupPatch.IsInstalled(archive)) return null;
+        if (!DrgLobbyStartupPatch.IsInstalled(archive)) return default;
         var manifest = JsonSerializer.Deserialize(archive.Read(DrgPackageBuilder.ManifestPath), BundleJsonContext.Default.BundleManifest);
-        return manifest is not null ? BuildPayload(manifest.Mods) : null;
+        return (manifest, tagged);
     }
 
     internal static string? BuildPayload(IEnumerable<BundleMod> mods) =>
