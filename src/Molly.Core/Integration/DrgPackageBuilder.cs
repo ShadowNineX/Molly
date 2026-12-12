@@ -14,7 +14,7 @@ namespace Molly.Core.Integration;
 public sealed class DrgPackageBuilder
 {
     public bool ShowLobbyModList { get; init; }
-    public IReadOnlyDictionary<long, string>? LobbyModNames { get; init; }
+    public bool LookupLobbyMods { get; init; }
 
     public const string OutputFileName = "mods_P.pak";
     internal const string ManifestPath = "Molly/Manifest.json";
@@ -126,10 +126,12 @@ public sealed class DrgPackageBuilder
         bool verifiedOnly = mods.All(mod => mod is
             { ModIoId: > 0, ModIoFileId: > 0, ApprovalCategory: ModIoApprovalCategory.Verified });
         (byte[] Header, byte[] Exports)? lobbyName = verifiedOnly ? null : PatchLobbyName(stock, files);
-        var lobbyStartup = ShowLobbyModList && !verifiedOnly && mods.Any(mod => mod.ModIoId is > 0)
+        var tooltip = TryBuildTooltip(stock, files, warnings);
+        bool lookup = LookupLobbyMods && tooltip is not null;
+        bool publish = ShowLobbyModList && !verifiedOnly && mods.Any(mod => mod.ModIoId is > 0);
+        var lobbyStartup = publish || lookup
             ? TryBuildLobbyStartup(stock, files, warnings) : null;
         var profileScreen = TryBuildProfileScreen(stock, files, profileName, mods, warnings);
-        var tooltip = TryBuildTooltip(stock, files, mods, warnings);
 
         var expectedPaths = new HashSet<string>(files.Keys, StringComparer.OrdinalIgnoreCase)
         {
@@ -193,7 +195,8 @@ public sealed class DrgPackageBuilder
                     expectedPaths.Add(DrgLobbyNamePatch.ExportsPath);
                 }
                 writer.WriteFile(RegistryPath, registry.Build());
-                var manifest = new BundleManifest(profileName, mods.Select(mod => new BundleMod(mod.Name, mod.Version, mod.ModIoId)).ToArray());
+                var manifest = new BundleManifest(profileName, mods.Select(mod => new BundleMod(mod.Name, mod.Version, mod.ModIoId)).ToArray(),
+                    lookup && lobbyStartup is not null, publish && lobbyStartup is not null);
                 writer.WriteFile(ManifestPath, JsonSerializer.SerializeToUtf8Bytes(manifest, BundleJsonContext.Default.BundleManifest));
                 writer.WriteIndex();
             }
@@ -290,7 +293,7 @@ public sealed class DrgPackageBuilder
     }
 
     private (byte[] Header, byte[] Exports)? TryBuildTooltip(ModArchive stock,
-        Dictionary<string, ModArchive> files, ProfileMod[] mods, List<string> warnings)
+        Dictionary<string, ModArchive> files, List<string> warnings)
     {
         if (files.ContainsKey(DrgLobbyTooltipPatch.HeaderPath) || files.ContainsKey(DrgLobbyTooltipPatch.ExportsPath))
         {
@@ -298,15 +301,10 @@ public sealed class DrgPackageBuilder
             return null;
         }
 
-        var names = new Dictionary<long, string>();
-        foreach (var mod in mods)
-            if (mod.ModIoId is > 0) names.TryAdd(mod.ModIoId.Value, mod.Name);
-        if (LobbyModNames is not null)
-            foreach (var pair in LobbyModNames) names.TryAdd(pair.Key, pair.Value);
-        try { return DrgLobbyTooltipPatch.Apply(stock, names); }
+        try { return DrgLobbyTooltipPatch.Apply(stock, LookupLobbyMods); }
         catch (Exception exception) when (exception is not OutOfMemoryException and not OperationCanceledException)
         {
-            warnings.Add("Offline lobby mod names are unavailable for this version of DRG.");
+            warnings.Add("Lobby tooltips are unavailable for this version of DRG.");
             return null;
         }
     }
@@ -392,7 +390,7 @@ public sealed record PackageBuildResult(int ModCount, int FileCount, int Bluepri
     public bool VerifiedOnly { get; init; }
 }
 
-internal sealed record BundleManifest(string Profile, BundleMod[] Mods);
+internal sealed record BundleManifest(string Profile, BundleMod[] Mods, bool LookupLobbyMods = false, bool PublishLobbyMods = true);
 internal sealed record BundleMod(string Name, string? Version, long? ModIoId);
 
 [JsonSerializable(typeof(BundleManifest))]

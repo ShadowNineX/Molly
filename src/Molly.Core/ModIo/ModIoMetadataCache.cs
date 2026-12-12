@@ -12,33 +12,6 @@ internal sealed class ModIoMetadataCache(TimeProvider clock)
     private readonly object _sync = new();
     private readonly OrderedDictionary<(string Scope, string Path), Entry> _entries = [];
     private readonly Dictionary<(string Scope, string Path), Pending> _pending = [];
-    private readonly OrderedDictionary<(string Scope, long Id), string> _lobbyNames = [];
-    private readonly OrderedDictionary<(string Scope, long Id), string> _exactNames = [];
-
-    internal void RememberExactNames(string scope, IReadOnlyList<ModIoMod> mods)
-    {
-        lock (_sync)
-            foreach (var mod in mods) RememberName(_exactNames, scope, mod, LobbyNameIndex.ExactLimit);
-    }
-
-    internal IReadOnlyDictionary<long, string> LobbyNames(string scope, bool exactOnly = false)
-    {
-        lock (_sync)
-        {
-            var names = exactOnly ? _exactNames : _lobbyNames;
-            return names.Reverse().Where(p => p.Key.Scope == scope).ToDictionary(p => p.Key.Id, p => p.Value);
-        }
-    }
-
-    private static void RememberName(OrderedDictionary<(string Scope, long Id), string> names,
-        string scope, ModIoMod mod, int limit)
-    {
-        if (mod.Id <= 0 || mod.Name.Length is 0 or > 256) return;
-        var key = (scope, mod.Id);
-        names.Remove(key);
-        names.Add(key, mod.Name);
-        if (names.Count > limit) names.RemoveAt(0);
-    }
 
     // Different catalog queries, batch checks and details can all describe the same mod.
     public long BeginRead() => Interlocked.Increment(ref _sequence);
@@ -108,7 +81,6 @@ internal sealed class ModIoMetadataCache(TimeProvider clock)
     private void Store((string Scope, string Path) key, object value, long sequence)
     {
         if (_entries.TryGetValue(key, out var old) && old.Sequence > sequence) return;
-        if (value is ModIoMod mod) RememberName(_lobbyNames, key.Scope, mod, 1024);
         if (_pending.TryGetValue(key, out var active) && active.Sequence <= sequence)
             _pending.Remove(key);
         if (_entries.Remove(key, out old)) _characters -= old.Characters;

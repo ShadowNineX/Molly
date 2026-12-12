@@ -68,23 +68,14 @@ public sealed partial class MainPageViewModel
         Notify(nameof(ProfileMods));
     }
 
-    private async Task<ModIoClient?> TryOpenMetadataClientAsync()
-    {
-        try { return await _modIo.TryOpenAsync(); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
-        {
-            // Required downloads already succeeded. An unreadable credential shouldn't block local archives.
-            return null;
-        }
-    }
-
-    private async Task<ModProfile> RefreshApprovalCategoriesAsync(ModProfile profile, ModIoClient? client)
+    private async Task<ModProfile> RefreshApprovalCategoriesAsync(ModProfile profile)
     {
         var enabled = profile.Mods.Where(mod => mod.Enabled).ToArray();
-        if (client is null || enabled.Length == 0 ||
-            enabled.Any(mod => mod is not { ModIoId: > 0, ModIoFileId: > 0 })) return profile;
+        if (enabled.Length == 0 || enabled.Any(mod => mod is not { ModIoId: > 0, ModIoFileId: > 0 }) ||
+            (!HasApiKey && !HasOAuthToken)) return profile;
 
         Status = "Checking mod.io approval categories…";
+        using var client = await OpenModIoClientAsync();
         var categories = new Dictionary<long, ModIoApprovalCategory?>();
         var ids = enabled.OrderBy(mod => mod.ApprovalCategory is null or ModIoApprovalCategory.Verified)
             .Select(mod => mod.ModIoId!.Value).Distinct().ToArray();

@@ -9,14 +9,11 @@ namespace Molly.Smoke;
 
 internal static class SteamTooltipAssetProbe
 {
-    public static void VerifyFallback(ModArchive output)
+    public static void VerifyFallback(ModArchive output, bool live = false)
     {
         var entry = CookedPackage.Read(output.Read(DrgLobbyTooltipPatch.HeaderPath), output.Read(DrgLobbyTooltipPatch.ExportsPath));
         var code = Expressions(entry, "SetMetaData");
-        var lookup = code.OfType<EX_SwitchValue>().Single(s =>
-            s.IndexTerm is EX_InstanceVariable { Variable.New.Path: [var field] } && field.ToString() == "Name");
-        if (lookup.Cases is not [ { CaseIndexValueTerm: EX_StringConst { Value: "42" },
-                CaseTerm: EX_StringConst { Value: "First" } }, .. ] ||
+        if (code.OfType<EX_SwitchValue>().Any(s => s.IndexTerm is EX_InstanceVariable) ||
             !Calls(entry, code, "Conv_StringToText") || !Calls(entry, code, "Left") ||
             code.OfType<EX_StringConst>().Any(c => c.Value == "Error"))
             throw new InvalidDataException("Lobby tooltip labels or fallback are invalid.");
@@ -26,11 +23,26 @@ internal static class SteamTooltipAssetProbe
         var positions = new Dictionary<KismetExpression, uint>(ReferenceEqualityComparer.Instance);
         foreach (var instruction in script)
             instruction.Visit(entry, ref offset, (expression, position) => positions[expression] = position);
-        if (lookup.EndGotoOffset != positions[lookup] + lookup.GetSize(entry) ||
-            !lookup.Cases.All(c => c.NextOffset == positions[c.CaseTerm] + c.CaseTerm.GetSize(entry)) ||
-            script.OfType<EX_Jump>().Single().CodeOffset != positions[script[^2]] ||
-            script.OfType<EX_JumpIfNot>().Single().CodeOffset != positions[script[^4]])
+        if (script.OfType<EX_Jump>().Single().CodeOffset != positions[script[^2]] ||
+            script.OfType<EX_JumpIfNot>().Single().CodeOffset != positions[script[Array.IndexOf(script, script.OfType<EX_Jump>().Single()) + 1]])
             throw new InvalidDataException("Invalid jump in the cooked tooltip.");
+
+        var resolver = entry.Exports.OfType<FunctionExport>().SingleOrDefault(f => f.ObjectName.ToString() == DrgLobbyLookup.Callback);
+        if (live != (resolver is not null)) throw new InvalidDataException("Unexpected lookup mode.");
+        if (resolver is null) return;
+        var body = Expressions(entry, DrgLobbyLookup.Callback);
+        foreach (var call in new[] { "DoesSaveGameExist", "SaveGameToSlot", "LoadGameFromSlot", "K2_SetTimer", "Conv_StringToInt", "SetText" })
+            if (!Calls(entry, body, call)) throw new InvalidDataException($"Missing tooltip call {call}.");
+        var boundaries = new HashSet<uint>();
+        offset = 0;
+        foreach (var expression in resolver.ScriptBytecode)
+        {
+            boundaries.Add(offset);
+            offset += expression.GetSize(entry);
+        }
+        if (body.OfType<EX_Jump>().Any(j => !boundaries.Contains(j.CodeOffset)) ||
+            body.OfType<EX_JumpIfNot>().Any(j => !boundaries.Contains(j.CodeOffset)))
+            throw new InvalidDataException("Invalid callback jump.");
     }
 
     public static void Verify(ModArchive stock)

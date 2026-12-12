@@ -80,6 +80,13 @@ using (var verifiedPak = ModArchive.Open(verifiedPath))
 }
 
 var noHelperPath = Path.Combine(work, "without-helper.pak");
+var lookupPath = Path.Combine(work, "lookup-only.pak");
+new DrgPackageBuilder { LookupLobbyMods = true }.Build(stockPath, verifiedProfile, lookupPath);
+using (var lookupOnly = ModArchive.Open(lookupPath))
+{
+    Molly.Smoke.SteamTooltipAssetProbe.VerifyFallback(lookupOnly, live: true);
+    Require(DrgLobbyStartupPatch.IsInstalled(lookupOnly), "Missing tooltip helper.");
+}
 new DrgPackageBuilder().Build(stockPath, profile, noHelperPath);
 using (var withoutHelper = ModArchive.Open(noHelperPath))
 {

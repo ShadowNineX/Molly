@@ -1,4 +1,3 @@
-using System.Globalization;
 using UAssetAPI;
 using UAssetAPI.ExportTypes;
 using UAssetAPI.Kismet.Bytecode;
@@ -15,7 +14,7 @@ internal static class DrgLobbyTooltipPatch
     internal const string HeaderPath = Package + CookedPackage.AssetExtension;
     internal const string ExportsPath = Package + CookedPackage.ExportsExtension;
 
-    internal static (byte[] Header, byte[] Exports) Apply(ModArchive stock, IReadOnlyDictionary<long, string> names)
+    internal static (byte[] Header, byte[] Exports) Apply(ModArchive stock, bool live)
     {
         var asset = CookedPackage.Read(stock.Read(HeaderPath), stock.Read(ExportsPath));
         var function = asset.Exports.OfType<FunctionExport>().Single(f => f.ObjectName.ToString() == "SetMetaData");
@@ -60,35 +59,12 @@ internal static class DrgLobbyTooltipPatch
                 Parameters = [fallback, Literal(marker), Literal(" | "), new EX_ByteConst { Value = 1 }]
             };
 
-        var lookup = new EX_SwitchValue
-        {
-            IndexTerm = announced,
-            Cases = names.Where(pair => pair.Key > 0 && !string.IsNullOrWhiteSpace(pair.Value))
-                .Take(3072).OrderBy(pair => pair.Key)
-                .Select(pair => new FKismetSwitchCase(Literal(pair.Key.ToString(CultureInfo.InvariantCulture)),
-                    0, Literal(CleanName(pair.Value)))).ToArray(),
-            DefaultTerm = fallback
-        };
-
-        setter.Parameters[0] = new EX_CallMath { StackNode = toText, Parameters = [lookup] };
+        setter.Parameters[0] = new EX_CallMath { StackNode = toText, Parameters = [fallback] };
         label.Offset = setter.GetSize(asset);
-        uint cursor = start;
-        label.Visit(asset, ref cursor, (expression, position) =>
-        {
-            if (!ReferenceEquals(expression, lookup)) return;
-            // UE4 switch targets are absolute script offsets, including the opcode, case count and end address.
-            uint next = checked(position + 1 + sizeof(ushort) + sizeof(uint) + lookup.IndexTerm.GetSize(asset));
-            for (int i = 0; i < lookup.Cases.Length; i++)
-            {
-                var item = lookup.Cases[i];
-                next = checked(next + item.CaseIndexValueTerm.GetSize(asset) + sizeof(uint) + item.CaseTerm.GetSize(asset));
-                lookup.Cases[i] = new FKismetSwitchCase(item.CaseIndexValueTerm, next, item.CaseTerm);
-            }
-            lookup.EndGotoOffset = checked(next + lookup.DefaultTerm.GetSize(asset));
-        });
-        if (lookup.EndGotoOffset == 0) throw Unsupported();
-        done.CodeOffset = checked(cursor + clearApproval.GetSize(asset));
-        function.ScriptBytecode = [.. prefix, label, clearApproval, exit, end];
+        KismetExpression[] resolve = live ? DrgLobbyLookup.Add(asset, function, owner, announced, label, setter, toText) : [];
+        KismetExpression[] display = [label, clearApproval, .. resolve];
+        done.CodeOffset = checked(start + Size(display));
+        function.ScriptBytecode = [.. prefix, .. display, exit, end];
         asset.Write(out var header, out var exports);
         using (header)
         using (exports)
@@ -101,15 +77,12 @@ internal static class DrgLobbyTooltipPatch
             instructions.Aggregate(0u, (offset, e) => checked(offset + e.GetSize(asset)));
     }
 
-    private static KismetExpression Literal(string value)
+    internal static KismetExpression Literal(string value)
     {
         KismetExpression expression = value.All(char.IsAscii) ? new EX_StringConst() : new EX_UnicodeStringConst();
         expression.SetObject(value);
         return expression;
     }
-
-    internal static string CleanName(string name) =>
-        new string(name.Where(c => !char.IsControl(c) && !char.IsSurrogate(c)).Take(96).ToArray()).Trim();
 
     private static InvalidDataException Unsupported() => new("DRG uses an unsupported lobby tooltip layout.");
 }

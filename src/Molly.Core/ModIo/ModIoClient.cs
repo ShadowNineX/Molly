@@ -120,11 +120,9 @@ public sealed partial class ModIoClient : IDisposable
         else request = request.With("_q", term);
         request = request.With("_sort", sortField).With("tags-in", categoryTag);
 
-        var result = await _limits.Metadata.GetAsync(_cacheScope, request.Path,
+        return await _limits.Metadata.GetAsync(_cacheScope, request.Path,
             token => ReadCatalogPageAsync(request, offset, catalogPageSize, ids, token), cancellationToken, refresh)
             .ConfigureAwait(false);
-        if (ids is not null) _limits.Metadata.RememberExactNames(_cacheScope, result.Mods);
-        return result;
     }
 
     private async Task<ModIoCatalogPage> ReadCatalogPageAsync(ModIoQuery request, int offset, int catalogPageSize,
