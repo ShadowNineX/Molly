@@ -5,7 +5,7 @@ using Molly.Core.ModIo;
 
 namespace Molly.Core.Tests.ModIo;
 
-public sealed class ModIoDownloadRecoveryTests
+public sealed partial class ModIoDownloadRecoveryTests
 {
     private static readonly byte[] GoodDownload = [19, 43, 61, 89];
     private static readonly ModIoCredential Credential = new(ModIoCredentialKind.ApiKey, "test-fixture");
@@ -51,18 +51,25 @@ public sealed class ModIoDownloadRecoveryTests
     {
         var clock = new ManualClock();
         var limits = new ModIoRequestLimiter(clock);
+        var interval = TimeSpan.FromMinutes(1) / requestLimit;
         for (int request = 0; request < requestLimit; request++)
         {
-            Assert.True(limits.TryStart(isApi: true, oauth, out _));
+            if (request >= 6)
+            {
+                Assert.False(limits.TryStart(ModIoEndpoint.Mod, oauth, out var pace));
+                Assert.Equal(interval, pace);
+                clock.Advance(pace);
+            }
+            Assert.True(limits.TryStart(ModIoEndpoint.Mods, oauth, out _));
         }
 
-        clock.Advance(TimeSpan.FromSeconds(59));
-        Assert.False(limits.TryStart(isApi: true, oauth, out var remaining));
-        Assert.Equal(TimeSpan.FromSeconds(1), remaining);
-        Assert.True(limits.TryStart(isApi: false, oauth, out _));
+        Assert.False(limits.TryStart(ModIoEndpoint.Mod, oauth, out var remaining));
+        Assert.Equal(6 * interval, remaining);
+        Assert.True(limits.TryStart(ModIoEndpoint.Media, oauth, out _));
+        Assert.True(limits.TryStart(ModIoEndpoint.Mods, !oauth, out _));
 
         clock.Advance(remaining);
-        Assert.True(limits.TryStart(isApi: true, oauth, out _));
+        Assert.True(limits.TryStart(ModIoEndpoint.Mods, oauth, out _));
     }
 
     [Fact]

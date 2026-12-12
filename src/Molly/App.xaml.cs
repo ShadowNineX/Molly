@@ -1,15 +1,9 @@
-using Windows.ApplicationModel;
-using Windows.ApplicationModel.Activation;
-using Windows.Foundation;
-using Windows.Foundation.Collections;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Controls.Primitives;
-using Microsoft.UI.Xaml.Data;
-using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Navigation;
-using Microsoft.UI.Xaml.Shapes;
+using Molly.Core;
+using Molly.Core.ModIo;
+using Molly.Core.Profiles;
+using Molly.Core.Steam;
+using Molly.Core.Updates;
 using Molly.Presentation;
 
 // To learn more about WinUI, the WinUI project structure,
@@ -41,8 +35,26 @@ public partial class App : Application
     {
         if (await PortableUpdateWorker.TryHandleLaunchAsync()) return;
 
-        MainWindow = new MainWindow();
+        MainWindow = CreateMainWindow();
         MainWindow.Activate();
         PortableUpdateWorker.ReportReady();
+    }
+
+    private static MainWindow CreateMainWindow()
+    {
+        var directory = MainPageViewModel.DataDirectory;
+        var credentials = new CredentialStore(Path.Combine(directory, "Credentials"));
+        var modIo = new ModIoClientFactory(credentials.ReadAsync);
+        var model = new MainPageViewModel(credentials, modIo, new ProfileStore(directory), new ModDeployment(directory));
+
+        var github = new HttpClient(ApiTransport.CreateHandler()) { Timeout = TimeSpan.FromSeconds(30) };
+        var installer = new AppUpdateInstaller(new GitHubAppUpdates(github));
+        var window = new MainWindow(new MainPage(model, installer));
+        window.Closed += (_, _) =>
+        {
+            modIo.Dispose();
+            github.Dispose();
+        };
+        return window;
     }
 }

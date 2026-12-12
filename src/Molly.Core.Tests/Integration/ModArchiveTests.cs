@@ -1,6 +1,8 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Security.Cryptography;
+using CUE4Parse.UE4.Pak;
+using CUE4Parse.UE4.Versions;
 using Molly.Core.Integration;
 using Molly.Core.ModIo;
 using UAssetAPI;
@@ -14,6 +16,27 @@ public sealed class ModArchiveTests : IDisposable
     private static readonly byte[] HeaderBytes = [43, 61, 89];
     private static readonly byte[] ExportBytes = [17, 26, 31, 99];
     private readonly DirectoryInfo _work = Directory.CreateTempSubdirectory("molly-archive-tests-");
+
+    [Fact]
+    public void UnicodeDirectoriesAndFilenamesMatchTheIndependentPakIndex()
+    {
+        const string entry = "FSD/Content/Fixture/护盾素材/Glöd-暗.uasset";
+        var path = Path.Combine(_work.FullName, "unicode.pak");
+        using (var stream = File.Create(path))
+        using (var builder = NativePakSupport.CreateBuilder())
+        using (var writer = builder.Writer(stream, PakVersion.V11))
+        {
+            writer.WriteFile(entry, HeaderBytes);
+            writer.WriteIndex();
+        }
+
+        using var archive = ModArchive.Open(path, TestContext.Current.CancellationToken);
+        Assert.Equal(entry, Assert.Single(archive.Paths));
+        Assert.Equal(HeaderBytes, archive.Read(entry));
+        using var verifier = new PakFileReader(path, new VersionContainer(EGame.GAME_UE4_27));
+        verifier.Mount(StringComparer.OrdinalIgnoreCase);
+        Assert.Equal(entry, Assert.Single(verifier.Files.Keys).TrimStart('/'));
+    }
 
     [Theory]
     [InlineData(false)]

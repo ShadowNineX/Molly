@@ -224,7 +224,7 @@
                         </ListView.Resources>
                         <ListView.ItemTemplate>
                             <DataTemplate x:DataType="presentation:ProfileModRow">
-                                <Grid Padding="10,6" Background="Transparent" ColumnSpacing="10" ContextRequested="ShowModContextMenu">
+                                <Grid Padding="16,6,10,6" Background="Transparent" ColumnSpacing="10" ContextRequested="ShowModContextMenu">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />

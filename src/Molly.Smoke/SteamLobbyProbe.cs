@@ -98,7 +98,8 @@ internal static class SteamLobbyProbe
             return 0;
         }
 
-        using var modIo = OpenModIo();
+        using var clients = new ModIoClientFactory(ReadCredentialAsync);
+        using var modIo = await clients.TryOpenAsync();
         Console.WriteLine("Tooltip preview for a client without these mods");
         foreach (var mod in preview.Mods)
         {
@@ -123,23 +124,19 @@ internal static class SteamLobbyProbe
         return 0;
     }
 
-    private static ModIoClient? OpenModIo()
+    private static Task<ModIoCredential?> ReadCredentialAsync(ModIoCredentialKind kind)
     {
+        var value = Environment.GetEnvironmentVariable(kind == ModIoCredentialKind.ApiKey
+            ? "MOLLY_MODIO_API_KEY" : "MOLLY_MODIO_OAUTH_TOKEN");
         try
         {
-            var key = Environment.GetEnvironmentVariable("MOLLY_MODIO_API_KEY");
-            if (!string.IsNullOrWhiteSpace(key))
-                return new ModIoClient(new ModIoCredential(ModIoCredentialKind.ApiKey, key));
-
-            var token = Environment.GetEnvironmentVariable("MOLLY_MODIO_OAUTH_TOKEN");
-            if (!string.IsNullOrWhiteSpace(token))
-                return new ModIoClient(new ModIoCredential(ModIoCredentialKind.OAuthToken, token));
+            return Task.FromResult(string.IsNullOrWhiteSpace(value) ? null : new ModIoCredential(kind, value));
         }
         catch (ArgumentException)
         {
-            Console.Error.WriteLine("The mod.io credential is invalid. The preview will use mod IDs.");
+            Console.Error.WriteLine("Ignoring an invalid mod.io credential.");
+            return Task.FromResult<ModIoCredential?>(null);
         }
-        return null;
     }
 
     private static int Error(string message, int exitCode = 1)

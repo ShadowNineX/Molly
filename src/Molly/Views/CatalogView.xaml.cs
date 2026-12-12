@@ -91,9 +91,17 @@ public sealed partial class CatalogView : UserControl
         _busy = busy;
 
         var entries = _liveEntries;
-        Guid profileId = _owner.ViewModel.ActiveProfileId;
-        foreach (var entry in entries)
-            entry.UpdateDownloadAction(_downloadRetries.ContainsKey((profileId, entry.Remote.Id)));
+        if (Visibility == Visibility.Visible)
+        {
+            var model = _owner.ViewModel;
+            foreach (var entry in entries)
+            {
+                var key = (model.ActiveProfileId, entry.Remote.Id);
+                bool inProfile = model.IsInActiveProfile(entry.Remote.Id);
+                if (inProfile) _downloadRetries.Remove(key);
+                entry.UpdateDownloadAction(inProfile, !inProfile && _downloadRetries.ContainsKey(key));
+            }
+        }
 
         var searching = _catalogRequest is not null;
         var needsKey = !hasCredentials || _catalogAuthRejected;
@@ -265,6 +273,8 @@ public sealed partial class CatalogView : UserControl
 
     private async void LoadNextPage()
     {
+        // A newly populated grid can still report the empty list's scroll extent.
+        if (_catalogScroller is { ScrollableHeight: 0 } && _liveEntries.Count > 0) CatalogList.UpdateLayout();
         _paginationQueued = false;
         if (CanLoadNextPage()) await SearchAsync(loadMore: true);
     }
@@ -375,7 +385,7 @@ public sealed partial class CatalogView : UserControl
             var progress = new Progress<TimeSpan>(wait =>
             {
                 if (!ReferenceEquals(_catalogRequest, request)) return;
-                _rateLimitMessage = $"mod.io request limit reached. Retrying in {Math.Ceiling(wait.TotalSeconds):N0} s…";
+                _rateLimitMessage = MainPageViewModel.RateLimitMessage(wait);
                 owner.RefreshControls();
             });
             var page = await owner.ViewModel.FetchCatalogPageAsync(query, sort, category, offset, request.Token, progress);
@@ -494,9 +504,10 @@ public sealed partial class CatalogView : UserControl
 
     private async Task DownloadEntryAsync(MainPageViewModel viewModel, CatalogEntry entry)
     {
+        if (viewModel.IsInActiveProfile(entry.Remote.Id)) return;
         var key = (viewModel.ActiveProfileId, entry.Remote.Id);
         _downloadRetries.TryGetValue(key, out var fileId);
-        await viewModel.DownloadCatalogModAsync(entry.Remote.Id, fileId, failedFileId => _downloadRetries[key] = failedFileId);
+        await viewModel.AddRemoteAsync(entry.Remote.Id, fileId, failedFileId => _downloadRetries[key] = failedFileId);
         _downloadRetries.Remove(key);
     }
 

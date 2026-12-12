@@ -17,9 +17,10 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
     internal static readonly string DataDirectory = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Molly");
     private static readonly string CacheDirectory = Path.Combine(DataDirectory, "Archives");
-    private readonly CredentialStore _credentials = new(Path.Combine(DataDirectory, "Credentials"));
-    private readonly ProfileStore _profiles = new(DataDirectory);
-    private readonly ModDeployment _deployment = new(DataDirectory);
+    private readonly CredentialStore _credentials;
+    private readonly ModIoClientFactory _modIo;
+    private readonly ProfileStore _profiles;
+    private readonly ModDeployment _deployment;
     private readonly ConcurrentDictionary<(long Mod, long File), byte> _failedDownloads = new();
     private int _downloadFailureVersion;
     private (SteamInstallation Installation, CancellationTokenSource Cancellation, Task Worker)? _lobbyReporting;
@@ -33,6 +34,15 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
     private string _status = "Loading profiles…";
     private bool _isBusy;
     private bool _cacheCleanupIncomplete;
+
+    internal MainPageViewModel(CredentialStore credentials, ModIoClientFactory modIo,
+        ProfileStore profiles, ModDeployment deployment)
+    {
+        _credentials = credentials;
+        _modIo = modIo;
+        _profiles = profiles;
+        _deployment = deployment;
+    }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -179,23 +189,28 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         await AddSelectionAsync(client, await client.ResolveAsync(url), savePendingDownload: true);
     });
 
-    public async Task<IReadOnlyList<ModIoFile>> GetRemoteFilesAsync(long modId)
-    {
-        using var client = await OpenModIoClientAsync();
-        return await client.GetFilesAsync(modId);
-    }
-
     public async Task<(ModIoMod Mod, IReadOnlyList<ModIoFile> Files)> GetRemoteVersionsAsync(long modId)
     {
         using var client = await OpenModIoClientAsync();
         return (await client.GetModAsync(modId), await client.GetFilesAsync(modId));
     }
 
-    public Task AddRemoteAsync(long modId, long? fileId = null) => RunAsync(async () =>
+    public Task AddRemoteAsync(long modId, long? fileId = null, Action<long?>? onFailure = null) => RunAsync(async () =>
     {
         using var client = await OpenModIoClientAsync();
         Status = "Resolving mod version…";
-        await AddSelectionAsync(client, await client.ResolveAsync(modId, fileId), savePendingDownload: true);
+        try
+        {
+            var selection = await client.ResolveAsync(modId, fileId);
+            fileId = selection.File.Id;
+            await AddSelectionAsync(client, selection, savePendingDownload: true,
+                onFailure: onFailure is null ? null : () => onFailure(selection.File.Id));
+        }
+        catch (ModIoException exception) when (exception.StatusCode == HttpStatusCode.TooManyRequests)
+        {
+            onFailure?.Invoke(fileId);
+            throw;
+        }
     });
 
     internal bool CanRetryModDownload(ProfileMod mod) =>
@@ -442,21 +457,17 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
     private SteamInstallation RequireInstallation() =>
         _installation ?? throw new InvalidOperationException("Choose a Steam installation first.");
 
+    internal static string RateLimitMessage(TimeSpan wait) =>
+        $"mod.io request limit reached. Retrying in {Math.Ceiling(wait.TotalSeconds):N0} s…";
+
     private async Task<ModIoClient> OpenModIoClientAsync(IProgress<TimeSpan>? rateLimitProgress = null)
     {
-        var oauth = await _credentials.ReadAsync(ModIoCredentialKind.OAuthToken);
-        var apiKey = await _credentials.ReadAsync(ModIoCredentialKind.ApiKey);
-        var client = (apiKey, oauth) switch
+        rateLimitProgress ??= new Progress<TimeSpan>(wait =>
         {
-            ({ } key, _) => new ModIoClient(key, oauth),
-            (null, { } token) => new ModIoClient(token),
-            _ => throw new InvalidOperationException("Add a mod.io OAuth token or API key in Settings first."),
-        };
-        client.RateLimitProgress = rateLimitProgress ?? new Progress<TimeSpan>(wait =>
-        {
-            if (IsBusy) Status = $"mod.io request limit reached. Retrying in {Math.Ceiling(wait.TotalSeconds):N0} s…";
+            if (IsBusy) Status = RateLimitMessage(wait);
         });
-        return client;
+        return await _modIo.TryOpenAsync(rateLimitProgress)
+            ?? throw new InvalidOperationException("Add a mod.io OAuth token or API key in Settings first.");
     }
 
     private async Task AddSelectionAsync(ModIoClient client, ModIoResolvedMod selection, bool savePendingDownload,
@@ -754,6 +765,7 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         if (!Profiles.SequenceEqual(options)) ReplaceItems(Profiles, options);
         if (profileChanged || !ProfileMods.SequenceEqual(collection.ActiveProfile.Mods))
         {
+            _profileModIds = collection.ActiveProfile.Mods.Select(mod => mod.ModIoId).OfType<long>().ToHashSet();
             ReplaceItems(ProfileMods, collection.ActiveProfile.Mods);
             Notify(nameof(ProfileMods));
         }

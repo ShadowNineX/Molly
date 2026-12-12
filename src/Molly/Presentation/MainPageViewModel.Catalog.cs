@@ -9,6 +9,9 @@ public sealed partial class MainPageViewModel
 {
     private readonly Dictionary<long, string?> _legacyModSummaries = [];
     private readonly SemaphoreSlim _profileArtwork = new(1, 1);
+    private HashSet<long> _profileModIds = [];
+
+    internal bool IsInActiveProfile(long modId) => _profileModIds.Contains(modId);
 
     internal string? GetProfileModSummary(ProfileMod mod) =>
         mod.Summary ?? (mod.ModIoId is long id ? _legacyModSummaries.GetValueOrDefault(id) : null);
@@ -25,11 +28,12 @@ public sealed partial class MainPageViewModel
         try
         {
             using var client = await OpenModIoClientAsync();
+            var lookup = client.CreateBatchLookup(pending.Select(mod => mod.ModIoId!.Value));
             foreach (var mod in pending)
             {
                 try
                 {
-                    var remote = await client.GetModAsync(mod.ModIoId!.Value);
+                    var remote = await lookup(mod.ModIoId!.Value, CancellationToken.None);
                     _legacyModSummaries[remote.Id] = remote.Summary;
                     // A late metadata response must not recreate artwork after a profile was deleted.
                     await _profileArtwork.WaitAsync();
@@ -41,6 +45,10 @@ public sealed partial class MainPageViewModel
                     {
                         _profileArtwork.Release();
                     }
+                }
+                catch (HttpRequestException exception) when (exception.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.TooManyRequests)
+                {
+                    break;
                 }
                 catch (Exception exception) when (exception is HttpRequestException or JsonException or TaskCanceledException)
                 {
@@ -65,12 +73,14 @@ public sealed partial class MainPageViewModel
         Status = "Checking mod.io approval categories…";
         using var client = await OpenModIoClientAsync();
         var categories = new Dictionary<long, ModIoApprovalCategory?>();
-        foreach (var id in enabled.OrderBy(mod => mod.ApprovalCategory is null or ModIoApprovalCategory.Verified)
-            .Select(mod => mod.ModIoId!.Value).Distinct())
+        var ids = enabled.OrderBy(mod => mod.ApprovalCategory is null or ModIoApprovalCategory.Verified)
+            .Select(mod => mod.ModIoId!.Value).Distinct().ToArray();
+        var lookup = client.CreateBatchLookup(ids);
+        foreach (var id in ids)
         {
             try
             {
-                categories[id] = (await client.GetModAsync(id)).ApprovalCategory;
+                categories[id] = (await lookup(id, CancellationToken.None)).ApprovalCategory;
             }
             catch (Exception exception) when (exception is HttpRequestException or JsonException or TaskCanceledException)
             {
@@ -87,23 +97,6 @@ public sealed partial class MainPageViewModel
         };
     }
 
-    internal Task DownloadCatalogModAsync(long modId, long? fileId, Action<long?> onFailure) => RunAsync(async () =>
-    {
-        using var client = await OpenModIoClientAsync();
-        Status = "Resolving mod version…";
-        try
-        {
-            var selection = await client.ResolveAsync(modId, fileId);
-            fileId = selection.File.Id;
-            await AddSelectionAsync(client, selection, savePendingDownload: true, onFailure: () => onFailure(selection.File.Id));
-        }
-        catch (ModIoException exception) when (exception.StatusCode == HttpStatusCode.TooManyRequests)
-        {
-            onFailure(fileId);
-            throw;
-        }
-    });
-
     public async Task<ModIoCatalogPage> FetchCatalogPageAsync(string query, ModIoCatalogSort sort,
         ModIoApprovalCategory category, int offset, CancellationToken cancellationToken,
         IProgress<TimeSpan>? rateLimitProgress = null)
@@ -115,8 +108,8 @@ public sealed partial class MainPageViewModel
     public async Task<ModIoCatalogPage> ConnectCatalogWithApiKeyAsync(string key, string query,
         ModIoCatalogSort sort, ModIoApprovalCategory category, CancellationToken cancellationToken)
     {
-        using var client = new ModIoClient(new ModIoCredential(ModIoCredentialKind.ApiKey, key));
-        var page = await client.BrowseAsync(query, sort, category, cancellationToken: cancellationToken);
+        using var client = _modIo.OpenWithApiKey(key);
+        var page = await client.BrowseAsync(query, sort, category, cancellationToken: cancellationToken, refresh: true);
         cancellationToken.ThrowIfCancellationRequested();
         await SaveCredentialAsync(ModIoCredentialKind.ApiKey, key, cancellationToken);
         return page;

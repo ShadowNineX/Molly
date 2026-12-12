@@ -5,18 +5,12 @@ using Molly.Core.Updates;
 
 namespace Molly.Presentation;
 
-internal sealed class AppUpdateInstaller
+internal sealed class AppUpdateInstaller(GitHubAppUpdates releases)
 {
-    private static readonly HttpClient HttpClient = new(new HttpClientHandler { AllowAutoRedirect = false })
-    {
-        Timeout = TimeSpan.FromSeconds(30),
-    };
-
     private static readonly Assembly AppAssembly = typeof(AppUpdateInstaller).Assembly;
     private static readonly Version? AppVersion = AppAssembly.GetName().Version;
     private static readonly string? Executable = FindPortableExecutable();
 
-    private readonly GitHubAppUpdates _releases = new(HttpClient);
     private readonly SemaphoreSlim _installation = new(1, 1);
     private bool _restartPending;
 
@@ -37,7 +31,7 @@ internal sealed class AppUpdateInstaller
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
-        return await _releases.CheckLatestAsync(version, ArchitectureName, timeout.Token);
+        return await releases.CheckLatestAsync(version, ArchitectureName, timeout.Token);
     }
 
     public async Task InstallAsync(
@@ -82,7 +76,7 @@ internal sealed class AppUpdateInstaller
             string path = Path.Combine(directory, PortableUpdateWorker.PackageFileName);
             await using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 128 * 1024, FileOptions.Asynchronous))
             {
-                await _releases.DownloadAsync(release, ArchitectureName, file, progress, timeout.Token);
+                await releases.DownloadAsync(release, ArchitectureName, file, progress, timeout.Token);
             }
 
             if (!MatchesMollyVersion(path, release.Version))

@@ -8,7 +8,7 @@ namespace Molly;
 
 public sealed partial class MainWindow : Window
 {
-    public MainWindow()
+    internal MainWindow(MainPage page)
     {
         InitializeComponent();
 
@@ -20,8 +20,8 @@ public sealed partial class MainWindow : Window
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
 
         RootFrame.Loaded += SizeForDisplay;
-        RootFrame.Navigate(typeof(MainPage));
-        var titleBar = ((MainPage)RootFrame.Content).WindowTitleBar;
+        RootFrame.Content = page;
+        var titleBar = page.WindowTitleBar;
         var titleBarIcon = Path.Combine(assetsDirectory, "Assets", "Square44x44Logo.scale-200.png");
         if (File.Exists(titleBarIcon))
         {

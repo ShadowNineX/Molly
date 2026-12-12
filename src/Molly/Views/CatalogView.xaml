@@ -251,6 +251,7 @@
                                         Padding="8,4"
                                         AutomationProperties.Name="{x:Bind DownloadLabel, Mode=OneWay}"
                                         Click="DownloadCatalogMod"
+                                        Visibility="{x:Bind DownloadVisibility, Mode=OneWay}"
                                         Style="{StaticResource MollyButtonStyle}"
                                         ToolTipService.ToolTip="{x:Bind DownloadTooltip, Mode=OneWay}">
                                         <StackPanel Orientation="Horizontal" Spacing="6">
@@ -258,6 +259,17 @@
                                             <TextBlock FontSize="12" Text="{x:Bind DownloadAction, Mode=OneWay}" />
                                         </StackPanel>
                                     </Button>
+                                    <StackPanel
+                                        Height="26"
+                                        Margin="0,3,0,0"
+                                        Orientation="Horizontal"
+                                        Spacing="6"
+                                        Visibility="{x:Bind InProfileVisibility, Mode=OneWay}">
+                                        <FontIcon FontSize="12" Foreground="{ThemeResource MollyAccentBrush}"
+                                            Glyph="&#xE73E;" AutomationProperties.AccessibilityView="Raw" />
+                                        <TextBlock FontSize="12" Text="In profile" VerticalAlignment="Center"
+                                            AutomationProperties.Name="{x:Bind InProfileLabel}" />
+                                    </StackPanel>
                                 </StackPanel>
                             </Grid>
                         </DataTemplate>

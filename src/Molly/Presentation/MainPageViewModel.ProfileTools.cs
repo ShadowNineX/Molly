@@ -48,7 +48,9 @@ public sealed partial class MainPageViewModel
         {
             using var client = await OpenModIoClientAsync();
             Status = "Checking this profile for mod updates…";
-            result = await ModIoUpdateReview.CheckAsync(CurrentProfile.Mods, client.GetModAsync);
+            var mods = CurrentProfile.Mods;
+            var ids = mods.Where(mod => mod is { ModIoId: > 0, ModIoFileId: > 0 }).Select(mod => mod.ModIoId!.Value);
+            result = await ModIoUpdateReview.CheckAsync(mods, client.CreateBatchLookup(ids));
             Status = result.Updates.Count == 0 ? "No mod updates found." : $"Found {result.Updates.Count} mod updates.";
         });
         return result;

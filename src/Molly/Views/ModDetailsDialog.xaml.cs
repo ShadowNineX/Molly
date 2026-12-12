@@ -15,12 +15,14 @@ public sealed partial class ModDetailsDialog : ContentDialog
     {
         InitializeComponent();
         Title = entry.Name;
-        PrimaryButtonText = entry.DownloadAction;
+        PrimaryButtonText = entry.CanDownload ? entry.DownloadAction : string.Empty;
         DescriptionText.Text = entry.Description;
 
-        if (!hasOAuthToken)
+        if (!entry.CanDownload || !hasOAuthToken)
         {
-            CredentialHint.Text = "Some files require a read-only OAuth token to download.";
+            CredentialHint.Text = entry.CanDownload
+                ? "Some files require a read-only OAuth token to download."
+                : "Already in this profile. Manage this mod on the Mods page.";
             CredentialHint.Visibility = Visibility.Visible;
         }
 

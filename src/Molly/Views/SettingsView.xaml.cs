@@ -11,7 +11,7 @@ namespace Molly.Views;
 
 public sealed partial class SettingsView : UserControl
 {
-    private readonly AppUpdateInstaller _installer = new();
+    private AppUpdateInstaller _installer = null!;
     private MainPage? _owner;
     private CancellationTokenSource? _activeCheck;
     private AppUpdateRelease? _pendingUpdate;
@@ -30,7 +30,11 @@ public sealed partial class SettingsView : UserControl
         InitializeComponent();
     }
 
-    internal void Initialize(MainPage owner) => _owner = owner;
+    internal void Initialize(MainPage owner, AppUpdateInstaller installer)
+    {
+        _owner = owner;
+        _installer = installer;
+    }
 
     internal void RefreshControls(bool busy)
     {

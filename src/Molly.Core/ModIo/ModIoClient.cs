@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 namespace Molly.Core.ModIo;
@@ -20,25 +22,14 @@ public sealed partial class ModIoClient : IDisposable
         [nameof(ModIoApprovalCategory.Approved)] = ModIoApprovalCategory.Approved,
         [nameof(ModIoApprovalCategory.Sandbox)] = ModIoApprovalCategory.Sandbox,
     };
-    private static readonly SocketsHttpHandler SharedHandler = new()
-    {
-        AllowAutoRedirect = false,
-        UseCookies = false,
-        PooledConnectionLifetime = TimeSpan.FromMinutes(5)
-    };
-    private static readonly ModIoRequestLimiter SharedLimits = new(TimeProvider.System);
 
     private readonly ModIoCredential _credential;
     private readonly ModIoCredential? _oauthFallback;
     private readonly HttpClient _http;
     private readonly ModIoRequestLimiter _limits;
+    private readonly string _cacheScope;
 
-    public IProgress<TimeSpan>? RateLimitProgress { get; set; }
-
-    public ModIoClient(ModIoCredential credential, ModIoCredential? oauthFallback = null)
-        : this(credential, oauthFallback, SharedHandler, SharedLimits)
-    {
-    }
+    internal IProgress<TimeSpan>? RateLimitProgress { get; init; }
 
     internal ModIoClient(ModIoCredential credential, ModIoCredential? oauthFallback, HttpMessageHandler handler,
         ModIoRequestLimiter? limits = null)
@@ -51,6 +42,7 @@ public sealed partial class ModIoClient : IDisposable
 
         _credential = credential;
         _oauthFallback = oauthFallback;
+        _cacheScope = credential.Kind + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(credential.Value)));
         _limits = limits ?? new(TimeProvider.System);
         _http = new HttpClient(handler, disposeHandler: false)
         {
@@ -83,7 +75,8 @@ public sealed partial class ModIoClient : IDisposable
         ModIoCatalogSort sort,
         ModIoApprovalCategory category,
         int offset = 0,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool refresh = false)
     {
         ArgumentNullException.ThrowIfNull(query);
         ArgumentOutOfRangeException.ThrowIfNegative(offset);
@@ -107,31 +100,29 @@ public sealed partial class ModIoClient : IDisposable
             _ => throw new ArgumentOutOfRangeException(nameof(category)),
         };
 
-        var relativeUrl = string.Create(CultureInfo.InvariantCulture,
-            $"games/{DeepRockGalacticGameId}/mods?_limit={catalogPageSize}&_offset={offset}");
-        if (term.Length > 0)
-        {
-            relativeUrl += "&_q=" + Uri.EscapeDataString(term);
-        }
+        var request = ModIoQuery.Mods.Page(catalogPageSize, offset)
+            .With("_q", term).With("_sort", sortField).With("tags-in", categoryTag);
 
-        if (sortField is not null)
-        {
-            relativeUrl += "&_sort=" + sortField;
-        }
+        if (refresh)
+            return await ReadCatalogPageAsync(request, offset, catalogPageSize, cancellationToken).ConfigureAwait(false);
 
-        if (categoryTag is not null)
-        {
-            relativeUrl += "&tags-in=" + categoryTag;
-        }
-
-        var page = await GetAsync<ModIoPage<ModIoModResponse>>(relativeUrl, _credential, cancellationToken)
+        return await _limits.Metadata.GetAsync(_cacheScope, request.Path,
+            token => ReadCatalogPageAsync(request, offset, catalogPageSize, token), cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    private async Task<ModIoCatalogPage> ReadCatalogPageAsync(ModIoQuery request, int offset, int catalogPageSize,
+        CancellationToken cancellationToken)
+    {
+        var page = await GetPageAsync<ModIoModResponse>(request, cancellationToken).ConfigureAwait(false);
         var rows = page.Data ?? [];
         // The API offsets count all returned rows, including any Molly cannot display.
         var nextPosition = (long)offset + rows.Length;
         var hasMore = rows.Length > 0 && nextPosition <= int.MaxValue &&
             (page.ResultTotal is int total ? nextPosition < total : rows.Length >= catalogPageSize);
-        return new ModIoCatalogPage(rows.Where(IsValidMod).Select(ToMod).ToArray(), hasMore ? (int)nextPosition : null);
+        var mods = rows.Where(IsValidMod).Select(ToMod).ToArray();
+        foreach (var mod in mods) _limits.Metadata.Remember(_cacheScope, ModPath(mod.Id), mod);
+        return new ModIoCatalogPage(Array.AsReadOnly(mods), hasMore ? (int)nextPosition : null);
     }
 
     public async Task<ModIoResolvedMod> ResolveAsync(string modUrl, CancellationToken cancellationToken = default)
@@ -142,10 +133,8 @@ public sealed partial class ModIoClient : IDisposable
             return await ResolveAsync(modId, link.FileId, cancellationToken).ConfigureAwait(false);
         }
 
-        var relativeUrl = string.Create(CultureInfo.InvariantCulture,
-            $"games/{DeepRockGalacticGameId}/mods?name_id={Uri.EscapeDataString(link.Slug)}&_limit=1");
-        var page = await GetAsync<ModIoPage<ModIoModResponse>>(relativeUrl, _credential, cancellationToken)
-            .ConfigureAwait(false);
+        var request = ModIoQuery.Mods.With("name_id", link.Slug).Page(1);
+        var page = await GetPageAsync<ModIoModResponse>(request, cancellationToken).ConfigureAwait(false);
         var mod = (page.Data ?? []).FirstOrDefault(candidate =>
             IsValidMod(candidate) && string.Equals(candidate.NameId, link.Slug, StringComparison.OrdinalIgnoreCase));
         if (mod is null)
@@ -153,7 +142,9 @@ public sealed partial class ModIoClient : IDisposable
             throw new ModIoException("This Deep Rock Galactic mod was not found on mod.io.", HttpStatusCode.NotFound);
         }
 
-        return await ResolveAsync(mod, null, cancellationToken).ConfigureAwait(false);
+        var result = ToMod(mod);
+        _limits.Metadata.Remember(_cacheScope, ModPath(result.Id), result);
+        return await ResolveAsync(result, null, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<ModIoResolvedMod> ResolveAsync(
@@ -167,17 +158,18 @@ public sealed partial class ModIoClient : IDisposable
             throw new ArgumentOutOfRangeException(nameof(fileId));
         }
 
-        var mod = await GetModResponseAsync(modId, cancellationToken).ConfigureAwait(false);
+        var mod = await GetModAsync(modId, cancellationToken).ConfigureAwait(false);
         return await ResolveAsync(mod, fileId, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<ModIoMod> GetModAsync(long modId, CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(modId);
-        return ToMod(await GetModResponseAsync(modId, cancellationToken).ConfigureAwait(false));
+        return await _limits.Metadata.GetAsync(_cacheScope, ModPath(modId),
+            token => ReadModAsync(modId, token), cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<ModIoModResponse> GetModResponseAsync(long modId, CancellationToken cancellationToken)
+    private async Task<ModIoMod> ReadModAsync(long modId, CancellationToken cancellationToken)
     {
         var mod = await GetAsync<ModIoModResponse>(ModPath(modId), _credential, cancellationToken)
             .ConfigureAwait(false);
@@ -186,15 +178,21 @@ public sealed partial class ModIoClient : IDisposable
             throw InvalidMetadata();
         }
 
-        return mod;
+        return ToMod(mod);
     }
 
     public async Task<IReadOnlyList<ModIoFile>> GetFilesAsync(long modId, CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(modId);
+        return await _limits.Metadata.GetAsync(_cacheScope, ModPath(modId) + "/files",
+            token => ReadFilesAsync(modId, token), cancellationToken).ConfigureAwait(false);
+    }
 
+    private async Task<IReadOnlyList<ModIoFile>> ReadFilesAsync(long modId, CancellationToken cancellationToken)
+    {
         var files = new List<ModIoFile>();
-        await foreach (var file in ReadPagesAsync<ModIoFileResponse>($"{ModPath(modId)}/files?_sort=-date_added", cancellationToken))
+        var request = new ModIoQuery(ModPath(modId) + "/files").With("_sort", "-date_added");
+        await foreach (var file in ReadPagesAsync<ModIoFileResponse>(request, cancellationToken))
         {
             if (file.Id > 0 && (file.ModId == 0 || file.ModId == modId) && IsWindowsFile(file))
             {
@@ -202,21 +200,27 @@ public sealed partial class ModIoClient : IDisposable
             }
         }
 
-        return files;
+        return files.AsReadOnly();
     }
 
     private async Task<ModIoResolvedMod> ResolveAsync(
-        ModIoModResponse mod,
+        ModIoMod mod,
         long? fileId,
         CancellationToken cancellationToken)
     {
-        var file = fileId is long selectedFileId
-            ? ToFile(await GetFileAsync(mod.Id, selectedFileId, _credential, cancellationToken).ConfigureAwait(false))
-            : await GetLatestWindowsFileAsync(mod, cancellationToken).ConfigureAwait(false);
+        // A complete embedded Windows file avoids a redundant metadata request.
+        // DownloadOnceAsync still obtains a fresh signed URL and validates the selected ID.
+        ModIoFile file;
+        if (mod.WindowsFile is { } embedded && (fileId is null || fileId == embedded.Id))
+            file = embedded;
+        else if (fileId is long selectedFileId)
+            file = ToFile(await GetFileAsync(mod.Id, selectedFileId, _credential, cancellationToken).ConfigureAwait(false));
+        else
+            file = await GetLatestWindowsFileAsync(mod, cancellationToken).ConfigureAwait(false);
         var dependencies = new List<long>();
         var seen = new HashSet<long> { mod.Id };
-        await foreach (var dependency in ReadPagesAsync<ModIoDependencyResponse>(
-            $"{ModPath(mod.Id)}/dependencies?recursive=true", cancellationToken))
+        var request = new ModIoQuery(ModPath(mod.Id) + "/dependencies").With("recursive", "true");
+        await foreach (var dependency in ReadPagesAsync<ModIoDependencyResponse>(request, cancellationToken))
         {
             if (dependency.ModId > 0 && seen.Add(dependency.ModId))
             {
@@ -224,12 +228,12 @@ public sealed partial class ModIoClient : IDisposable
             }
         }
 
-        return new(ToMod(mod), file, dependencies);
+        return new(mod, file, dependencies);
     }
 
-    private async Task<ModIoFile> GetLatestWindowsFileAsync(ModIoModResponse mod, CancellationToken cancellationToken)
+    private async Task<ModIoFile> GetLatestWindowsFileAsync(ModIoMod mod, CancellationToken cancellationToken)
     {
-        if (LatestWindowsFileId(mod) is long latest)
+        if (mod.LatestFileId is long latest)
         {
             try
             {
@@ -243,7 +247,8 @@ public sealed partial class ModIoClient : IDisposable
             }
         }
 
-        var files = await GetFilesAsync(mod.Id, cancellationToken).ConfigureAwait(false);
+        // A missing live file can mean a cached version list is also out of date.
+        var files = await ReadFilesAsync(mod.Id, cancellationToken).ConfigureAwait(false);
         return files.FirstOrDefault() ?? throw new ModIoException("This mod does not have a published Windows file.");
     }
 
@@ -269,15 +274,17 @@ public sealed partial class ModIoClient : IDisposable
         return file;
     }
 
+    private Task<ModIoPage<T>> GetPageAsync<T>(ModIoQuery query, CancellationToken cancellationToken) =>
+        GetAsync<ModIoPage<T>>(query.Path, _credential, cancellationToken);
+
     private async IAsyncEnumerable<T> ReadPagesAsync<T>(
-        string relativeUrl,
+        ModIoQuery query,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var offset = 0;
         while (true)
         {
-            var args = string.Create(CultureInfo.InvariantCulture, $"&_limit={PageSize}&_offset={offset}");
-            var page = await GetAsync<ModIoPage<T>>(relativeUrl + args, _credential, cancellationToken)
+            var page = await GetPageAsync<T>(query.Page(PageSize, offset), cancellationToken)
                 .ConfigureAwait(false);
             var rows = page.Data ?? [];
             foreach (var row in rows)
@@ -368,7 +375,8 @@ public sealed partial class ModIoClient : IDisposable
 
     private async Task<HttpResponseMessage> SendOnceAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        var isApi = request.RequestUri?.IdnHost is "api.mod.io" or "g-2475.modapi.io";
+        var endpoint = ModIoRequestLimiter.Endpoint(request.RequestUri!);
+        bool isApi = endpoint != ModIoEndpoint.Media;
         var oauth = request.Headers.Authorization?.Scheme == "Bearer";
         while (true)
         {
@@ -376,11 +384,12 @@ public sealed partial class ModIoClient : IDisposable
             if (isApi) await _limits.ApiRequests.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                if (_limits.TryStart(isApi, oauth, out wait))
+                if (_limits.TryStart(endpoint, oauth, out wait))
                 {
                     var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                         .ConfigureAwait(false);
-                    if (response.StatusCode == HttpStatusCode.TooManyRequests) _limits.Pause(response);
+                    if (response.StatusCode == HttpStatusCode.TooManyRequests)
+                        await _limits.PauseAsync(endpoint, response, cancellationToken).ConfigureAwait(false);
                     return response;
                 }
             }
@@ -389,10 +398,10 @@ public sealed partial class ModIoClient : IDisposable
                 if (isApi) _limits.ApiRequests.Release();
             }
 
-            RateLimitProgress?.Report(wait);
-            // Task.Delay has a finite maximum; recheck the limit before each request.
-            await Task.Delay(TimeSpan.FromTicks(Math.Min(wait.Ticks, TimeSpan.FromHours(1).Ticks)),
-                _limits.Clock, cancellationToken).ConfigureAwait(false);
+            if (wait > TimeSpan.FromSeconds(1)) RateLimitProgress?.Report(wait);
+            // Round up to avoid spinning for the final fraction of a millisecond.
+            var delay = TimeSpan.FromMilliseconds(Math.Min(Math.Ceiling(wait.TotalMilliseconds), 3_600_000));
+            await Task.Delay(delay, _limits.Clock, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -455,6 +464,8 @@ public sealed partial class ModIoClient : IDisposable
             latest, mod.Modfile is { } file && file.Id == latest ? file.Version : null)
         {
             ThumbnailUrl = mod.Logo?.Thumbnail,
+            WindowsFile = mod.Modfile is { Id: > 0, Filesize: > 0, Filename.Length: > 0 } candidate &&
+                candidate.Id == latest && candidate.ModId == mod.Id && IsWindowsFile(candidate) ? ToFile(candidate) : null,
             Description = string.IsNullOrWhiteSpace(mod.DescriptionPlaintext) ? null : mod.DescriptionPlaintext.Trim(),
             Author = TrimDisplayText(mod.SubmittedBy?.Username, 128),
             UpdatedAt = mod.DateUpdated is long unixSeconds && unixSeconds is > 0 and <= 253_402_300_799
@@ -553,7 +564,7 @@ public sealed partial class ModIoClient : IDisposable
     }
 
     private static string ModPath(long modId) =>
-        string.Create(CultureInfo.InvariantCulture, $"games/{DeepRockGalacticGameId}/mods/{modId}");
+        ModIoQuery.Mods.Path + "/" + modId.ToString(CultureInfo.InvariantCulture);
 
     private static string FilePath(long modId, long fileId) =>
         ModPath(modId) + "/files/" + fileId.ToString(CultureInfo.InvariantCulture);

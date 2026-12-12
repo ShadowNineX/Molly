@@ -7,6 +7,7 @@ namespace Molly.Presentation;
 public sealed class CatalogEntry(ModIoMod remote) : INotifyPropertyChanged
 {
     private bool _canRetryDownload;
+    private bool _inProfile;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -34,15 +35,23 @@ public sealed class CatalogEntry(ModIoMod remote) : INotifyPropertyChanged
     public string RatingHint => Remote.RatingCount is int ratings
         ? $"{PositiveRating} positive from {ratings:N0} ratings" : $"{PositiveRating} positive ratings";
     public string RankHint => $"Popularity rank {Remote.PopularityRank:N0}";
+    public bool CanDownload => !_inProfile;
+    public Visibility DownloadVisibility => _inProfile ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility InProfileVisibility => _inProfile ? Visibility.Visible : Visibility.Collapsed;
+    public string InProfileLabel => $"{Name} is in this profile";
     public string DownloadAction => _canRetryDownload ? "Retry download" : "Download";
     public string DownloadLabel => _canRetryDownload ? $"Retry download for {Name}" : $"Download {Name}";
     public string DownloadTooltip => _canRetryDownload ? "Try this download again" : "Download the latest Windows version";
 
-    internal void UpdateDownloadAction(bool canRetry)
+    internal void UpdateDownloadAction(bool inProfile, bool canRetry)
     {
-        if (_canRetryDownload == canRetry) return;
+        if (_inProfile == inProfile && _canRetryDownload == canRetry) return;
 
+        _inProfile = inProfile;
         _canRetryDownload = canRetry;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanDownload)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DownloadVisibility)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(InProfileVisibility)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DownloadAction)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DownloadLabel)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DownloadTooltip)));

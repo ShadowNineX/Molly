@@ -18,15 +18,16 @@ public sealed partial class MainPage : Page
     private DispatcherQueueTimer? _gameStateTimer;
     private UserControl? _activeSection;
 
-    public MainPage()
+    internal MainPage(MainPageViewModel model, AppUpdateInstaller installer)
     {
+        ViewModel = model;
         InitializeComponent();
         Mods.Initialize(this);
         Catalog.Initialize(this);
-        Settings.Initialize(this);
+        Settings.Initialize(this, installer);
     }
 
-    public MainPageViewModel ViewModel { get; } = new();
+    public MainPageViewModel ViewModel { get; }
     internal TitleBar WindowTitleBar => AppTitleBar;
 
     internal string? ViewError { get; set; }

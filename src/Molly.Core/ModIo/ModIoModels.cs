@@ -50,6 +50,7 @@ public sealed record ModIoMod(
     public ModIoApprovalCategory? ApprovalCategory { get; init; }
 
     internal string? ThumbnailUrl { get; init; }
+    internal ModIoFile? WindowsFile { get; init; }
 }
 
 public sealed record ModIoScreenshot(Uri Preview, Uri Original);

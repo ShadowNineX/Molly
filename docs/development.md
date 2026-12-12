@@ -32,7 +32,15 @@ For UI regression checks, use a disposable profile folder. Confirm that an unrea
 
 In the disposable library, use **Manage profile** to rename and duplicate a profile. Verify that canceling deletion leaves the library and cache unchanged. Delete the duplicate, then the original, checking that another profile still has its shared dependencies and disabled mods. Deleting the final profile should leave an empty default profile. Under **Settings → Mod storage**, check that clearing an unused download updates the displayed size and preserves files still in use.
 
+`App.CreateMainWindow` wires the profile store, deployment service, credentials, mod.io client factory and GitHub updater through constructor injection. Use the same `ModIoClientFactory` for the lifetime of the app. Each operation opens a disposable client with current credentials. Both services use separate HTTP pools with automatic redirects and cookies disabled. Build filters and pagination with `ModIoQuery` and add credentials only when sending a request.
+
 The mod.io client limits each JSON response to 16 MiB and allows 45 seconds for the body after the headers arrive. Archive downloads stream separately. The tests use simulated responses and a manual clock.
+
+Molly follows [mod.io’s rate limits](https://docs.mod.io/restapi/rate-limiting/) for personal API keys (60 reads per minute) and OAuth tokens (120). All clients in the process share rolling budgets with an initial burst of six. HTTP 429 responses honor `Retry-After` and use 60 seconds when it is absent or zero. Error 11009 pauses the matching route across mod IDs. Other API throttles pause all requests.
+
+Profile metadata uses [ID filters](https://docs.mod.io/restapi/filtering) in groups of up to 50. Update and approval checks read fresh metadata. The 30-second in-memory cache shares successful browse, mod and file-list results within one credential, with a limit of 256 entries and a text budget. Dependency lists and signed download URLs stay outside this cache.
+
+The native PAK bindings need a [UTF-8 process code page](https://learn.microsoft.com/windows/apps/design/globalizing/use-utf8-code-page) for non-ASCII paths. Keep the executable, package and PAK tool manifests aligned. Use the generated executable when testing the manifest, since running a DLL through another host uses that host’s code page.
 
 ```powershell
 dotnet run --project src/Molly.Smoke/Molly.Smoke.csproj -p:Platform=x64 -- "C:\path\to\FSD-WindowsNoEditor.pak" --blueprints
