@@ -79,7 +79,6 @@ public sealed partial class ModIoDownloadRecoveryTests
 
     [Theory]
     [InlineData(null)]
-    [InlineData("http://files.modcdn.io/file")]
     [InlineData("https://files.modcdn.io.invalid/file")]
     [InlineData("https://othermodcdn.io/file")]
     [InlineData("https://files.modcdn.io:8443/file")]
@@ -87,6 +86,20 @@ public sealed partial class ModIoDownloadRecoveryTests
     [InlineData("//unrelated.invalid/archive")]
     [InlineData("https://g-1.modapi.io/file")]
     public async Task UnsafeOrMissingRedirectStopsBeforeTheNextRequest(string? target)
+    {
+        await AssertRedirectRejected(target);
+    }
+
+    [Theory]
+    [InlineData("http")]
+    [InlineData("ftp")]
+    public async Task DownloadRejectsProtocolChangesOnTheSameCdnHost(string scheme)
+    {
+        var alternate = new UriBuilder(Binary) { Scheme = scheme, Port = -1 };
+        await AssertRedirectRejected(alternate.Uri.AbsoluteUri);
+    }
+
+    private static async Task AssertRedirectRejected(string? target)
     {
         int calls = 0;
         using var handler = new Handler(_ => ++calls == 1 ? FileMetadata() : Redirect(target));

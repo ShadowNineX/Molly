@@ -67,12 +67,23 @@ public sealed class ModIoThumbnailTests
     [InlineData("https://assets.modcdn.io.invalid/art.png", false)]
     [InlineData("https://user@assets.modcdn.io/art.png", false)]
     [InlineData("https://assets.modcdn.io:1234/art.png", false)]
-    [InlineData("http://assets.modcdn.io/art.png", false)]
     [InlineData("art.png", false)]
     [InlineData(null, false)]
     public void ArtworkMustUseAnHttpsCdnSubdomain(string? address, bool trusted)
     {
         Assert.Equal(trusted, ModIoMod.TrustedMediaUri(address) is not null);
+    }
+
+    [Theory]
+    [InlineData("http")]
+    [InlineData("ftp")]
+    public void ArtworkRejectsProtocolChangesOnTheSameCdnHost(string scheme)
+    {
+        var image = new UriBuilder(Uri.UriSchemeHttps, "assets.modcdn.io") { Path = "art.png" };
+        Assert.Equal(image.Uri, ModIoMod.TrustedMediaUri(image.Uri.AbsoluteUri));
+        image.Scheme = scheme;
+        image.Port = -1;
+        Assert.Null(ModIoMod.TrustedMediaUri(image.Uri.AbsoluteUri));
     }
 
     [Fact]

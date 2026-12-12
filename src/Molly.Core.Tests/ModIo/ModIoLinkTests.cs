@@ -18,7 +18,17 @@ public sealed class ModIoLinkTests
     }
 
     [Theory]
-    [InlineData("http://mod.io/g/drg/m/a")]
+    [InlineData("http")]
+    [InlineData("ftp")]
+    public void ModPageRequiresHttpsEvenOnTheOfficialHost(string scheme)
+    {
+        var page = ModIoLink.ModPageUrl("fixture");
+        Assert.Equal("fixture", ModIoLink.Parse(page).Slug);
+        var alternate = new UriBuilder(page) { Scheme = scheme, Port = -1 };
+        Assert.Throws<ArgumentException>(() => ModIoLink.Parse(alternate.Uri.AbsoluteUri));
+    }
+
+    [Theory]
     [InlineData("https://mod.io:8443/g/drg/m/a")]
     [InlineData("https://user@mod.io/g/drg/m/a")]
     [InlineData("https://mod.io.invalid/g/drg/m/a")]
