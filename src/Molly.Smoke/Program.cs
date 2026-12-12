@@ -48,7 +48,8 @@ var disabledMod = new ProfileMod(Guid.NewGuid(), "Disabled", Path.Combine(work, 
     Enabled: false, ModIoId: 73, Version: "3.0");
 var profile = new ModProfile("Engine smoke", stockPath, [firstMod, secondMod, disabledMod]);
 var output = Path.Combine(work, "staged.pak");
-var result = new DrgPackageBuilder().Build(stockPath, profile, output);
+var builder = new DrgPackageBuilder { ShowLobbyModList = true };
+var result = builder.Build(stockPath, profile, output);
 using (var outputArchive = ModArchive.Open(output))
 {
     Require(Encoding.UTF8.GetString(outputArchive.Read(markerPath)) == "higher priority", "PAK/ZIP resolution or priority failed.");
@@ -56,6 +57,8 @@ using (var outputArchive = ModArchive.Open(output))
     Require(outputArchive.Read(controllerHeader).SequenceEqual(stock.Read(controllerHeader)), "Stock replacement header did not survive the PAK merge.");
     Require(outputArchive.Read(controllerExports).SequenceEqual(stock.Read(controllerExports)), "Stock replacement exports did not survive the PAK merge.");
     Molly.Smoke.BlueprintProbe.VerifyServerNameEditor(stock, outputArchive);
+    Require(!DrgLobbyStartupPatch.IsInstalled(stock), "The stock game instance unexpectedly started the lobby helper.");
+    Require(DrgLobbyStartupPatch.IsInstalled(outputArchive), "Invalid Steam lobby startup event.");
 }
 Require(result.ModCount == 2 && result.Warnings.Count > 0 && !result.VerifiedOnly, "Build diagnostics were incomplete.");
 
@@ -64,13 +67,24 @@ var verifiedProfile = profile with
 {
     Mods = [firstMod with { ApprovalCategory = ModIoApprovalCategory.Verified }, disabledMod]
 };
-var verified = new DrgPackageBuilder().Build(stockPath, verifiedProfile, verifiedPath);
+var verified = builder.Build(stockPath, verifiedProfile, verifiedPath);
 Require(verified.VerifiedOnly, "An enabled Verified mod with a disabled entry still required a tag.");
 using (var verifiedPak = ModArchive.Open(verifiedPath))
 {
     Require(!verifiedPak.Contains(DrgLobbyNamePatch.HeaderPath) && !verifiedPak.Contains(DrgLobbyNamePatch.ExportsPath),
         "A Verified-only PAK patched DRG’s server-name editor.");
+    Require(!verifiedPak.Contains(DrgLobbyStartupPatch.HeaderPath) && !verifiedPak.Contains(DrgLobbyStartupPatch.ExportsPath),
+        "A Verified-only PAK started the Steam lobby helper.");
 }
+
+var noHelperPath = Path.Combine(work, "without-helper.pak");
+new DrgPackageBuilder().Build(stockPath, profile, noHelperPath);
+using (var withoutHelper = ModArchive.Open(noHelperPath))
+{
+    Require(!withoutHelper.Contains(DrgLobbyStartupPatch.HeaderPath) && !withoutHelper.Contains(DrgLobbyStartupPatch.ExportsPath),
+        "A disabled lobby setting still started a helper.");
+}
+Console.WriteLine("PASS: game startup requests only the fixed local lobby link, gated by settings and approval.");
 
 var installRoot = Path.Combine(work, "SimulatedSteamInstall", "FSD");
 var game = Path.Combine(installRoot, "Content", "Paks");
@@ -81,6 +95,9 @@ var install = new SteamInstallation(pretendStock, null, null);
 var deploy = new ModDeployment(Path.Combine(work, "Ownership"));
 const string mixedPayload = """[{"name":"42","version":"2.1","category":3},{"name":"55","version":"","category":3}]""";
 Require(SteamModListReporter.ReadAppliedPayload(install, deploy) is null, "The reporter found a mod list before applying the profile.");
+await deploy.ApplyAsync(install, noHelperPath, verifiedOnly: false);
+Require(deploy.IsApplied(install) && SteamModListReporter.ReadAppliedPayload(install, deploy) is null,
+    "An owned, tagged PAK without the game startup trigger was allowed to report a mod list.");
 await deploy.ApplyAsync(install, output, result.VerifiedOnly);
 Require(deploy.IsApplied(install), "A verified Molly archive did not deploy.");
 Require(SteamModListReporter.ReadAppliedPayload(install, deploy) == mixedPayload,

@@ -9,6 +9,35 @@ public sealed class SteamLobbyPublicationTests
     private const string Payload = """[{"name":"42","version":"2.1","category":3}]""";
     private const string NameKey = "DRG_SERVERNAME_s";
     private const string ModsKey = "Mods_s";
+    private const string NativePak = """{"name":"mods_P;h","category":2,"version":"EUGCDownloadVersion::Optional"}""";
+
+    [Fact]
+    public void DirectSteamLaunchPreservesTheGamePakEntryAndAddsVisibleModsOnce()
+    {
+        var steam = new LobbyFixture { ModList = $"[{NativePak}]" };
+        var reporter = new SteamLobbyPublication(steam, Player);
+        reporter.Publish(Payload);
+        Assert.Equal(LobbyReportState.Published, reporter.Publish(Payload));
+        Assert.Equal($"{Payload[..^1]},{NativePak}]", steam.ModList);
+        Assert.Equal(42L, Assert.Single(SteamLobbyInspection.ReadTooltipPreview(steam.ModList).Mods).ModIoId);
+        Assert.Equal(LobbyReportState.Published, reporter.Publish(Payload));
+        Assert.Single(steam.Writes);
+
+        steam.ModList = $"[{NativePak}]";
+        Assert.Equal(LobbyReportState.Published, reporter.Publish(Payload));
+        Assert.Equal(2, steam.Writes.Count);
+    }
+
+    [Fact]
+    public void NativeEntryAlsoFitsInsideSteamsLimitForLargeProfiles()
+    {
+        var mods = Enumerable.Range(1, 200).Select(index => new Molly.Core.Integration.BundleMod("Test", new string('é', 50), index));
+        var payload = SteamModListReporter.BuildPayload(mods)!;
+        var combined = SteamModListReporter.IncludeNativePak(payload, $"[{NativePak}]")!;
+        Assert.InRange(System.Text.Encoding.UTF8.GetByteCount(combined), 1, 8191);
+        Assert.EndsWith($",{NativePak}]", combined, StringComparison.Ordinal);
+        Assert.Equal(5, SteamLobbyInspection.ReadTooltipPreview(combined).Mods.Count);
+    }
 
     [Theory]
     [InlineData("")]
@@ -51,6 +80,9 @@ public sealed class SteamLobbyPublicationTests
 
     [Theory]
     [InlineData("""[{"name":"11","version":"a","category":1}]""")]
+    [InlineData("""[{"name":"mods_P;h","category":2,"version":"Required"}]""")]
+    [InlineData("""[{"name":"mods_P;h","category":1,"version":"EUGCDownloadVersion::Optional"}]""")]
+    [InlineData("[" + NativePak + "," + NativePak + "]")]
     [InlineData("metadata Molly does not recognize")]
     public void PreservesExistingModMetadata(string existing)
     {

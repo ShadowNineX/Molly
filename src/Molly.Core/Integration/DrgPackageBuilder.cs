@@ -13,6 +13,8 @@ namespace Molly.Core.Integration;
 
 public sealed class DrgPackageBuilder
 {
+    public bool ShowLobbyModList { get; init; }
+
     public const string OutputFileName = "mods_P.pak";
     internal const string ManifestPath = "Molly/Manifest.json";
     private const string RegistryPath = "FSD/AssetRegistry.bin";
@@ -105,7 +107,7 @@ public sealed class DrgPackageBuilder
         return path;
     }
 
-    private static PackageBuildResult WriteBundle(ModArchive stock, Dictionary<string, ModArchive> files,
+    private PackageBuildResult WriteBundle(ModArchive stock, Dictionary<string, ModArchive> files,
         string profileName, ProfileMod[] mods, string outputPath,
         List<string> warnings, CancellationToken cancellationToken)
     {
@@ -123,6 +125,8 @@ public sealed class DrgPackageBuilder
         bool verifiedOnly = mods.All(mod => mod is
             { ModIoId: > 0, ModIoFileId: > 0, ApprovalCategory: ModIoApprovalCategory.Verified });
         (byte[] Header, byte[] Exports)? lobbyName = verifiedOnly ? null : PatchLobbyName(stock, files);
+        var lobbyStartup = ShowLobbyModList && !verifiedOnly && mods.Any(mod => mod.ModIoId is > 0)
+            ? TryBuildLobbyStartup(stock, files, warnings) : null;
         var profileScreen = TryBuildProfileScreen(stock, files, profileName, mods, warnings);
 
         var expectedPaths = new HashSet<string>(files.Keys, StringComparer.OrdinalIgnoreCase)
@@ -161,6 +165,14 @@ public sealed class DrgPackageBuilder
                             writer.WriteFile(path, data);
                         }
                     }
+                }
+
+                if (lobbyStartup is { } startup)
+                {
+                    writer.WriteFile(DrgLobbyStartupPatch.HeaderPath, startup.Header);
+                    writer.WriteFile(DrgLobbyStartupPatch.ExportsPath, startup.Exports);
+                    expectedPaths.Add(DrgLobbyStartupPatch.HeaderPath);
+                    expectedPaths.Add(DrgLobbyStartupPatch.ExportsPath);
                 }
 
                 if (lobbyName is { } patchedName)
@@ -265,6 +277,23 @@ public sealed class DrgPackageBuilder
         files.Remove(DrgLobbyNamePatch.HeaderPath);
         files.Remove(DrgLobbyNamePatch.ExportsPath);
         return lobbyName;
+    }
+
+    private static (byte[] Header, byte[] Exports)? TryBuildLobbyStartup(ModArchive stock,
+        Dictionary<string, ModArchive> files, List<string> warnings)
+    {
+        if (files.ContainsKey(DrgLobbyStartupPatch.HeaderPath) || files.ContainsKey(DrgLobbyStartupPatch.ExportsPath))
+        {
+            warnings.Insert(0, "A mod replaces DRG’s game instance, so Molly skipped Steam lobby reporting.");
+            return null;
+        }
+
+        try { return DrgLobbyStartupPatch.Apply(stock); }
+        catch (Exception exception) when (exception is not OutOfMemoryException and not OperationCanceledException)
+        {
+            warnings.Insert(0, "Steam lobby reporting is unavailable for this version of DRG.");
+            return null;
+        }
     }
 
     private static IReadOnlyDictionary<string, byte[]>? TryBuildProfileScreen(ModArchive stock,

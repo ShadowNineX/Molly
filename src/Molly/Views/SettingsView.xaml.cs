@@ -57,6 +57,8 @@ public sealed partial class SettingsView : UserControl
         ChoosePakButton.IsEnabled = !busy;
         DisableBuiltInModdingSwitch.IsEnabled = !busy && model.HasInstallation && !model.IsGameRunning && !model.IsGameActionPending;
         if (!busy) DisableBuiltInModdingSwitch.IsOn = model.DisableBuiltInModding;
+        LobbyModListSwitch.IsEnabled = !busy && !model.IsGameRunning;
+        if (!busy) LobbyModListSwitch.IsOn = model.ShowLobbyModList;
         SaveOAuthButton.IsEnabled = !busy && !string.IsNullOrWhiteSpace(OAuthInput.Password);
         SaveApiKeyButton.IsEnabled = !busy && !string.IsNullOrWhiteSpace(ApiKeyInput.Password);
         RemoveOAuthButton.IsEnabled = !busy && model.HasOAuthToken;
@@ -204,6 +206,16 @@ public sealed partial class SettingsView : UserControl
                 owner.ViewError = exception.Message;
             }
         }, "Molly could not change the game patch. Close DRG and check access to the Steam and profiles folders.");
+    }
+
+    private async void OnLobbyModListToggled(object sender, RoutedEventArgs e)
+    {
+        if (_owner is not { CanShowDialog: true } owner) return;
+        bool enabled = LobbyModListSwitch.IsOn;
+        if (enabled == owner.ViewModel.ShowLobbyModList) return;
+
+        await owner.RunAsync(() => owner.ViewModel.SetShowLobbyModListAsync(enabled),
+            "Molly could not update lobby reporting. Close DRG and check your Windows app settings.");
     }
 
     private void OnCredentialChanged(object sender, RoutedEventArgs e) => _owner?.RefreshControls();

@@ -95,7 +95,6 @@ public sealed partial class MainPage : Page
 
         _pageLoaded = false;
         _gameStateTimer?.Stop();
-        ViewModel.StopLobbyReporting();
         ViewModel.PropertyChanged -= OnViewModelChanged;
     }
 

@@ -14,6 +14,15 @@ public sealed class ProfileStore(string dataDirectory)
     private byte[] _revision = [];
     private ModProfileCollection? _current;
 
+    // A protocol activation must never migrate, edit or lock the user's profile library.
+    internal async Task<string?> ReadLobbyGamePakAsync(CancellationToken cancellationToken = default)
+    {
+        await using var library = OpenIfPresent(_collectionPath);
+        if (library is null) return null;
+        var collection = await ReadAsync<ModProfileCollection>(library, cancellationToken);
+        return collection.ShowLobbyModList ? collection.AppliedProfile?.GamePakPath : null;
+    }
+
     public async Task<ModProfileCollection> LoadAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();

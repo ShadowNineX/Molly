@@ -8,6 +8,36 @@ public sealed class ProfileStoreTests : IDisposable
 {
     private readonly DirectoryInfo _dataDirectory = Directory.CreateTempSubdirectory("molly-profile-tests-");
 
+    [Fact]
+    public async Task LobbyActivationRequiresOptInAndUsesTheAppliedGameEvenAfterProfileChanges()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var store = new ProfileStore(_dataDirectory.FullName);
+        var initial = await store.LoadAsync(token);
+        Assert.False(initial.ShowLobbyModList);
+        var applied = initial with { AppliedProfile = new AppliedModProfile("applied.pak", "Default") };
+        await store.SaveAsync(applied, token);
+        Assert.Null(await store.ReadLobbyGamePakAsync(token));
+
+        var other = applied.Create("Other", copyCurrent: false) with { ShowLobbyModList = true, GamePakPath = "other.pak" };
+        await store.SaveAsync(other, token);
+        var reader = new ProfileStore(_dataDirectory.FullName);
+        Assert.Equal("applied.pak", await reader.ReadLobbyGamePakAsync(token));
+        await store.SaveAsync(other with { AppliedProfile = null }, token);
+        Assert.Null(await reader.ReadLobbyGamePakAsync(token));
+    }
+
+    [Fact]
+    public async Task LobbyActivationNeverMigratesOrCreatesProfiles()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var store = new ProfileStore(_dataDirectory.FullName);
+        Assert.Null(await store.ReadLobbyGamePakAsync(token));
+        await File.WriteAllTextAsync(Path.Combine(_dataDirectory.FullName, "profile.json"), "{}", token);
+        Assert.Null(await store.ReadLobbyGamePakAsync(token));
+        Assert.False(File.Exists(Path.Combine(_dataDirectory.FullName, "profiles.json")));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

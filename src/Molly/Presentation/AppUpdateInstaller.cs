@@ -9,7 +9,7 @@ internal sealed class AppUpdateInstaller(GitHubAppUpdates releases)
 {
     private static readonly Assembly AppAssembly = typeof(AppUpdateInstaller).Assembly;
     private static readonly Version? AppVersion = AppAssembly.GetName().Version;
-    private static readonly string? Executable = FindPortableExecutable();
+    internal static readonly string? Executable = FindPortableExecutable();
 
     private readonly SemaphoreSlim _installation = new(1, 1);
     private bool _restartPending;

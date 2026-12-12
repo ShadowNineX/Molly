@@ -25,8 +25,8 @@
 - See color-coded Verified, Approved, and Sandbox labels for mod.io mods.
 - See cache usage and clear unused mod downloads.
 - Resolve dependencies and pin mod versions.
+- Apply a profile, close Molly, and play from Steam. Optionally show your mod list in the server browser.
 - Disable DRG’s built-in mod manager with a [reversible game patch](docs/user-guide.md#drgs-built-in-mod-manager). Enabled by default for applied profiles on supported Steam builds.
-- Apply mods and launch DRG through Steam.
 
 ## Screenshots
 

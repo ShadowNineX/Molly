@@ -23,7 +23,6 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
     private readonly ModDeployment _deployment;
     private readonly ConcurrentDictionary<(long Mod, long File), byte> _failedDownloads = new();
     private int _downloadFailureVersion;
-    private (SteamInstallation Installation, CancellationTokenSource Cancellation, Task Worker)? _lobbyReporting;
     private ModProfileCollection _collection = ModProfileCollection.CreateDefault();
     private SteamInstallation? _installation;
     private bool _isApplied;
@@ -56,6 +55,7 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
     public bool HasInstallation => _installation is not null;
     public bool DisableBuiltInModding => _collection.DisableBuiltInModdingOnApply;
     public bool IsGamePatched { get; private set; }
+    public bool ShowLobbyModList => _collection.ShowLobbyModList;
     internal bool IsInitialized { get; private set; }
     public bool HasOAuthToken => _credentials.Contains(ModIoCredentialKind.OAuthToken);
     public bool HasApiKey => _credentials.Contains(ModIoCredentialKind.ApiKey);
@@ -180,6 +180,14 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         IsGamePatched = await Task.Run(() => _deployment.IsGamePatched(installation));
         Status = IsGamePatched ? "Game patched. DRG’s built-in mod manager is disabled."
             : disable ? "Molly will patch DRG when you apply mods." : "DRG’s built-in mod manager is available.";
+    });
+
+    public Task SetShowLobbyModListAsync(bool enabled) => RunAsync(async () =>
+    {
+        SteamInstallation.EnsureGameClosed();
+        LobbyActivation.RegisterPortable(enabled);
+        await SaveCollectionAsync(_collection with { ShowLobbyModList = enabled });
+        Status = "Apply your profile again to update Steam lobby reporting.";
     });
 
     public Task SelectProfileAsync(Guid profileId) => RunAsync(async () =>
@@ -340,7 +348,9 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         {
             var snapshot = await RefreshApprovalCategoriesAsync(CurrentProfile);
             Status = "Building and validating the mod PAK…";
-            var result = await Task.Run(() => new DrgPackageBuilder().Build(installation.GamePakPath, snapshot, archive));
+            if (ShowLobbyModList) LobbyActivation.RegisterPortable(true);
+            var builder = new DrgPackageBuilder { ShowLobbyModList = ShowLobbyModList };
+            var result = await Task.Run(() => builder.Build(installation.GamePakPath, snapshot, archive));
             Status = "Applying the verified PAK…";
             await _deployment.ApplyAsync(installation, archive, result.VerifiedOnly, DisableBuiltInModding);
             _isApplied = true;
@@ -437,7 +447,6 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
             Notify(nameof(IsGameRunning));
         }
 
-        RefreshLobbyReporting();
         if (!_isGameActionPending) return;
 
         var reachedTarget = running == _pendingGameState;
@@ -453,40 +462,6 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
                 (false, false) => "Deep Rock Galactic is taking longer to close. Check the game window."
             };
         }
-    }
-
-    public void StopLobbyReporting()
-    {
-        if (_lobbyReporting is not { } reporting) return;
-        _lobbyReporting = null;
-        reporting.Cancellation.Cancel();
-        _ = FinishLobbyReportingAsync(reporting.Worker, reporting.Cancellation);
-    }
-
-    private void RefreshLobbyReporting()
-    {
-        if (!_isGameRunning || !_isApplied || _installation is not { } installation)
-        {
-            StopLobbyReporting();
-            return;
-        }
-
-        if (_lobbyReporting?.Installation == installation) return;
-        StopLobbyReporting();
-        var cancellation = new CancellationTokenSource();
-        var token = cancellation.Token;
-        var worker = Task.Run(() => SteamModListReporter.WatchAsync(installation, _deployment, token));
-        _lobbyReporting = (installation, cancellation, worker);
-    }
-
-    private static async Task FinishLobbyReportingAsync(Task worker, CancellationTokenSource cancellation)
-    {
-        try { await worker.ConfigureAwait(false); }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
-        {
-            // Stopping the lobby reporting worker cancels its pending wait.
-        }
-        finally { cancellation.Dispose(); }
     }
 
     private SteamInstallation RequireInstallation() =>
@@ -786,6 +761,7 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         Notify(nameof(ActiveProfileId));
         Notify(nameof(ActiveProfileName));
         Notify(nameof(DisableBuiltInModding));
+        Notify(nameof(ShowLobbyModList));
         Notify(nameof(AppliedProfileName));
     }
 

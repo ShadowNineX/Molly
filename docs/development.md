@@ -94,6 +94,12 @@ The inspector reads the server name and `Mods_s` for your current lobby. Append 
 
 [DrgModdingPatch](../src/Molly.Core/Steam/DrgModdingPatch.cs) computes SHA-256 for the original and expected output on each new build. With DRG closed, it verifies a staged copy and captures the original beside the game as `FSD-Win64-Shipping.exe.molly-<original SHA-256>.original`. Restoration requires the backup to match its digest and reproduce the installed patched image exactly. Test changes with the synthetic PE fixtures and a copy of the current game. Confirm that Steam verification triggers one repair, then disable mods and compare the restored digest.
 
+To check direct Steam launches, enable **Show mods in Steam lobbies**, apply a mixed profile and close Molly. Start DRG from Steam and host a Friends Only lobby. Check the inspector output against the enabled mod.io IDs and versions. With built-in modding enabled, DRG may also advertise its own `mods_P;h` record. Keep that record intact. Open Molly, exit the game and check that Steam returns to **Play** while the manager stays open.
+
+The generated `BP_GameInstance.ReceiveInit` requests only `molly-drg://lobby/`. The packaged app declares this protocol in its manifest. Portable builds register it when the user opts in. Windows starts a separate, windowless instance of `Molly.exe`. [LobbyActivation](../src/Molly/Presentation/LobbyActivation.cs) handles the request before the manager window is created. [SteamModListReporter](../src/Molly.Core/Steam/SteamModListReporter.cs) checks the setting, the matching game process, PAK ownership and the startup Blueprint before opening Steamworks. Only one helper can report per running game.
+
+The manager checks whether DRG is running to update its buttons. It never starts a reporter, even if an old PAK lacks the startup trigger. Reapply the profile to generate the trigger. Keep Steamworks initialization out of the manager process, since Steam can continue tracking it after `SteamAPI_Shutdown`.
+
 On Steam build `27284476`, live checks verified a localization replacement, both Blueprint startup hooks, a 36-row Modding tab, lobby name editing, and Steam launch and stop. The stock PAK and 23 existing save files matched their original SHA-256 hashes after the checks. Friends Only tests confirmed that Steam returned the advertised Brighter Objects entry for a tagged profile and the original server name for a Verified-only profile. These tests used one Steam account.
 
 ## Package a release

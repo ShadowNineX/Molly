@@ -73,6 +73,38 @@
 
                 <Border Height="1" Background="{ThemeResource MollyRuleBrush}" />
 
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="8">
+                        <TextBlock
+                            x:Name="LobbyModListLabel"
+                            AutomationProperties.HeadingLevel="Level2"
+                            Style="{StaticResource SectionHeadingStyle}"
+                            Text="Show mods in Steam lobbies"
+                            TextWrapping="Wrap" />
+                        <TextBlock
+                            x:Name="LobbyModListHint"
+                            Style="{StaticResource SecondaryTextStyle}"
+                            Text="When you host a [MODDED] lobby, show your mod.io list in the server browser. DRG starts a helper through a local Windows link and it exits with the game. Reapply your profile after changing this setting."
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                    <ToggleSwitch
+                        x:Name="LobbyModListSwitch"
+                        Grid.Column="1"
+                        MinWidth="0"
+                        VerticalAlignment="Center"
+                        AutomationProperties.HelpText="{Binding Text, ElementName=LobbyModListHint}"
+                        AutomationProperties.LabeledBy="{Binding ElementName=LobbyModListLabel}"
+                        OffContent=""
+                        OnContent=""
+                        Toggled="OnLobbyModListToggled" />
+                </Grid>
+
+                <Border Height="1" Background="{ThemeResource MollyRuleBrush}" />
+
                 <StackPanel Spacing="8">
                     <TextBlock
                         AutomationProperties.HeadingLevel="Level2"

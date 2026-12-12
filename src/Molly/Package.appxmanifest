@@ -52,6 +52,13 @@
       <uap7:Properties>
         <uap8:ActiveCodePage>UTF-8</uap8:ActiveCodePage>
       </uap7:Properties>
+      <Extensions>
+        <uap:Extension Category="windows.protocol">
+          <uap:Protocol Name="molly-drg">
+            <uap:DisplayName>Molly DRG lobby</uap:DisplayName>
+          </uap:Protocol>
+        </uap:Extension>
+      </Extensions>
     </Application>
   </Applications>
 

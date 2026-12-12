@@ -149,10 +149,18 @@ public sealed partial record SteamInstallation(string GamePakPath, string? Steam
     }
 
     [SupportedOSPlatform("windows")]
-    public bool IsRunning() => FindRunningGame(requestStop: false);
+    public bool IsRunning()
+    {
+        using var game = FindRunningGame(requestStop: false);
+        return game is not null;
+    }
 
     [SupportedOSPlatform("windows")]
-    public bool RequestStop() => FindRunningGame(requestStop: true);
+    public bool RequestStop()
+    {
+        using var game = FindRunningGame(requestStop: true);
+        return game is not null;
+    }
 
     public static void EnsureGameClosed()
     {
@@ -171,12 +179,14 @@ public sealed partial record SteamInstallation(string GamePakPath, string? Steam
     }
 
     [SupportedOSPlatform("windows")]
-    private bool FindRunningGame(bool requestStop)
+    internal Process? OpenRunningGame() => FindRunningGame(requestStop: false, pin: true);
+
+    [SupportedOSPlatform("windows")]
+    private Process? FindRunningGame(bool requestStop, bool pin = false)
     {
-        var packageDirectory = Path.GetDirectoryName(Path.GetFullPath(GamePakPath))!;
-        var gameExecutable = Path.GetFullPath(Path.Combine(packageDirectory, "..", "..", "Binaries", "Win64",
-            GameProcessName + ".exe"));
+        var gameExecutable = GameExecutablePath;
         var processes = Process.GetProcessesByName(GameProcessName);
+        Process? selected = null;
         Exception? inaccessible = null;
         bool cannotCloseWindow = false;
         try
@@ -185,11 +195,11 @@ public sealed partial record SteamInstallation(string GamePakPath, string? Steam
             {
                 try
                 {
-                    if (!IdentifyGameProcess(process, gameExecutable, requestStop))
+                    if (!IdentifyGameProcess(process, gameExecutable, pin || requestStop))
                         continue;
 
                     if (!requestStop || !process.HasExited && process.CloseMainWindow())
-                        return true;
+                        return selected = process;
 
                     cannotCloseWindow |= !process.HasExited;
                 }
@@ -202,7 +212,7 @@ public sealed partial record SteamInstallation(string GamePakPath, string? Steam
         }
         finally
         {
-            DisposeProcesses(processes);
+            DisposeProcesses(processes, selected);
         }
 
         if (cannotCloseWindow)
@@ -210,15 +220,15 @@ public sealed partial record SteamInstallation(string GamePakPath, string? Steam
         if (inaccessible is not null)
             throw new InvalidOperationException("Molly could not verify the running Deep Rock Galactic process. Use the game window or Steam to close it.", inaccessible);
 
-        return false;
+        return null;
     }
 
     [SupportedOSPlatform("windows")]
-    private static bool IdentifyGameProcess(Process process, string gameExecutable, bool requestStop)
+    private static bool IdentifyGameProcess(Process process, string gameExecutable, bool pin)
     {
-        if (requestStop)
+        if (pin)
         {
-            // Keep the process handle open from identification through the close request.
+            // Keep the same process handle from identification through close or exit.
             _ = process.SafeHandle;
         }
 
@@ -242,10 +252,10 @@ public sealed partial record SteamInstallation(string GamePakPath, string? Steam
         }
     }
 
-    private static void DisposeProcesses(Process[] processes)
+    private static void DisposeProcesses(Process[] processes, Process? except = null)
     {
         foreach (var process in processes)
-            process.Dispose();
+            if (process != except) process.Dispose();
     }
 
     [SupportedOSPlatform("windows")]

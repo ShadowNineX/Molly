@@ -9,7 +9,7 @@ Molly targets the Steam edition of Deep Rock Galactic on Windows x64.
 1. Open Molly with DRG closed. If Molly does not detect Steam automatically, select `FSD-WindowsNoEditor.pak` under **Settings → Steam installation**.
 2. Select **New profile**, then open **Add mods** to browse mod.io, paste links, or import a PAK or ZIP.
 3. Enable the mods you want. Check **Requires** for dependencies. Right-click a mod or open its **…** menu to change its version or priority. Reordering is available in **Load order** with the search cleared.
-4. Select **Apply mods**, then **Launch DRG**. Steam starts the game with the applied profile. **Stop game** requests a normal close.
+4. Select **Apply mods**. You can close Molly and press **Play** in Steam, or use **Launch DRG** in Molly. DRG loads the last applied profile from `mods_P.pak` until you apply a different one or disable Molly mods. **Stop game** requests a normal close.
 
 On **Mods**, press **Ctrl+F** to search the current profile and **Esc** in the search box to clear the filter. **Select visible** selects only matching rows. Switching profiles clears the filter and selection.
 
@@ -89,4 +89,8 @@ The in-game **Modding** tab shows the applied profile and its thumbnails. Make c
 
 An enabled mod without Verified approval adds `[MODDED]` to the advertised server name. Your lobby name remains editable in DRG, and Molly preserves the prefix when you rename it. A Verified-only profile leaves the lobby name untagged and omits the mod list.
 
-Keep Molly open while hosting to advertise the applied profile’s mod.io entries in DRG’s server-browser tooltip. The list is informational. Guests install any required client mods themselves. Local PAKs have no mod.io ID for the stock tooltip to resolve.
+To show the applied profile’s mod.io entries in the server-browser tooltip, close DRG, enable **Settings → Show mods in Steam lobbies**, and select **Apply mods**. You can then close Molly and start DRG directly from Steam. Reapply after changing the setting or moving the portable executable.
+
+When DRG loads an eligible PAK, it opens a local Windows link that starts one windowless Molly helper. The helper exits with DRG. It publishes only to a tagged lobby you host and preserves DRG’s own PAK entry. Verified-only and local-only profiles skip the helper. A mod that replaces DRG’s game instance takes priority and Molly warns you when applying.
+
+The list is informational. Guests install any required client mods themselves. Local PAKs have no mod.io ID for the stock tooltip to resolve.
