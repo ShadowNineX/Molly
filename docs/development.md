@@ -16,9 +16,15 @@ dotnet run --project src/Molly/Molly.csproj -p:Platform=x64
 | Project | Purpose |
 | --- | --- |
 | [Molly](../src/Molly) | WinUI 3 app, profile management, and Windows credential storage |
-| [Molly.Core](../src/Molly.Core) | Steam integration, mod.io client, PAK building, and deployment |
-| [Molly.Core.Tests](../src/Molly.Core.Tests) | xUnit v3 tests |
+| [Molly.Core](../src/Molly.Core) | Steam integration, mod.io client, local title server, and deployment |
+| [Molly.Unreal](../src/Molly.Unreal) | Cooked Blueprint edits, PAK building, Asset Registry updates, and lobby title resolution |
+| [Molly.Runtime](../src/Molly.Runtime) | UE4SS NativeAOT module, Steam publication and public title lookup |
+| [Molly.Core.Tests](../src/Molly.Core.Tests) | Profiles, mod.io, updates, Steam, deployment, and the local title server |
+| [Molly.Runtime.Tests](../src/Molly.Runtime.Tests) | Lua export and startup outside DRG |
+| [Molly.Unreal.Tests](../src/Molly.Unreal.Tests) | PAKs, cooked Blueprints, DRG patches, the Asset Registry, and lobby title resolution |
 | [Molly.Smoke](../src/Molly.Smoke) | Stock PAK, Blueprint, and Steam lobby verification |
+
+Keep xUnit v3 tests in the matching project and mirror the source folders. For example, tests for `Molly.Unreal/Drg` go in `Molly.Unreal.Tests/Drg`. Run one suite with `dotnet test --project src/Molly.Unreal.Tests/Molly.Unreal.Tests.csproj -p:Platform=x64`. The runtime tests call the Lua entry point outside DRG. The Core tests use simulated GitHub and mod.io responses. No .NET test suite requires a DRG installation. With Lua 5.4 installed, run `lua src/Molly.Core.Tests/Steam/MollyLuaTests.lua` from the repository root to exercise the widget callbacks with test doubles.
 
 Molly's external PAK workflow is inspired by Mint. It builds packages with UAssetAPI and verifies them with CUE4Parse. [Mint](https://github.com/trumank/mint) · [UAssetAPI](https://github.com/atenfyr/UAssetAPI) · [CUE4Parse](https://github.com/FabianFG/CUE4Parse)
 
@@ -84,6 +90,8 @@ dotnet run --project src/Molly.Smoke/Molly.Smoke.csproj -p:Platform=x64 -- "C:\p
 
 This reads the stock archive, verifies tooltip wiring, and applies and removes a generated PAK in a temporary game directory. `--blueprints` also checks the patched player controller and Asset Registry entries for new Blueprint packages. The probe prints the generated PAK's location.
 
+With DRG closed and the original Steam executable installed, append `--with-ue4ss <path-to-published-Molly.Runtime.dll>` to exercise the real GitHub download and both lobby options. Use the NativeAOT DLL under the matching WinUI build’s `MollyRuntime` intermediate directory. The probe holds the installed executable open read-only, applies the patch to a temporary copy, compares the runtime’s lobby list and session with the deployed tooltip and PAK, then disables the profile and checks the restored SHA-256. It uses a dummy credential and never starts DRG or contacts Steam or mod.io.
+
 ```powershell
 dotnet run --project src/Molly.Smoke/Molly.Smoke.csproj -p:Platform=x64 -- --inspect-steam-lobby
 ```
@@ -96,19 +104,35 @@ The inspector reads the server name and `Mods_s` for your current lobby. Append 
 
 To check direct Steam launches, enable **Show mods in Steam lobbies**, apply a mixed profile and close Molly. Start DRG from Steam and host a Friends Only lobby. Check the inspector output against the enabled mod.io IDs and versions. With built-in modding enabled, DRG may also advertise its own `mods_P;h` record. Keep that record intact. Open Molly, exit the game and check that Steam returns to **Play** while the manager stays open.
 
-The generated `BP_GameInstance.ReceiveInit` requests only `molly-drg://lobby/`. The packaged app declares this protocol in its manifest. Portable builds register it when the user opts in. Windows starts a separate, windowless instance of `Molly.exe`. [LobbyActivation](../src/Molly/Presentation/LobbyActivation.cs) handles the request before the manager window is created. [SteamModListReporter](../src/Molly.Core/Steam/SteamModListReporter.cs) checks the setting, the matching game process, PAK ownership and the startup Blueprint before opening Steamworks. Only one helper can report per running game.
+[Ue4ssDeployment](../src/Molly.Core/Steam/Ue4ssDeployment.cs) manages [UE4SS 4.0.0](https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/v4.0.0). Debug uses `zDEV-UE4SS_v4.0.0.zip` with symbols. Release uses `UE4SS_v4.0.0.zip`. Each has a separate cache entry, fixed size and SHA-256. The installer extracts an explicit file list and disables sample mods, developer windows and hot reload. The application embeds a self-contained win-x64 NativeAOT DLL.
 
-**Launch DRG** delegates to Steam. Keep deployment checks, lobby name changes and game patching out of the launch path. Apply sets the prefix and packages the in-game name editor. At startup with DRG closed, Molly checks the installed PAK and repairs the prefix if needed. These steps work with both helper options off.
+[DrgRuntimeDeployment](../src/Molly.Core/Steam/DrgRuntimeDeployment.cs) installs the DLL and protected configuration in `ue4ss/Mods/Molly`. It also removes a previous Molly audio proxy only when its journal matches the files. [Molly.lua](../src/Molly.Core/Steam/Molly.lua) starts the NativeAOT module through `luaopen_molly`. The library stays loaded until DRG exits.
 
-The manager checks whether DRG is running to update its buttons. It never starts a reporter, even if an old PAK lacks the startup trigger. Reapply the profile to generate the trigger. Keep Steamworks initialization out of the manager process, since Steam can continue tracking it after `SteamAPI_Shutdown`.
+Map, game state and server name changes schedule `molly_publish_lobby` on the game thread. Each event starts at most seven attempts over 16 seconds and success stops retries. Never call Steam from the title worker or initialize or shut down DRG’s Steamworks session. On [mod unload](https://docs.ue4ss.com/v4.0.0/lua-api/classes/mod.html), Lua blocks callbacks, cancels [delayed actions](https://docs.ue4ss.com/v4.0.0/lua-api/global-functions/delayedactions.html) and unregisters the name hook. `molly_shutdown` drops Steam references and cancels the pipe and HTTP work.
 
-The server row passes `FSDGetModsInstalled` to the tooltip as `ModNames`. For each entry, DRG calls `K2_RequestModMetaData` and reads `GetCachedModioModMetaData`. [DrgLobbyTooltipPatch](../src/Molly.Core/Integration/DrgLobbyTooltipPatch.cs) changes only the missing-metadata branch. With live lookup enabled, [DrgLobbyLookup](../src/Molly.Core/Integration/DrgLobbyLookup.cs) accepts canonical positive numeric IDs and queues a temporary slot. A bounded timer refreshes the label while the tooltip is open.
+**Launch DRG** delegates to Steam. Keep deployment checks, lobby name changes and game patching out of the launch path. Apply sets the prefix, packages the typed tooltip Blueprint patch, and installs UE4SS and Molly’s runtime when either lobby option is enabled. At startup with DRG closed, Molly checks the installed PAK and repairs the prefix if needed.
 
-[LobbyModLookup](../src/Molly.Core/Steam/LobbyModLookup.cs) watches only the dedicated `SaveGames/MollyLobby` directory. It groups new IDs for 150 ms, uses the existing rate-limited mod.io client, and atomically publishes a one-string UE4.27 reply. The helper reads no character saves. Test with an empty helper directory, check that a hover produces matching request and reply IDs, then confirm the folder is empty after exit. The stock smoke test verifies the cooked branch targets and the lookup-only PAK independently of Steam publication.
+The manager checks for external launches when its window activates. Its one-second timer only runs during a pending launch or stop request, for up to 15 seconds. The manager waits for Windows to signal game exit and releases the process handle when the page unloads.
+
+The server row passes `FSDGetModsInstalled` to the tooltip as `ModNames`. Keep DRG's `K2_RequestModMetaData` and `GetCachedModioModMetaData` calls intact. When lookup is enabled, the cooked Blueprint can show up to 256 titles from the applied profile. With a saved API key the builder sets `MollyPendingId` to a session identifier and a canonical positive mod ID only on an unresolved row. Successful stock metadata clears the request.
+
+After an 80 ms delay, Lua checks the visible tooltip entry and sends unresolved numeric IDs to a current-user Windows named pipe. The C# worker waits asynchronously for requests, groups IDs for 150 ms and returns a pending marker, an unavailable marker or a UTF-8 title. `LobbyTitleResolver` coalesces requests and caches up to 256 titles. Lua retries a pending read every 250 ms for up to six seconds, rechecking visibility and row identity on the game thread before each retry and before setting the original label’s `FText`. No idle tooltip timer, HTTP listener or save files are needed.
+
+Run `lua src/Molly.Core.Tests/Steam/MollyLuaTests.lua` with Lua 5.4 to simulate rapid hovers, recycled rows, lobby events and unload. In DRG, test **Stop game** and **Exit to Desktop** separately. Both should return exit code 0, release the title pipe and leave no new UE4SS crash dump.
+
+For an in-game check, enable lookup with a key, apply with built-in modding disabled, and hover a lobby with a public mod outside the profile. Check a known mod and an unavailable ID as well. Expect the remote title, the local title and the original ID respectively. Repeat with lookup off and check for zero title requests.
 
 On Steam build `27284476`, live checks verified a localization replacement, both Blueprint startup hooks, a 36-row Modding tab, lobby name editing, and Steam launch and stop. The stock PAK and 23 existing save files matched their original SHA-256 hashes after the checks. Friends Only tests confirmed that Steam returned the advertised Brighter Objects entry for a tagged profile and the original server name for a Verified-only profile. These tests used one Steam account.
 
+## Verify uninstall
+
+The portable release registers its own quoted path with `--uninstall` in the current user’s [Windows uninstall entry](https://learn.microsoft.com/windows/win32/msi/uninstall-registry-key). The development MSIX uses Windows package registration. The portable command opens the same confirmation as **Settings → Uninstall Molly** and skips normal startup repairs and update checks.
+
+[GameCleanup](../src/Molly.Core/Steam/GameCleanup.cs) finds deployments using recorded game paths, known installations and the last applied profile. Each uses the same ownership checks as **Disable Molly mods**. Run the stock-copy smoke test with `--with-ue4ss` to check two consecutive uninstalls and byte-for-byte restoration. In a disposable Windows account, check that Cancel leaves the launcher in place, a modified managed file prevents removal and a successful uninstall removes the matching launcher and registration after exit. Preserve profiles, downloads, credentials, saves and files owned by other tools.
+
 ## Package a release
+
+Keep the development version in `src/Molly/Molly.csproj` and `src/Molly/Package.appxmanifest` in sync. The release tag sets the portable version. The .NET SDK includes the checked-out Git commit in the informational version. The release script verifies both values and **Settings → Molly updates** shows the version and first eight characters of the commit.
 
 Push a stable tag such as `v1.1.0` to start the [Molly release workflow](../.github/workflows/release.yml). It runs the .NET 11 tests and builds the unsigned, self-contained Windows x64 executable. A tag build uploads `Molly-win-x64.exe` to a draft and publishes it after GitHub reports the expected size and SHA-256 digest. To build without publishing, use **Actions → Molly release → Run workflow** and enter a version tag.
 

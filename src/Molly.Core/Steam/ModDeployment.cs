@@ -7,7 +7,7 @@ namespace Molly.Core.Steam;
 
 public sealed class ModDeployment
 {
-    private const string ModPakName = "mods_P.pak";
+    internal const string ModPakName = "mods_P.pak";
     private readonly string _journalDirectory;
     private readonly Action _ensureGameClosed;
 
@@ -25,6 +25,8 @@ public sealed class ModDeployment
     public bool IsApplied(SteamInstallation installation) => GetAppliedLobbyTag(installation).HasValue;
 
     public bool IsGamePatched(SteamInstallation installation) => DrgModdingPatch.IsPatched(installation);
+
+    internal void EnsureGameClosed() => _ensureGameClosed();
 
     public bool SynchronizeGamePatch(SteamInstallation installation, bool disableBuiltInModding)
     {
@@ -122,14 +124,18 @@ public sealed class ModDeployment
             if (nextHash == previousHash)
             {
                 await Task.Run(() => DrgModdingPatch.Synchronize(installation, disableBuiltInModding, _ensureGameClosed), cancellationToken);
-                if (state.CurrentVerifiedOnly != verifiedOnly)
-                    await WriteStateAsync(deployment.Journal, state with { CurrentVerifiedOnly = verifiedOnly }, cancellationToken);
+                if (state.CurrentVerifiedOnly != verifiedOnly || state.GamePakPath is null)
+                    await WriteStateAsync(deployment.Journal, state with
+                    {
+                        CurrentVerifiedOnly = verifiedOnly,
+                        GamePakPath = Path.GetFullPath(installation.GamePakPath)
+                    }, cancellationToken);
                 SynchronizeLobbyName(deployment, tagged: !verifiedOnly);
                 return;
             }
 
             var pending = new DeploymentState(previousHash, nextHash, transactionId,
-                state.CurrentVerifiedOnly, verifiedOnly);
+                state.CurrentVerifiedOnly, verifiedOnly, Path.GetFullPath(installation.GamePakPath));
             await WriteStateAsync(deployment.Journal, pending, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             _ensureGameClosed();
@@ -153,7 +159,8 @@ public sealed class ModDeployment
 
     public async Task DisableAsync(SteamInstallation installation, CancellationToken cancellationToken = default)
     {
-        var deployment = GetPaths(installation);
+        // Steam can remove its stock archive while leaving the files Molly owns in place.
+        var deployment = GetPaths(installation, requireStock: false);
         _ensureGameClosed();
         using var deploymentLock = AcquireLock(deployment);
         var state = await RecoverAsync(deployment, await ReadStateAsync(deployment.Journal, cancellationToken), cancellationToken);
@@ -162,13 +169,14 @@ public sealed class ModDeployment
         {
             await Task.Run(() => DrgModdingPatch.Synchronize(installation, false, _ensureGameClosed), cancellationToken);
             if (state.CurrentHash is not null)
-                await WriteStateAsync(deployment.Journal, new DeploymentState(), cancellationToken);
+                await WriteStateAsync(deployment.Journal, new DeploymentState(GamePakPath: state.GamePakPath), cancellationToken);
             SynchronizeLobbyName(deployment, tagged: false);
             return;
         }
 
         var transactionId = Guid.NewGuid().ToString("N");
-        var pending = new DeploymentState(previousHash, TransactionId: transactionId, CurrentVerifiedOnly: state.CurrentVerifiedOnly);
+        var pending = new DeploymentState(previousHash, TransactionId: transactionId,
+            CurrentVerifiedOnly: state.CurrentVerifiedOnly, GamePakPath: state.GamePakPath);
         await WriteStateAsync(deployment.Journal, pending, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         _ensureGameClosed();
@@ -255,6 +263,8 @@ public sealed class ModDeployment
             throw ForeignPak();
         }
 
+        // Retain the location until the other deployment journals and lobby receipt are cleared.
+        completed = completed with { GamePakPath = state.GamePakPath };
         await WriteStateAsync(deployment.Journal, completed, CancellationToken.None);
         DeleteTemporaryFile(deployment.Staging(transactionId));
         DeleteTemporaryFile(backup);
@@ -271,12 +281,14 @@ public sealed class ModDeployment
         return installedHash;
     }
 
-    private DeploymentPaths GetPaths(SteamInstallation installation)
+    internal string JournalPath(SteamInstallation installation) => GetPaths(installation, requireStock: false).Journal;
+
+    private DeploymentPaths GetPaths(SteamInstallation installation, bool requireStock = true)
     {
         ArgumentNullException.ThrowIfNull(installation);
         var stockPak = Path.GetFullPath(installation.GamePakPath);
         if (!Path.GetFileName(stockPak).Equals(SteamInstallation.GamePakName, StringComparison.OrdinalIgnoreCase) ||
-            !File.Exists(stockPak))
+            (requireStock && !File.Exists(stockPak)))
             throw new FileNotFoundException($"Choose Steam's {SteamInstallation.GamePakName} before deploying mods.", stockPak);
 
         var directory = Path.GetDirectoryName(stockPak)!;
@@ -330,7 +342,7 @@ public sealed class ModDeployment
         }
     }
 
-    private static DeploymentState ReadState(string path)
+    internal static DeploymentState ReadState(string path)
     {
         using var stream = OpenJournal(path);
         return stream is null ? new DeploymentState() :
@@ -348,7 +360,8 @@ public sealed class ModDeployment
     private static FileStream? OpenJournal(string path, FileOptions options = FileOptions.None)
     {
         var stream = TryOpenRead(path, options, FileShare.Read | FileShare.Delete);
-        if (stream is not null && stream.Length > 4096)
+        // A Windows path may contain up to 32,767 characters, escaped as \uXXXX in JSON.
+        if (stream is not null && stream.Length > 256 * 1024)
         {
             stream.Dispose();
             throw new InvalidDataException("The Molly deployment journal is too large.");
@@ -422,7 +435,7 @@ public sealed class ModDeployment
 }
 
 internal sealed record DeploymentState(string? CurrentHash = null, string? PendingHash = null, string? TransactionId = null,
-    bool CurrentVerifiedOnly = false, bool PendingVerifiedOnly = false);
+    bool CurrentVerifiedOnly = false, bool PendingVerifiedOnly = false, string? GamePakPath = null);
 
 [JsonSerializable(typeof(DeploymentState))]
 [JsonSerializable(typeof(LobbyNameReceipt))]

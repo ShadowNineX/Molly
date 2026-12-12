@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <VersionPrefix>1.1.0</VersionPrefix>
     <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
     <RootNamespace>Molly</RootNamespace>
@@ -75,6 +76,20 @@
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools.WinApp" Version="0.8.0" />
   </ItemGroup>
+
+  <!-- WinApp also queries AssignTargetPaths on a no-build launch. Only publish for an actual build. -->
+  <Target Name="PublishMollyRuntime" BeforeTargets="BeforeBuild"
+          Condition="'$(SkipMollyRuntime)' != 'true' and '$(DesignTimeBuild)' != 'true' and '$(NoBuild)' != 'true'">
+    <Exec Command='dotnet publish "..\Molly.Runtime\Molly.Runtime.csproj" -c "$(Configuration)" -r win-x64 -o "$(IntermediateOutputPath)MollyRuntime" --nologo' />
+  </Target>
+
+  <Target Name="EmbedMollyRuntime" BeforeTargets="AssignTargetPaths"
+          Condition="'$(SkipMollyRuntime)' != 'true' and '$(DesignTimeBuild)' != 'true'">
+    <ItemGroup>
+      <EmbeddedResource Include="$(IntermediateOutputPath)MollyRuntime\Molly.Runtime.dll"
+                        LogicalName="Molly.Runtime.dll" WithCulture="false" />
+    </ItemGroup>
+  </Target>
 
   <!--
     Defining the "HasPackageAndPublishMenuAddedByProject" property here allows the Solution

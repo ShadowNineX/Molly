@@ -220,7 +220,7 @@ public sealed class ModDeploymentTests : IDisposable
         await _deployment.ApplyAsync(_installation, second, cancellation);
 
         Assert.Equal("second profile", await File.ReadAllTextAsync(DeployedPak, cancellation));
-        Assert.Equal(new DeploymentState(secondHash), await ReadJournalAsync(cancellation));
+        Assert.Equal(new DeploymentState(secondHash, GamePakPath: _installation.GamePakPath), await ReadJournalAsync(cancellation));
         Assert.Empty(Directory.GetFiles(_pakDirectory, ".molly-*.tmp"));
         await AssertProtectedFilesAsync(cancellation);
     }

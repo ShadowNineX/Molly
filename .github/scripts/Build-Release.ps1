@@ -44,6 +44,12 @@ try {
         ($versionInfo.ProductVersion -split '\+', 2)[0] -cne $releaseVersion) {
         throw "Molly.exe does not report release version $releaseVersion."
     }
+    if (Test-Path -LiteralPath (Join-Path $repository '.git')) {
+        $commit = git -C $repository rev-parse HEAD
+        if ($LASTEXITCODE -ne 0 -or $versionInfo.ProductVersion -cne "$releaseVersion+$commit") {
+            throw 'Molly.exe does not identify the checked-out Git commit.'
+        }
+    }
 
     $stream = [IO.File]::OpenRead($exe)
     try {

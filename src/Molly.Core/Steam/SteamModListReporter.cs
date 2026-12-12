@@ -1,127 +1,27 @@
-using System.ComponentModel;
-using System.Diagnostics;
 using System.Globalization;
-using System.Runtime.InteropServices;
-using System.Runtime.Versioning;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Molly.Core.Integration;
-using Molly.Core.ModIo;
-using Molly.Core.Profiles;
+using Molly.Unreal;
 
 namespace Molly.Core.Steam;
 
+// Payload and inspection helpers shared by Molly's manager and NativeAOT runtime.
+// The runtime owns all work that must continue after the manager closes.
 public static class SteamModListReporter
 {
-    public const string Scheme = "molly-drg";
-    internal const string LobbyUri = Scheme + "://lobby/";
     private const int SteamValueLimit = 8192;
-    // DRG displays nonzero categories in the tooltip. Only 1 and 2 trigger its
-    // approved/sandbox joining workflow. A Molly entry is informational.
     private const int InformationalCategory = 3;
-    private static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(5);
-
-    internal static bool IsLobbyActivation(string? uri) => string.Equals(uri, LobbyUri, StringComparison.OrdinalIgnoreCase);
-
-    // Steam tracks the caller until its process exits, even after SteamAPI_Shutdown.
-    // Run only in the headless protocol activation, never in the manager window.
-    public static async Task RunForActivationAsync(string? uri, string dataDirectory, CancellationToken cancellationToken = default,
-        ModIoClientFactory? clients = null)
-    {
-        if (!IsLobbyActivation(uri) || !OperatingSystem.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64)
-            return;
-        cancellationToken.ThrowIfCancellationRequested();
-        try
-        {
-            var options = await new ProfileStore(dataDirectory).ReadLobbyOptionsAsync(cancellationToken).ConfigureAwait(false);
-            if (options?.AppliedProfile?.GamePakPath is not { } path) return;
-            var installation = SteamInstallation.FromPakPath(path);
-            using var game = installation.OpenRunningGame();
-            if (game is null) return;
-            using var session = TryClaimSession(game.Id);
-            if (session is null) return;
-            var deployment = new ModDeployment(dataDirectory);
-            await RunUntilExitAsync(game, token => RunSessionAsync(installation, deployment, options, clients, token), cancellationToken)
-                .ConfigureAwait(false);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or
-            EntryPointNotFoundException or DllNotFoundException or BadImageFormatException or InvalidOperationException or Win32Exception)
-        {
-            Debug.WriteLine($"Steam lobby mod report stopped ({exception.GetType().Name}).");
-        }
-    }
-
-    [SupportedOSPlatform("windows")]
-    internal static EventWaitHandle? TryClaimSession(int gameId)
-    {
-        var session = new EventWaitHandle(false, EventResetMode.ManualReset,
-            $@"Local\Molly.SteamLobby.{gameId}", out bool first);
-        if (first) return session;
-        session.Dispose();
-        return null;
-    }
-
-    internal static async Task RunUntilExitAsync(Process game, Func<CancellationToken, Task> report, CancellationToken token)
-    {
-        token.ThrowIfCancellationRequested();
-        if (game.HasExited) return;
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
-        var exit = game.WaitForExitAsync(stop.Token);
-        var reporting = Task.Run(() => report(stop.Token), stop.Token);
-        await Task.WhenAny(exit, reporting).ConfigureAwait(false);
-        await stop.CancelAsync().ConfigureAwait(false);
-        // Let SteamAPI_Shutdown finish, but never keep the helper alive on a stuck native call.
-        try { await reporting.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false); }
-        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
-        catch (TimeoutException) when (!reporting.IsCompleted) { }
-    }
-
-    private static async Task RunSessionAsync(SteamInstallation installation, ModDeployment deployment,
-        ModProfileCollection options, ModIoClientFactory? clients, CancellationToken token)
-    {
-        var (manifest, tagged) = ReadAppliedManifest(installation, deployment, token);
-        if (manifest is null) return;
-        var lookup = options.LookupLobbyMods && manifest.LookupLobbyMods && clients is not null
-            ? LobbyModLookup.RunAsync(installation, clients, token) : Task.CompletedTask;
-        var publish = options.ShowLobbyModList && tagged && manifest.PublishLobbyMods &&
-            BuildPayload(manifest.Mods) is { } payload && FindSteamLibrary(installation) is { } library
-            ? PublishAsync(library, payload, token) : Task.CompletedTask;
-        await Task.WhenAll(lookup, publish).ConfigureAwait(false);
-    }
-
-    private static async Task PublishAsync(string library, string payload, CancellationToken token)
-    {
-        SteamLobbyClient? client = null;
-        try
-        {
-            using var timer = new PeriodicTimer(RefreshInterval);
-            do
-            {
-                token.ThrowIfCancellationRequested();
-                client ??= SteamLobbyClient.Open(library);
-                client?.Publish(payload);
-            } while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false));
-        }
-        finally { client?.Dispose(); }
-    }
 
     internal static string? ReadAppliedPayload(SteamInstallation installation, ModDeployment deployment,
         CancellationToken cancellationToken = default)
     {
-        var (manifest, tagged) = ReadAppliedManifest(installation, deployment, cancellationToken);
-        return tagged && manifest is { PublishLobbyMods: true } ? BuildPayload(manifest.Mods) : null;
-    }
-
-    private static (BundleManifest? Manifest, bool Tagged) ReadAppliedManifest(SteamInstallation installation,
-        ModDeployment deployment, CancellationToken cancellationToken)
-    {
         cancellationToken.ThrowIfCancellationRequested();
-        if (deployment.GetAppliedLobbyTag(installation) is not bool tagged) return default;
+        if (deployment.GetAppliedLobbyTag(installation) is not true) return null;
         using var archive = ModArchive.Open(Path.Combine(installation.PackageDirectory, DrgPackageBuilder.OutputFileName), cancellationToken);
-        if (!DrgLobbyStartupPatch.IsInstalled(archive)) return default;
         var manifest = JsonSerializer.Deserialize(archive.Read(DrgPackageBuilder.ManifestPath), BundleJsonContext.Default.BundleManifest);
-        return (manifest, tagged);
+        return manifest is { PublishLobbyMods: true } ? BuildPayload(manifest.Mods) : null;
     }
 
     internal static string? BuildPayload(IEnumerable<BundleMod> mods) =>
@@ -129,10 +29,13 @@ public static class SteamModListReporter
             .Select(mod => new SteamModListEntry(mod.ModIoId!.Value.ToString(CultureInfo.InvariantCulture),
                 mod.Version ?? "", InformationalCategory)));
 
+    internal static string? BuildPayload(IEnumerable<(long Id, string? Version)> mods) =>
+        EncodePayload(mods.Where(mod => mod.Id > 0).DistinctBy(mod => mod.Id)
+            .Select(mod => new SteamModListEntry(mod.Id.ToString(CultureInfo.InvariantCulture),
+                mod.Version ?? "", InformationalCategory)));
+
     internal static string? IncludeNativePak(string payload, string existing)
     {
-        // With built-in modding enabled, DRG advertises our entire PAK as one local file.
-        // Keep its exact record and joining policy. Never replace another manager's list.
         try
         {
             if (JsonSerializer.Deserialize(existing, SteamModListJsonContext.Default.SteamModListEntryArray)
@@ -151,7 +54,6 @@ public static class SteamModListReporter
         foreach (var entry in entries)
         {
             var bytes = JsonSerializer.SerializeToUtf8Bytes(entry, SteamModListJsonContext.Default.SteamModListEntry);
-            // Leave room for the closing bracket and Steam's terminating NUL.
             if (buffer.Length + bytes.Length + suffix.Length + 3 > SteamValueLimit) continue;
             if (buffer.Length > 1) buffer.WriteByte((byte)',');
             buffer.Write(bytes);

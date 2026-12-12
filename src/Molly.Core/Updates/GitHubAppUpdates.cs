@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Security.Cryptography;
 using System.Text.Json.Serialization;
 
 namespace Molly.Core.Updates;
@@ -25,7 +24,7 @@ public sealed class GitHubAppUpdates(HttpClient httpClient)
         CancellationToken cancellationToken = default)
     {
         string assetName = AssetName(architecture);
-        using var request = Get(LatestRelease);
+        using var request = GitHubReleaseAsset.Get(LatestRelease);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         request.Headers.Add("X-GitHub-Api-Version", "2022-11-28");
         using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
@@ -83,71 +82,9 @@ public sealed class GitHubAppUpdates(HttpClient httpClient)
             throw new InvalidDataException("This release has invalid update package metadata.");
         }
 
-        using var response = await GetReleaseAssetAsync(expectedUri, cancellationToken);
-        response.EnsureSuccessStatusCode();
-        if (response.Content.Headers.ContentLength is long length && length != release.Size)
-        {
-            throw new InvalidDataException("The update package size does not match the release.");
-        }
-
-        await using var source = await response.Content.ReadAsStreamAsync(cancellationToken);
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        var buffer = new byte[128 * 1024];
-        long total = 0;
-        progress?.Report(new AppUpdateProgress("Downloading update", 0) { DownloadedBytes = 0 });
-        int previousPercent = 0;
-        int read;
-        while ((read = await source.ReadAsync(buffer.AsMemory(), cancellationToken)) > 0)
-        {
-            total += read;
-            if (total > release.Size)
-            {
-                throw new InvalidDataException("The update package is larger than the release specifies.");
-            }
-
-            hash.AppendData(buffer.AsSpan(0, read));
-            await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
-            int percent = (int)(100 * total / release.Size);
-            if (percent != previousPercent)
-            {
-                progress?.Report(new AppUpdateProgress("Downloading update", percent) { DownloadedBytes = total });
-                previousPercent = percent;
-            }
-        }
-
-        if (total != release.Size || !Convert.ToHexString(hash.GetHashAndReset()).Equals(release.Sha256, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidDataException("The update package did not pass its release integrity check.");
-        }
-    }
-
-    private async Task<HttpResponseMessage> GetReleaseAssetAsync(Uri uri, CancellationToken cancellationToken)
-    {
-        using var request = Get(uri);
-        var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        if (response.StatusCode is not (HttpStatusCode.Found or HttpStatusCode.TemporaryRedirect or HttpStatusCode.SeeOther))
-        {
-            return response;
-        }
-
-        using (response)
-        {
-            if (response.Headers.Location is not { IsAbsoluteUri: true, Scheme: "https", IsDefaultPort: true, UserInfo.Length: 0 } location ||
-                location.Host is not ("release-assets.githubusercontent.com" or "objects.githubusercontent.com"))
-            {
-                throw new InvalidDataException("GitHub redirected the update to an unexpected download host.");
-            }
-
-            using var redirected = Get(location);
-            return await httpClient.SendAsync(redirected, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        }
-    }
-
-    private static HttpRequestMessage Get(Uri uri)
-    {
-        var request = new HttpRequestMessage(HttpMethod.Get, uri);
-        request.Headers.UserAgent.ParseAdd("Molly-App-Updates");
-        return request;
+        var asset = new GitHubReleaseAsset(expectedUri, release.Size, release.Sha256);
+        await asset.DownloadAsync(httpClient, destination, cancellationToken, (percent, total) =>
+            progress?.Report(new AppUpdateProgress("Downloading update", percent) { DownloadedBytes = total }));
     }
 
     private static string AssetName(string architecture) => architecture switch

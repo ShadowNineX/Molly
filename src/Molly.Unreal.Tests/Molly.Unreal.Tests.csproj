@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <ApplicationManifest>../PakTools.manifest</ApplicationManifest>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3.mtp-v2" Version="4.0.4" />
+    <ProjectReference Include="../Molly.Unreal/Molly.Unreal.csproj" />
+    <Using Include="Xunit" />
+    <TestingPlatformBuilderHook Remove="@(TestingPlatformBuilderHook->WithMetadataValue('DisplayName', 'Microsoft.Testing.Extensions.Telemetry'))" />
+  </ItemGroup>
+</Project>

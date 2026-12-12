@@ -88,7 +88,7 @@
                         <TextBlock
                             x:Name="LobbyModListHint"
                             Style="{StaticResource SecondaryTextStyle}"
-                            Text="When you host a [MODDED] lobby, show your mod.io list in the server browser. DRG starts a helper through a local Windows link and it exits with the game. Reapply your profile after changing this setting."
+                            Text="Show your mod.io list when you host a [MODDED] lobby. Apply mods to install UE4SS 4.0.0 and Molly’s in-game mod automatically. The first download requires internet access."
                             TextWrapping="Wrap" />
                     </StackPanel>
                     <ToggleSwitch
@@ -114,7 +114,7 @@
                         <TextBlock x:Name="LookupLobbyModsLabel" AutomationProperties.HeadingLevel="Level2"
                             Style="{StaticResource SectionHeadingStyle}" Text="Look up lobby mod names" TextWrapping="Wrap" />
                         <TextBlock x:Name="LookupLobbyModsHint" Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap"
-                            Text="When you hover over a server, the game helper looks up missing mod IDs using your mod.io connection. No mod downloads. You can close Molly after applying your profile." />
+                            Text="Show mod names when you hover over a server. Apply mods to install UE4SS and Molly’s in-game mod automatically. Save a mod.io API key and reapply to look up unknown IDs." />
                     </StackPanel>
                     <ToggleSwitch x:Name="LookupLobbyModsSwitch" Grid.Column="1" MinWidth="0" VerticalAlignment="Center"
                         AutomationProperties.HelpText="{Binding Text, ElementName=LookupLobbyModsHint}"
@@ -202,6 +202,7 @@
                         Text="Molly updates" />
                     <TextBlock
                         x:Name="AppUpdateVersion"
+                        IsTextSelectionEnabled="True"
                         Style="{StaticResource SecondaryTextStyle}"
                         TextWrapping="Wrap" />
                     <Grid x:Name="AppUpdateStatusRow" Visibility="Collapsed">
@@ -226,6 +227,17 @@
                             TextWrapping="Wrap" />
                     </Grid>
                     <Button x:Name="CheckAppUpdateButton" Click="CheckAppUpdate" Content="Check for updates" IsEnabled="False" />
+                </StackPanel>
+
+                <StackPanel x:Name="UninstallSection" Spacing="8" Visibility="Collapsed">
+                    <Border Height="1" Margin="0,0,0,12" Background="{ThemeResource MollyRuleBrush}" />
+                    <TextBlock AutomationProperties.HeadingLevel="Level2"
+                        Style="{StaticResource SectionHeadingStyle}" Text="Uninstall Molly" />
+                    <TextBlock Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap"
+                        Text="Restore DRG and remove this launcher. Your profiles, downloads and saved games stay on this PC." />
+                    <TextBlock x:Name="RegistrationWarning" Style="{StaticResource ErrorTextStyle}" TextWrapping="Wrap"
+                        Visibility="Collapsed" Text="Windows couldn’t add Molly to Installed apps. You can uninstall it here." />
+                    <Button x:Name="UninstallButton" Click="Uninstall" Content="Uninstall Molly" />
                 </StackPanel>
             </StackPanel>
         </ScrollViewer>

@@ -33,7 +33,6 @@ public partial class App : Application
     /// <param name="args">Details about the launch request and process.</param>
     protected override async void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
     {
-        if (await LobbyActivation.TryHandleAsync()) return;
         if (await PortableUpdateWorker.TryHandleLaunchAsync()) return;
 
         MainWindow = CreateMainWindow();
@@ -46,9 +45,10 @@ public partial class App : Application
         var directory = MainPageViewModel.DataDirectory;
         var credentials = new CredentialStore(Path.Combine(directory, "Credentials"));
         var modIo = new ModIoClientFactory(credentials.ReadAsync);
-        var model = new MainPageViewModel(credentials, modIo, new ProfileStore(directory), new ModDeployment(directory));
-
         var github = new HttpClient(ApiTransport.CreateHandler()) { Timeout = TimeSpan.FromSeconds(30) };
+        var model = new MainPageViewModel(credentials, modIo, new ProfileStore(directory), new ModDeployment(directory),
+            new DrgRuntimeDeployment(directory), new Ue4ssDeployment(directory, github));
+
         var installer = new AppUpdateInstaller(new GitHubAppUpdates(github));
         var window = new MainWindow(new MainPage(model, installer));
         window.Closed += (_, _) =>

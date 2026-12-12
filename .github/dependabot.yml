@@ -5,6 +5,9 @@ updates:
       - /src/Molly
       - /src/Molly.Core
       - /src/Molly.Core.Tests
+      - /src/Molly.Runtime.Tests
+      - /src/Molly.Unreal
+      - /src/Molly.Unreal.Tests
     schedule:
       interval: weekly
 

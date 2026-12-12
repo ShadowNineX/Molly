@@ -10,6 +10,12 @@ internal sealed class CredentialStore(string directory)
 {
     public bool Contains(ModIoCredentialKind kind) => File.Exists(GetPath(kind));
 
+    internal async Task<string?> ReadValueAsync(ModIoCredentialKind kind)
+    {
+        var credential = await ReadAsync(kind);
+        return credential?.Value;
+    }
+
     public async Task StoreAsync(ModIoCredentialKind kind, string value, CancellationToken cancellationToken = default)
     {
         _ = new ModIoCredential(kind, value);

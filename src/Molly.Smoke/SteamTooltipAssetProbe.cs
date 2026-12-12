@@ -1,5 +1,8 @@
-using Molly.Core.Integration;
 using Molly.Core.Steam;
+using Molly.Unreal;
+using Molly.Unreal.Blueprints;
+using Molly.Unreal.Drg;
+using Molly.Unreal.Runtime;
 using UAssetAPI;
 using UAssetAPI.ExportTypes;
 using UAssetAPI.Kismet.Bytecode;
@@ -9,12 +12,11 @@ namespace Molly.Smoke;
 
 internal static class SteamTooltipAssetProbe
 {
-    public static void VerifyFallback(ModArchive output, bool live = false)
+    public static void VerifyFallback(ModArchive output, bool live = false, Guid? session = null)
     {
         var entry = CookedPackage.Read(output.Read(DrgLobbyTooltipPatch.HeaderPath), output.Read(DrgLobbyTooltipPatch.ExportsPath));
         var code = Expressions(entry, "SetMetaData");
-        if (code.OfType<EX_SwitchValue>().Any(s => s.IndexTerm is EX_InstanceVariable) ||
-            !Calls(entry, code, "Conv_StringToText") || !Calls(entry, code, "Left") ||
+        if (!Calls(entry, code, "Conv_StringToText") || !Calls(entry, code, "Left") ||
             code.OfType<EX_StringConst>().Any(c => c.Value == "Error"))
             throw new InvalidDataException("Lobby tooltip labels or fallback are invalid.");
 
@@ -24,25 +26,50 @@ internal static class SteamTooltipAssetProbe
         foreach (var instruction in script)
             instruction.Visit(entry, ref offset, (expression, position) => positions[expression] = position);
         if (script.OfType<EX_Jump>().Single().CodeOffset != positions[script[^2]] ||
-            script.OfType<EX_JumpIfNot>().Single().CodeOffset != positions[script[Array.IndexOf(script, script.OfType<EX_Jump>().Single()) + 1]])
+            script.OfType<EX_JumpIfNot>().First().CodeOffset != positions[script[Array.IndexOf(script, script.OfType<EX_Jump>().Single()) + 1]])
             throw new InvalidDataException("Invalid jump in the cooked tooltip.");
 
-        var resolver = entry.Exports.OfType<FunctionExport>().SingleOrDefault(f => f.ObjectName.ToString() == DrgLobbyLookup.Callback);
-        if (live != (resolver is not null)) throw new InvalidDataException("Unexpected lookup mode.");
-        if (resolver is null) return;
-        var body = Expressions(entry, DrgLobbyLookup.Callback);
-        foreach (var call in new[] { "DoesSaveGameExist", "SaveGameToSlot", "LoadGameFromSlot", "K2_SetTimer", "Conv_StringToInt", "SetText" })
-            if (!Calls(entry, body, call)) throw new InvalidDataException($"Missing tooltip call {call}.");
-        var boundaries = new HashSet<uint>();
-        offset = 0;
-        foreach (var expression in resolver.ScriptBytecode)
+        if (Calls(entry, code, "DownloadImage") || entry.Exports.Any(item => item.ObjectName.ToString() == "MollyTitleImage"))
+            throw new InvalidDataException("A legacy HTTP title image was packaged.");
+        var requests = script.OfType<EX_Let>().Where(set =>
+            set.Value.New.Path is [var field] && field.ToString() == DrgLobbyTitleRequest.PendingField).ToArray();
+        if (session is { } id)
         {
-            boundaries.Add(offset);
-            offset += expression.GetSize(entry);
+            var construct = Expressions(entry, "Construct");
+            if (!Calls(entry, construct, "GetActiveWidgetIndex") || !Calls(entry, construct, "SetActiveWidgetIndex") ||
+                !construct.OfType<EX_LocalVirtualFunction>().Any(call =>
+                    call.VirtualFunctionName.ToString() == "SetMetaData" && call.Parameters is [EX_NoObject]))
+                throw new InvalidDataException("A stalled native metadata request can leave the tooltip loading.");
+            if (requests is not [{ Expression: EX_StringConst { Value: "" } }, { Expression: EX_CallMath }] ||
+                !code.OfType<EX_StringConst>().Any(c => c.Value == new LobbyTitleEndpoint(id).Prefix) ||
+                !code.OfType<EX_InstanceVariable>().Any(v => v.Variable.New.Path is [var f] && f.ToString() == "Name_Label") ||
+                script.OfType<EX_JumpIfNot>().Count() != 4 ||
+                script.OfType<EX_JumpIfNot>().Skip(1).Any(branch => branch.CodeOffset != positions[script[^2]]))
+                throw new InvalidDataException("The UE4SS title request or its fallback guards were lost.");
         }
-        if (body.OfType<EX_Jump>().Any(j => !boundaries.Contains(j.CodeOffset)) ||
-            body.OfType<EX_JumpIfNot>().Any(j => !boundaries.Contains(j.CodeOffset)))
-            throw new InvalidDataException("Invalid callback jump.");
+        else if (requests.Length != 0)
+            throw new InvalidDataException("An offline tooltip contains a live lookup.");
+
+        if (entry.Imports.Any(import => import.ObjectName.ToString() is
+                "LoadGameFromSlot" or "SaveGameToSlot" or "DoesSaveGameExist" or "SaveGame") ||
+            entry.Exports.Any(export => export.ObjectName.ToString() == "MollyLobbyReply_C"))
+            throw new InvalidDataException("Lobby title lookup must not touch the save system.");
+
+        var graph = Expressions(entry, "ExecuteUbergraph_ITM_Modding_ToolTip_Entry");
+        if (!Calls(entry, graph, "K2_RequestModMetaData") || !Calls(entry, graph, "GetCachedModioModMetaData"))
+            throw new InvalidDataException("The stock mod.io metadata path was lost.");
+
+        var selection = code.OfType<EX_SwitchValue>().SingleOrDefault(s => s.IndexTerm is EX_InstanceVariable);
+        if (live != (selection is not null)) throw new InvalidDataException("Unexpected lookup mode.");
+        if (selection is not null &&
+            (selection.Cases is not [
+                {
+                    CaseIndexValueTerm: EX_StringConst { Value: "42" },
+                    CaseTerm: EX_StringConst { Value: "First" }
+                }] ||
+            selection.Cases[0].NextOffset != positions[selection.DefaultTerm] ||
+            selection.EndGotoOffset != positions[selection.DefaultTerm] + selection.DefaultTerm.GetSize(entry)))
+            throw new InvalidDataException("The cooked profile title lookup is invalid.");
     }
 
     public static void Verify(ModArchive stock)

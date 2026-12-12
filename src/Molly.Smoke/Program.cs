@@ -4,6 +4,9 @@ using Molly.Core.Integration;
 using Molly.Core.ModIo;
 using Molly.Core.Profiles;
 using Molly.Core.Steam;
+using Molly.Unreal;
+using Molly.Unreal.Blueprints;
+using Molly.Unreal.Drg;
 using UAssetAPI;
 
 const string markerPath = "FSD/Content/MollySmoke.bin";
@@ -13,9 +16,15 @@ if (args is ["--inspect-steam-lobby", ..])
     return await Molly.Smoke.SteamLobbyProbe.RunAsync(args[1..]);
 }
 
+string? runtimePath = null;
+if (args is [_, .., "--with-ue4ss", var path])
+{
+    runtimePath = path;
+    args = args[..^2];
+}
 if (args.Length is < 1 or > 2 || (args.Length == 2 && args[1] != "--blueprints"))
 {
-    await Console.Error.WriteLineAsync("Usage: Molly.Smoke <path to FSD-WindowsNoEditor.pak> [--blueprints]");
+    await Console.Error.WriteLineAsync("Usage: Molly.Smoke <path to FSD-WindowsNoEditor.pak> [--blueprints] [--with-ue4ss <published Molly.Runtime.dll>]");
     await Console.Error.WriteLineAsync("       Molly.Smoke --inspect-steam-lobby [lobby-id]");
     return 2;
 }
@@ -25,7 +34,7 @@ var work = Path.Combine(Path.GetTempPath(), $"molly-engine-smoke-{Guid.NewGuid()
 Directory.CreateDirectory(work);
 using var stock = ModArchive.Open(stockPath);
 Molly.Smoke.SteamTooltipAssetProbe.Verify(stock);
-Console.WriteLine("PASS: stock Steam tooltip mod input, viewer grouping, mod.io lookup, and row limit.");
+Console.WriteLine("PASS: stock Steam tooltip mod input, viewer grouping, fallback titles, and row limit.");
 const string controller = "FSD/Content/Game/BP_PlayerControllerBase";
 const string controllerHeader = controller + CookedPackage.AssetExtension;
 const string controllerExports = controller + CookedPackage.ExportsExtension;
@@ -58,8 +67,6 @@ using (var outputArchive = ModArchive.Open(output))
     Require(outputArchive.Read(controllerExports).SequenceEqual(stock.Read(controllerExports)), "Stock replacement exports did not survive the PAK merge.");
     Molly.Smoke.BlueprintProbe.VerifyServerNameEditor(stock, outputArchive);
     Molly.Smoke.SteamTooltipAssetProbe.VerifyFallback(outputArchive);
-    Require(!DrgLobbyStartupPatch.IsInstalled(stock), "The stock game instance unexpectedly started the lobby helper.");
-    Require(DrgLobbyStartupPatch.IsInstalled(outputArchive), "Invalid Steam lobby startup event.");
 }
 Require(result.ModCount == 2 && result.Warnings.Count > 0 && !result.VerifiedOnly, "Build diagnostics were incomplete.");
 
@@ -75,44 +82,51 @@ using (var verifiedPak = ModArchive.Open(verifiedPath))
     Molly.Smoke.SteamTooltipAssetProbe.VerifyFallback(verifiedPak);
     Require(!verifiedPak.Contains(DrgLobbyNamePatch.HeaderPath) && !verifiedPak.Contains(DrgLobbyNamePatch.ExportsPath),
         "A Verified-only PAK patched DRG’s server-name editor.");
-    Require(!verifiedPak.Contains(DrgLobbyStartupPatch.HeaderPath) && !verifiedPak.Contains(DrgLobbyStartupPatch.ExportsPath),
-        "A Verified-only PAK started the Steam lobby helper.");
 }
 
-var noHelperPath = Path.Combine(work, "without-helper.pak");
+var noRuntimePath = Path.Combine(work, "without-runtime.pak");
 var lookupPath = Path.Combine(work, "lookup-only.pak");
-new DrgPackageBuilder { LookupLobbyMods = true }.Build(stockPath, verifiedProfile, lookupPath);
+var lookupSession = Guid.NewGuid();
+var lookupResult = new DrgPackageBuilder { LookupLobbyMods = true, LookupSession = lookupSession }
+    .Build(stockPath, verifiedProfile, lookupPath);
+Require(lookupResult.LookupSession == lookupSession, "The live tooltip failed to build. " + string.Join(" ", lookupResult.Warnings));
 using (var lookupOnly = ModArchive.Open(lookupPath))
 {
-    Molly.Smoke.SteamTooltipAssetProbe.VerifyFallback(lookupOnly, live: true);
-    Require(DrgLobbyStartupPatch.IsInstalled(lookupOnly), "Missing tooltip helper.");
+    Molly.Smoke.SteamTooltipAssetProbe.VerifyFallback(lookupOnly, live: true, session: lookupSession);
 }
-new DrgPackageBuilder().Build(stockPath, profile, noHelperPath);
-using (var withoutHelper = ModArchive.Open(noHelperPath))
+var offlinePath = Path.Combine(work, "lookup-offline.pak");
+new DrgPackageBuilder { LookupLobbyMods = true }.Build(stockPath, verifiedProfile, offlinePath);
+using (var offline = ModArchive.Open(offlinePath))
+    Molly.Smoke.SteamTooltipAssetProbe.VerifyFallback(offline, live: true);
+new DrgPackageBuilder().Build(stockPath, profile, noRuntimePath);
+using (var withoutRuntime = ModArchive.Open(noRuntimePath))
 {
-    Molly.Smoke.BlueprintProbe.VerifyServerNameEditor(stock, withoutHelper);
-    Molly.Smoke.SteamTooltipAssetProbe.VerifyFallback(withoutHelper);
-    Require(!withoutHelper.Contains(DrgLobbyStartupPatch.HeaderPath) && !withoutHelper.Contains(DrgLobbyStartupPatch.ExportsPath),
-        "A disabled lobby setting still started a helper.");
+    Molly.Smoke.BlueprintProbe.VerifyServerNameEditor(stock, withoutRuntime);
+    Molly.Smoke.SteamTooltipAssetProbe.VerifyFallback(withoutRuntime);
 }
-Console.WriteLine("PASS: game startup requests only the fixed local lobby link, gated by settings and approval.");
+Console.WriteLine("PASS: tooltip lookup is packaged without a game-startup link; the native runtime is deployed separately.");
 
 var installRoot = Path.Combine(work, "SimulatedSteamInstall", "FSD");
 var game = Path.Combine(installRoot, "Content", "Paks");
 Directory.CreateDirectory(game);
+Directory.CreateDirectory(Path.Combine(installRoot, "Binaries", "Win64"));
 var pretendStock = Path.Combine(game, SteamInstallation.GamePakName);
 await File.WriteAllTextAsync(pretendStock, "protected stock sentinel");
 var install = new SteamInstallation(pretendStock, null, null);
-var deploy = new ModDeployment(Path.Combine(work, "Ownership"));
+var ownership = Path.Combine(work, "Ownership");
+var deploy = new ModDeployment(ownership);
+var runtimeDeploy = new DrgRuntimeDeployment(ownership, static () => { });
 var settings = Path.Combine(installRoot, "Saved", "Config", "WindowsNoEditor", "GameUserSettings.ini");
 const string mixedPayload = """[{"name":"42","version":"2.1","category":3},{"name":"55","version":"","category":3}]""";
 Require(SteamModListReporter.ReadAppliedPayload(install, deploy) is null, "The reporter found a mod list before applying the profile.");
-await deploy.ApplyAsync(install, noHelperPath, verifiedOnly: false);
+await deploy.ApplyAsync(install, noRuntimePath, verifiedOnly: false);
 Require((await File.ReadAllTextAsync(settings)).Contains("LocalGameServerName=[MODDED]", StringComparison.Ordinal),
-    "Applying without the helper did not set the Game Server Name tag.");
-Require(deploy.IsApplied(install) && SteamModListReporter.ReadAppliedPayload(install, deploy) is null,
-    "An owned, tagged PAK without the game startup trigger was allowed to report a mod list.");
+    "Applying without the runtime did not set the Game Server Name tag.");
+Require(deploy.IsApplied(install), "An owned, tagged PAK was not applied.");
 await deploy.ApplyAsync(install, output, result.VerifiedOnly);
+await runtimeDeploy.ApplyAsync(install, new byte[] { 1, 2, 3 }, profile.Mods,
+    publishLobbyMods: true, lookupLobbyMods: false, apiKey: null);
+Require(runtimeDeploy.IsInstalled(install), "The native DRG runtime was not installed.");
 Require(deploy.IsApplied(install), "A verified Molly archive did not deploy.");
 Require(SteamModListReporter.ReadAppliedPayload(install, deploy) == mixedPayload,
     "The reporter did not read exactly the enabled mod.io entries from Molly's applied PAK.");
@@ -127,12 +141,20 @@ Require(!File.Exists(settings), "The Verified-only profile kept the previous lob
 Require(SteamModListReporter.ReadAppliedPayload(install, deploy) is null,
     "The reporter produced a mod list for a Verified-only profile.");
 await deploy.DisableAsync(install);
+await runtimeDeploy.RemoveAsync(install);
+Require(!runtimeDeploy.IsInstalled(install), "The native DRG runtime was not removed.");
 Require(!File.Exists(Path.Combine(game, DrgPackageBuilder.OutputFileName)), "The owned PAK was not removed.");
 Require(SteamModListReporter.ReadAppliedPayload(install, deploy) is null, "The reporter found a mod list after disabling the profile.");
 Require(!File.Exists(settings), "Molly did not restore the game's previous Game Server Name settings.");
 Require(await File.ReadAllTextAsync(pretendStock) == "protected stock sentinel", "The protected stock file changed.");
 Console.WriteLine($"PASS: stock index, PAK and ZIP, file precedence, split replacement, CUE4Parse verification, and apply/disable in {work}.");
 Console.WriteLine("PASS: an Approved mod produces a Steam mod list, and a Verified-only profile omits the tag and mod list.");
+if (runtimePath is not null)
+{
+    var taggedProfile = profile with { Mods = [firstMod, disabledMod] };
+    await Molly.Smoke.ModdingDeploymentProbe.VerifyAsync(stockPath, runtimePath, taggedProfile);
+    Console.WriteLine("PASS: patched a temporary DRG copy, matched the runtime's lobby list and tooltip session, and restored the original bytes.");
+}
 if (args.Length == 2)
 {
     var blueprintPak = Molly.Smoke.BlueprintProbe.BuildAndVerify(stock, stockPath, work);

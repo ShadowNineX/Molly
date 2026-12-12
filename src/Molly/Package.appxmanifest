@@ -14,7 +14,7 @@
   <Identity
     Name="0AC8D9CB-2D9B-401E-8D53-37D22216BAFF"
     Publisher="CN=AppPublisher"
-    Version="1.0.0.0" />
+    Version="1.1.0.0" />
 
   <mp:PhoneIdentity PhoneProductId="0AC8D9CB-2D9B-401E-8D53-37D22216BAFF" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
 
@@ -52,13 +52,6 @@
       <uap7:Properties>
         <uap8:ActiveCodePage>UTF-8</uap8:ActiveCodePage>
       </uap7:Properties>
-      <Extensions>
-        <uap:Extension Category="windows.protocol">
-          <uap:Protocol Name="molly-drg">
-            <uap:DisplayName>Molly DRG lobby</uap:DisplayName>
-          </uap:Protocol>
-        </uap:Extension>
-      </Extensions>
     </Application>
   </Applications>
 

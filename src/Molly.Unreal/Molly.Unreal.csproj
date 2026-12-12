@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="UAssetAPI" Version="1.1.0" />
+    <PackageReference Include="CUE4Parse" Version="1.2.2.202612" />
+    <InternalsVisibleTo Include="Molly.Unreal.Tests" />
+    <InternalsVisibleTo Include="Molly.Smoke" />
+  </ItemGroup>
+</Project>

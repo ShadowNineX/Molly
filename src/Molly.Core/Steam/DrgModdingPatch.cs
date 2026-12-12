@@ -69,7 +69,7 @@ internal static class DrgModdingPatch
         string game = installation.GameExecutablePath;
         DrgModdingCheck check;
         Images hashes;
-        using (var file = IsGameLayout(installation) ? Open(game) : null)
+        using (var file = IsGameLayout(installation, allowMissingPaks: !disable) ? Open(game) : null)
         {
             if (file is null || DrgModdingCheck.Find(file) is not { } found)
             {
@@ -77,7 +77,21 @@ internal static class DrgModdingPatch
                 return false;
             }
             check = found;
-            if (!disable && !check.Patched) return false;
+            if (!disable && !check.Patched)
+            {
+                // Steam verification may already have restored this build. Only discard
+                // a backup that is identical to the open, unmodified game executable.
+                if (Directory.EnumerateFiles(installation.GameBinariesDirectory,
+                    Path.GetFileName(game) + ".molly-*.original").Any())
+                {
+                    file.Position = 0;
+                    var digest = Convert.ToHexString(SHA256.HashData(file));
+                    var backup = Backup(game, digest);
+                    ensureGameClosed();
+                    if (Hash(backup) == digest) File.Delete(backup);
+                }
+                return false;
+            }
             hashes = check.Patched ? FindOriginal(file, check) : Fingerprint(file, check.Offset);
             if (disable && check.Patched) return false;
         }
@@ -142,7 +156,7 @@ internal static class DrgModdingPatch
         return file.OpenRead();
     }
 
-    private static bool IsGameLayout(SteamInstallation installation)
+    private static bool IsGameLayout(SteamInstallation installation, bool allowMissingPaks = false)
     {
         var paks = new DirectoryInfo(installation.PackageDirectory);
         if (!paks.Name.Equals("Paks", StringComparison.OrdinalIgnoreCase) ||
@@ -154,7 +168,11 @@ internal static class DrgModdingPatch
         var binaries = new FileInfo(installation.GameExecutablePath).Directory!;
         foreach (var directory in new[] { paks, content, game, binaries.Parent!, binaries })
         {
-            if (!directory.Exists) return false;
+            if (!directory.Exists)
+            {
+                if (allowMissingPaks && (directory == paks || directory == content)) continue;
+                return false;
+            }
             if ((directory.Attributes & FileAttributes.ReparsePoint) != 0)
                 throw new InvalidOperationException("Molly cannot change DRG through linked game folders.");
         }

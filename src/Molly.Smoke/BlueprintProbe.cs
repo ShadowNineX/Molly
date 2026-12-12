@@ -3,9 +3,10 @@ using CUE4Parse.UE4.Readers;
 using CUE4Parse.UE4.Versions;
 using Molly.Core.Integration;
 using Molly.Core.Profiles;
+using Molly.Unreal;
+using Molly.Unreal.Blueprints;
 using UAssetAPI;
 using UAssetAPI.ExportTypes;
-using UAssetAPI.Kismet.Bytecode;
 using UAssetAPI.Kismet.Bytecode.Expressions;
 using UAssetAPI.UnrealTypes;
 
@@ -23,9 +24,9 @@ internal static class BlueprintProbe
     {
         const string editor = "FSD/Content/UI/Menu_Options/Options_GameServerName";
         const string serverRow = "FSD/Content/UI/Menu_ServerList/ITM_ServerList_Entry";
-        var knownCalls = ReadAsset(
+        var knownCalls = CookedPackage.Read(
             stock.Read(serverRow + CookedPackage.AssetExtension), stock.Read(serverRow + CookedPackage.ExportsExtension));
-        var editorAsset = ReadAsset(
+        var editorAsset = CookedPackage.Read(
             built.Read(editor + CookedPackage.AssetExtension), built.Read(editor + CookedPackage.ExportsExtension));
         var nativeSelect = knownCalls.Imports.Single(import => import.ObjectName.ToString() == "SelectString");
         var patchedSelect = editorAsset.Imports.Single(import => import.ObjectName.ToString() == "SelectString");
@@ -47,8 +48,8 @@ internal static class BlueprintProbe
         {
             var header = stock.Read(TemplatePath + CookedPackage.AssetExtension);
             var exports = stock.Read(TemplatePath + CookedPackage.ExportsExtension);
-            WriteInitializer(writer, header, exports, spaceRig, "MollyBlueprintRigProbe");
-            WriteInitializer(writer, header, exports, cave, "MollyBlueprintCaveProbe");
+            WriteInitializer(writer, header, exports, spaceRig);
+            WriteInitializer(writer, header, exports, cave);
             writer.WriteIndex();
         }
 
@@ -60,6 +61,21 @@ internal static class BlueprintProbe
         using var pack = ModArchive.Open(output);
         if (result.BlueprintInitializerCount != 2 || pack.Read(ControllerExports).SequenceEqual(stock.Read(ControllerExports)))
             throw new InvalidDataException("The generated package is missing its patched Blueprint controller.");
+
+        var controller = CookedPackage.Read(pack.Read(Path.ChangeExtension(ControllerExports, ".uasset")), pack.Read(ControllerExports));
+        var beginPlay = controller.Exports.OfType<FunctionExport>().Single(fn => fn.ObjectName.ToString() == "ReceiveBeginPlay");
+        var dependencies = beginPlay.CreateBeforeSerializationDependencies.Select(reference => reference.Index).ToHashSet();
+        var missing = new HashSet<string>();
+        uint offset = 0;
+        foreach (var instruction in beginPlay.ScriptBytecode)
+            instruction.Visit(controller, ref offset, (expression, _) =>
+            {
+                if (expression is EX_FinalFunction call && call.StackNode.IsImport() && !dependencies.Contains(call.StackNode.Index))
+                    missing.Add(call.StackNode.ToImport(controller).ObjectName.ToString());
+            });
+        if (missing.Count > 0)
+            throw new InvalidDataException("Missing startup dependencies for " + string.Join(", ", missing));
+        BlueprintPackage.Edit(controller).EditFunction("ReceiveBeginPlay", _ => { });
 
         var versions = new VersionContainer(EGame.GAME_UE4_27);
         using var registryBytes = new FByteArchive("AssetRegistry.bin", pack.Read("FSD/AssetRegistry.bin"), versions);
@@ -81,9 +97,9 @@ internal static class BlueprintProbe
         return output;
     }
 
-    private static void WriteInitializer(PakWriter writer, byte[] header, byte[] exports, string initializer, string slot)
+    private static void WriteInitializer(PakWriter writer, byte[] header, byte[] exports, string initializer)
     {
-        var asset = ReadAsset(header, exports);
+        var asset = CookedPackage.Read(header, exports);
         var names = asset.GetNameMapIndexList();
         for (var index = 0; index < names.Count; index++)
         {
@@ -93,56 +109,13 @@ internal static class BlueprintProbe
             if (name != renamed) asset.SetNameReference(index, new FString(renamed));
         }
 
-        var gameplayStatics = ImportType(asset, "/Script/Engine", "GameplayStatics");
-        var createSave = AddImport(asset, "Function", gameplayStatics, "CreateSaveGameObject");
-        var saveSlot = AddImport(asset, "Function", gameplayStatics, "SaveGameToSlot");
-        var saveClass = new EX_ObjectConst();
-        saveClass.SetObject(ImportType(asset, "/Script/FSD", "FSDSaveGame"));
-        var slotName = new EX_StringConst();
-        slotName.SetObject(slot);
-        var beginPlay = asset.Exports.OfType<FunctionExport>().Single(function => function.ObjectName.ToString() == "ReceiveBeginPlay");
-        // A unique slot in the isolated runtime user directory proves this actor actually began play.
-        beginPlay.ScriptBytecode =
-        [
-            Call(saveSlot, Call(createSave, saveClass), slotName, new EX_IntZero()),
-            new EX_Return { ReturnExpression = new EX_Nothing() },
-            new EX_EndOfScript(),
-        ];
-
-        asset.Write(out var markerHeader, out var markerExports);
-        using (markerHeader)
-        using (markerExports)
-        {
-            if (markerExports is null) throw new InvalidDataException("The Blueprint probe is missing its split exports.");
-            var target = $"fsd/content/gameelements/drone/{ProbeFolder}/{initializer}";
-            writer.WriteFile(target + CookedPackage.AssetExtension, markerHeader.ToArray());
-            writer.WriteFile(target + CookedPackage.ExportsExtension, markerExports.ToArray());
-        }
+        // This fixture only checks packaging and discovery. Even if run, it must never write a save.
+        var marker = BlueprintPackage.Edit(asset)
+            .EditFunction("ReceiveBeginPlay", function =>
+                function.Script = [new EX_Return { ReturnExpression = new EX_Nothing() }, new EX_EndOfScript()])
+            .Write();
+        var target = $"fsd/content/gameelements/drone/{ProbeFolder}/{initializer}";
+        writer.WriteFile(target + CookedPackage.AssetExtension, marker.Header);
+        writer.WriteFile(target + CookedPackage.ExportsExtension, marker.Exports);
     }
-
-    private static UAsset ReadAsset(byte[] header, byte[] exports)
-    {
-        using var joined = new MemoryStream();
-        joined.Write(header);
-        joined.Write(exports);
-        joined.Position = 0;
-        using var reader = new AssetBinaryReader(joined);
-        return new UAsset(reader, EngineVersion.VER_UE4_27, useSeparateBulkDataFiles: true);
-    }
-
-    private static FPackageIndex ImportType(UAsset asset, string package, string type) =>
-        AddImport(asset, "Class", AddImport(asset, "Package", FPackageIndex.FromRawIndex(0), package), type);
-
-    private static FPackageIndex AddImport(UAsset asset, string type, FPackageIndex outer, string name)
-    {
-        var existing = asset.Imports.FindIndex(import => import.OuterIndex.Index == outer.Index &&
-            import.ClassName.ToString() == type && import.ObjectName.ToString() == name);
-        if (existing >= 0) return FPackageIndex.FromImport(existing);
-
-        FName Name(string value) => new(asset, asset.AddNameReference(new FString(value)));
-        return asset.AddImport(new Import(Name("/Script/CoreUObject"), Name(type), outer, Name(name), false));
-    }
-
-    private static EX_CallMath Call(FPackageIndex function, params KismetExpression[] arguments) =>
-        new() { StackNode = function, Parameters = arguments };
 }

@@ -19,6 +19,9 @@ public sealed record ModProfileCollection(
     public bool LookupLobbyMods { get; init; }
 
     [JsonIgnore]
+    public bool UsesRuntime => ShowLobbyModList || LookupLobbyMods;
+
+    [JsonIgnore]
     public SavedModProfile ActiveProfile => Profiles.Single(profile => profile.Id == ActiveProfileId);
 
     public static ModProfileCollection CreateDefault(ModProfile? previous = null)

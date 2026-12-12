@@ -9,6 +9,7 @@ using Molly.Core.Integration;
 using Molly.Core.ModIo;
 using Molly.Core.Profiles;
 using Molly.Core.Steam;
+using Molly.Unreal;
 
 namespace Molly.Presentation;
 
@@ -21,12 +22,16 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
     private readonly ModIoClientFactory _modIo;
     private readonly ProfileStore _profiles;
     private readonly ModDeployment _deployment;
+    private readonly DrgRuntimeDeployment _runtime;
+    private readonly Ue4ssDeployment _ue4ss;
+    private readonly GameCleanup _cleanup;
     private readonly ConcurrentDictionary<(long Mod, long File), byte> _failedDownloads = new();
     private int _downloadFailureVersion;
     private ModProfileCollection _collection = ModProfileCollection.CreateDefault();
     private SteamInstallation? _installation;
     private bool _isApplied;
     private bool _isGameRunning;
+    private CancellationTokenSource? _exitWatch;
     private bool _isGameActionPending;
     private bool _pendingGameState;
     private DateTimeOffset _gameActionDeadline;
@@ -35,12 +40,15 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
     private bool _cacheCleanupIncomplete;
 
     internal MainPageViewModel(CredentialStore credentials, ModIoClientFactory modIo,
-        ProfileStore profiles, ModDeployment deployment)
+        ProfileStore profiles, ModDeployment deployment, DrgRuntimeDeployment runtime, Ue4ssDeployment ue4ss)
     {
         _credentials = credentials;
         _modIo = modIo;
         _profiles = profiles;
         _deployment = deployment;
+        _runtime = runtime;
+        _ue4ss = ue4ss;
+        _cleanup = new GameCleanup(DataDirectory, deployment, runtime, ue4ss);
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -132,6 +140,7 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         });
 
         await SaveProfileAsync(CurrentProfile with { GamePakPath = installation.GamePakPath });
+        StopWatchingGame();
         _installation = installation;
         _isApplied = isApplied;
         RefreshGameState();
@@ -195,9 +204,9 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
     public Task SetLobbyOptionsAsync(bool publish, bool lookup) => RunAsync(async () =>
     {
         SteamInstallation.EnsureGameClosed();
-        LobbyActivation.RegisterPortable(publish || lookup);
-        await SaveCollectionAsync(_collection with { ShowLobbyModList = publish, LookupLobbyMods = lookup });
-        Status = "Apply your profile again to update Steam lobby settings.";
+        var updated = _collection with { ShowLobbyModList = publish, LookupLobbyMods = lookup };
+        await SaveCollectionAsync(updated);
+        Status = "Apply your profile again to update the lobby features.";
     });
 
     public Task SelectProfileAsync(Guid profileId) => RunAsync(async () =>
@@ -358,11 +367,26 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         {
             var snapshot = await RefreshApprovalCategoriesAsync(CurrentProfile);
             Status = "Building and validating the mod PAK…";
-            if (ShowLobbyModList || LookupLobbyMods) LobbyActivation.RegisterPortable(true);
-            var builder = new DrgPackageBuilder { ShowLobbyModList = ShowLobbyModList, LookupLobbyMods = LookupLobbyMods };
+            var apiKey = LookupLobbyMods ? await _credentials.ReadValueAsync(ModIoCredentialKind.ApiKey) : null;
+            var builder = new DrgPackageBuilder
+            {
+                ShowLobbyModList = ShowLobbyModList,
+                LookupLobbyMods = LookupLobbyMods,
+                LookupSession = apiKey is null ? null : Guid.NewGuid()
+            };
             var result = await Task.Run(() => builder.Build(installation.GamePakPath, snapshot, archive));
-            Status = "Applying the verified PAK…";
-            await _deployment.ApplyAsync(installation, archive, result.VerifiedOnly, DisableBuiltInModding);
+            bool useRuntime = _collection.UsesRuntime;
+            bool disableBuiltInModding = DisableBuiltInModding;
+            Status = useRuntime ? "Preparing UE4SS 4.0.0 and applying mods…" : "Applying the verified PAK…";
+            if (useRuntime) _runtime.EnsureCanApply(installation);
+            var runtimeBytes = useRuntime ? DrgRuntimeAsset.Read() : null;
+            Task ApplyPakAsync() => _deployment.ApplyAsync(installation, archive, result.VerifiedOnly, disableBuiltInModding);
+            await _ue4ss.DeployAsync(installation, useRuntime, () => runtimeBytes is null
+                ? _runtime.RemoveAsync(installation, deployProfile: ApplyPakAsync)
+                : _runtime.ApplyAsync(installation, runtimeBytes, snapshot.Mods,
+                    builder.ShowLobbyModList && !result.VerifiedOnly, builder.LookupLobbyMods,
+                    result.LookupSession is null ? null : apiKey, lookupSession: result.LookupSession,
+                    deployProfile: ApplyPakAsync));
             _isApplied = true;
             IsGamePatched = DisableBuiltInModding;
             await SaveCollectionAsync(_collection.WithBuildProfile(snapshot) with
@@ -384,7 +408,7 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
 
     private async Task RemoveAppliedModsAsync(SteamInstallation installation)
     {
-        await _deployment.DisableAsync(installation);
+        await _cleanup.RemoveAsync(installation);
         _isApplied = false;
         IsGamePatched = false;
         if (_collection.AppliedProfile is { } applied &&
@@ -395,6 +419,26 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
 
         Status = "Removed Molly mods from DRG.";
     }
+
+    internal Task UninstallAsync() => RunAsync(async () =>
+    {
+        SteamInstallation.EnsureGameClosed();
+        Status = "Restoring Deep Rock Galactic…";
+        // An Installed apps launch bypasses normal startup, including patch repair and network checks.
+        var collection = IsInitialized ? _collection : await _profiles.LoadAsync();
+        var discovered = await Task.Run(SteamInstallation.Discover);
+        await _cleanup.UninstallAsync(collection, discovered);
+        _isApplied = false;
+        IsGamePatched = false;
+        if (collection.AppliedProfile is not null)
+        {
+            var cleared = collection with { AppliedProfile = null };
+            if (IsInitialized) await SaveCollectionAsync(cleared);
+            else await _profiles.SaveAsync(cleared);
+        }
+
+        Status = "Restored Deep Rock Galactic.";
+    });
 
     public Task ToggleGameAsync() => RunAsync(async () =>
     {
@@ -449,7 +493,13 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         {
             _isGameRunning = current;
             Notify(nameof(IsGameRunning));
+            if (IsInitialized && !IsBusy && !_isGameActionPending)
+                Status = GameStatus(current);
         }
+
+        if (running == false) StopWatchingGame();
+        else if (running == true && _exitWatch is null && _installation is { } installation)
+            _ = WatchGameExitAsync(installation);
 
         if (!_isGameActionPending) return;
 
@@ -458,14 +508,41 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         {
             _isGameActionPending = false;
             Notify(nameof(IsGameActionPending));
-            Status = (reachedTarget, _pendingGameState) switch
-            {
-                (true, true) => "Deep Rock Galactic is running.",
-                (true, false) => "Deep Rock Galactic closed.",
-                (false, true) => "Still waiting for Deep Rock Galactic to start. Check Steam.",
-                (false, false) => "Deep Rock Galactic is taking longer to close. Check the game window."
-            };
+            Status = reachedTarget ? GameStatus(_pendingGameState) : _pendingGameState
+                ? "Still waiting for Deep Rock Galactic to start. Check Steam."
+                : "Deep Rock Galactic is taking longer to close. Check the game window.";
         }
+
+        static string GameStatus(bool active) => active ? "Deep Rock Galactic is running." : "Deep Rock Galactic closed.";
+    }
+
+    internal void StopWatchingGame()
+    {
+        var watch = _exitWatch;
+        _exitWatch = null;
+        watch?.Cancel();
+    }
+
+    private async Task WatchGameExitAsync(SteamInstallation installation)
+    {
+        using var watch = new CancellationTokenSource();
+        _exitWatch = watch;
+        try
+        {
+            await installation.WaitForGameExitAsync(watch.Token);
+        }
+        catch (OperationCanceledException) when (watch.IsCancellationRequested) { return; }
+        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)
+        {
+            // Windows can deny access during teardown. Recheck on the next activation.
+            return;
+        }
+        finally
+        {
+            if (_exitWatch == watch) _exitWatch = null;
+        }
+
+        if (!watch.IsCancellationRequested) RefreshGameState();
     }
 
     private SteamInstallation RequireInstallation() =>

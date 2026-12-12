@@ -3,6 +3,12 @@
     <Platform Name="x64" />
   </Configurations>
   <Folder Name="/src/">
+    <Project Path="src/Molly.Unreal/Molly.Unreal.csproj">
+      <Platform Solution="*|x64" Project="x64" />
+    </Project>
+    <Project Path="src/Molly.Runtime/Molly.Runtime.csproj">
+      <Platform Solution="*|x64" Project="x64" />
+    </Project>
     <Project Path="src/Molly.Core/Molly.Core.csproj">
       <Platform Solution="*|x64" Project="x64" />
     </Project>
@@ -10,6 +16,12 @@
       <Platform Solution="*|x64" Project="x64" />
     </Project>
     <Project Path="src/Molly.Core.Tests/Molly.Core.Tests.csproj">
+      <Platform Solution="*|x64" Project="x64" />
+    </Project>
+    <Project Path="src/Molly.Runtime.Tests/Molly.Runtime.Tests.csproj">
+      <Platform Solution="*|x64" Project="x64" />
+    </Project>
+    <Project Path="src/Molly.Unreal.Tests/Molly.Unreal.Tests.csproj">
       <Platform Solution="*|x64" Project="x64" />
     </Project>
     <Project Path="src/Molly/Molly.csproj">

@@ -15,6 +15,8 @@ On **Mods**, press **Ctrl+F** to search the current profile and **Esc** in the s
 
 The category badge uses blue for **Verified**, green for **Approved**, and yellow for **Sandbox**. Molly shows these labels on the Mods page, in Browse, and in mod details. A local archive or a mod without a known category has no badge.
 
+Open **Settings → Molly updates** to check your version and Git commit. You can select and copy the text for bug reports. Hover over the version to see the full commit hash.
+
 ## Manage profiles
 
 On **Mods**, select a profile and open **Manage profile**.
@@ -79,7 +81,7 @@ Both Molly formats reference local archives by filename and, when available, a c
 
 If Molly cannot verify the check, it leaves the executable alone. To apply mods without the patch, turn off **Settings → Disable DRG’s built-in mod manager**. This choice applies across profiles.
 
-Turning the switch off, selecting **Disable Molly mods**, or applying a profile with no enabled mods restores the original executable. Disable Molly mods before uninstalling Molly. If the backup is missing or damaged, verify DRG’s game files in Steam. This feature leaves your mod.io subscriptions and saved games alone.
+Turning the switch off, selecting **Disable Molly mods**, or applying a profile with no enabled mods restores the original executable. If the backup is missing or damaged, verify DRG’s game files in Steam. This feature leaves your mod.io subscriptions and saved games alone.
 
 ## The in-game Modding tab
 
@@ -89,11 +91,11 @@ The in-game **Modding** tab shows the applied profile and its thumbnails. Make c
 
 ### See other players’ mods
 
-With DRG closed, save your mod.io connection in **Settings**, enable **Look up lobby mod names**, and select **Apply mods**. Close Molly and launch DRG directly from Steam. Hover over a modded lobby to see the names. This works independently of sharing your own list, including with a Verified-only profile.
+With DRG closed, enable **Look up lobby mod names** in **Settings** and select **Apply mods**. Save a mod.io API key before applying if you also want to look up public mods outside your profile. You can close Molly and launch DRG from Steam. Lookup works independently of sharing your own list, including with a Verified-only profile.
 
-When DRG can’t resolve a name, its tooltip shows the host’s ID while the game-started helper asks mod.io for the title. The helper batches numeric IDs and reuses up to 256 replies for the running game. It sends no player or lobby identifiers, downloads no mods and makes no subscription changes. Private, unavailable or timed-out entries can still show an ID.
+The tooltip uses DRG's own metadata and the titles in your applied profile first. Hover over a server to look up missing titles. Molly groups unknown IDs into a request to mod.io and caches the results for later hovers. If a title is unavailable or you’re offline, the numeric ID stays visible.
 
-The helper uses a dedicated `MollyLobby` subfolder in the standard Steam `FSD/Saved/SaveGames` directory for temporary requests and replies. It cleans them up when the game exits. Custom save directories may prevent live lookup.
+Windows protects the API key in Molly’s runtime configuration for your user account. The Blueprint and Lua script never receive it. Lookup sends mod IDs to mod.io without player or lobby identifiers. It never downloads mods, changes subscriptions, reads saves, or creates save files. Reapply after changing your API key or lookup settings.
 
 ### Share your own mod list
 
@@ -101,6 +103,20 @@ The helper uses a dedicated `MollyLobby` subfolder in the standard Steam `FSD/Sa
 
 To show the applied profile’s mod.io entries in the server-browser tooltip, close DRG, enable **Settings → Show mods in Steam lobbies**, and select **Apply mods**. You can then close Molly and start DRG directly from Steam. Reapply after changing the setting or moving the portable executable.
 
-When DRG loads an eligible PAK, it opens a local Windows link that starts one windowless Molly helper. The helper exits with DRG. It publishes only to a tagged lobby you host and preserves DRG’s own PAK entry. Verified-only and local-only profiles skip publication. They can still use the helper to look up other players’ mods. A mod that replaces DRG’s game instance takes priority and Molly warns you when applying.
+Molly publishes only to a tagged lobby you host and preserves DRG’s own PAK entry. Verified-only and local-only profiles skip publication.
 
 The list is informational. Guests install any required client mods themselves. Local PAKs have no mod.io ID for the stock tooltip to resolve.
+
+### Automatic UE4SS setup
+
+With either lobby option enabled, **Apply mods** downloads [UE4SS 4.0.0](https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/v4.0.0) from GitHub on first use. Molly checks the download and caches it for offline use. The Release build uses the standard ZIP. No separate .NET installation is needed for the in-game mod.
+
+Molly installs UE4SS’s own `dwmapi.dll` loader and its `ue4ss` directory under DRG’s `FSD\Binaries\Win64`. Only the Molly mod is enabled. If another tool manages UE4SS or the same loader file, Molly stops before replacing it. Close DRG, turn both options off and reapply to use PAKs alone. **Disable Molly mods** also removes the files Molly installed. Logs, unrelated files and cached downloads can remain.
+
+## Uninstall Molly
+
+Close DRG. In Molly, open **Settings → Uninstall Molly**. You can also close Molly and choose **Windows Settings → Apps → Installed apps → Molly → Uninstall**. The portable release registers there when you first run it. If you move the executable, open it once from its new folder.
+
+Check the launcher path in the confirmation window and choose **Uninstall**. Molly restores the original game executable, removes its lobby prefix and cleans up its deployed PAK, UE4SS loader, in-game mod and protected runtime configuration. It then exits and removes that copy of the launcher and its Windows listing.
+
+Your profiles, downloads, saved credentials and game saves stay on the PC. Molly leaves unrelated files, logs and crash dumps in place. If it cannot verify a deployment or restore the game, it keeps the launcher so you can resolve the problem and retry. Deleting the portable executable yourself skips cleanup. If you already deleted it, download Molly again and run the uninstaller.

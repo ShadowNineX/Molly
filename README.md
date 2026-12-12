@@ -37,3 +37,5 @@
 ## Installation
 
 Download `Molly-win-x64.exe` from [GitHub Releases](https://github.com/ShadowNineX/Molly/releases/latest) and run it from a folder you can write to. The executable is unsigned, so Windows may show a publisher warning.
+
+To [uninstall Molly](docs/user-guide.md#uninstall-molly) and restore DRG, close the game and use **Settings → Uninstall Molly** or **Installed apps** in Windows. Deleting the launcher yourself skips game cleanup.

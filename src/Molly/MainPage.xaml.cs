@@ -38,7 +38,17 @@ public sealed partial class MainPage : Page
         if (_pageLoaded) return;
 
         _pageLoaded = true;
+        if (PortableUninstaller.Requested)
+        {
+            StartupProgress.Visibility = Visibility.Collapsed;
+            await Settings.PromptForUninstallAsync();
+            Application.Current.Exit();
+            return;
+        }
+
+        Settings.SetRegistrationStatus(PortableUninstaller.Register());
         ViewModel.PropertyChanged += OnViewModelChanged;
+        if (App.MainWindow is { } window) window.Activated += OnWindowActivated;
         UpdateViewport(Shell.ActualWidth, Shell.ActualHeight);
         await StartPageAsync();
     }
@@ -85,7 +95,7 @@ public sealed partial class MainPage : Page
             _gameStateTimer.Tick += OnGameStateTimerTick;
         }
 
-        _gameStateTimer.Start();
+        UpdateGameTimer();
         _ = Settings.CheckAppUpdateOnStartupAsync();
     }
 
@@ -95,7 +105,22 @@ public sealed partial class MainPage : Page
 
         _pageLoaded = false;
         _gameStateTimer?.Stop();
+        ViewModel.StopWatchingGame();
+        if (App.MainWindow is { } window) window.Activated -= OnWindowActivated;
         ViewModel.PropertyChanged -= OnViewModelChanged;
+    }
+
+    private void OnWindowActivated(object sender, WindowActivatedEventArgs args)
+    {
+        if (args.WindowActivationState != WindowActivationState.Deactivated && ViewModel.IsInitialized)
+            ViewModel.RefreshGameState();
+    }
+
+    private void UpdateGameTimer()
+    {
+        // Steam launch is asynchronous. Once the request settles, Windows signals process exit.
+        if (_pageLoaded && ViewModel.IsGameActionPending) _gameStateTimer?.Start();
+        else _gameStateTimer?.Stop();
     }
 
     private void OnGameStateTimerTick(DispatcherQueueTimer sender, object args) => ViewModel.RefreshGameState();
@@ -278,6 +303,7 @@ public sealed partial class MainPage : Page
 
     private void OnViewModelChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(MainPageViewModel.IsGameActionPending)) UpdateGameTimer();
         RefreshOnDispatcher(e.PropertyName is nameof(MainPageViewModel.ProfileMods) or
             nameof(MainPageViewModel.DownloadFailureVersion));
     }

@@ -16,6 +16,7 @@ public sealed partial record SteamInstallation(string GamePakPath, string? Steam
     public string PackageDirectory => Path.GetDirectoryName(GamePakPath)!;
     internal string GameExecutablePath => Path.GetFullPath(Path.Combine(PackageDirectory, "..", "..",
         "Binaries", "Win64", GameProcessName + ".exe"));
+    internal string GameBinariesDirectory => Path.GetDirectoryName(GameExecutablePath)!;
 
     public static string FormatPathForDisplay(string path)
     {
@@ -179,7 +180,11 @@ public sealed partial record SteamInstallation(string GamePakPath, string? Steam
     }
 
     [SupportedOSPlatform("windows")]
-    internal Process? OpenRunningGame() => FindRunningGame(requestStop: false, pin: true);
+    public async Task WaitForGameExitAsync(CancellationToken cancellationToken)
+    {
+        using var game = FindRunningGame(requestStop: false, pin: true);
+        if (game is not null) await game.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+    }
 
     [SupportedOSPlatform("windows")]
     private Process? FindRunningGame(bool requestStop, bool pin = false)

@@ -1,3 +1,4 @@
+using System.Reflection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Molly.Core.ModIo;
@@ -34,6 +35,75 @@ public sealed partial class SettingsView : UserControl
     {
         _owner = owner;
         _installer = installer;
+        var assembly = typeof(SettingsView).Assembly;
+        var version = assembly.GetName().Version!;
+        // The SDK appends the source commit to the informational version in Git builds.
+        var metadata = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+', 2);
+        AppUpdateVersion.Text = $"Version {DisplayVersion(version)}";
+        if (metadata is [_, { Length: 40 or 64 } commit] && commit.All(char.IsAsciiHexDigit))
+        {
+            AppUpdateVersion.Text += $"  ·  Git commit {commit[..8]}";
+            ToolTipService.SetToolTip(AppUpdateVersion, commit);
+        }
+        if (!installer.IsAvailable) _updateStatus = "App updates are available in the portable Molly release.";
+    }
+
+    internal void SetRegistrationStatus(bool registered)
+    {
+        UninstallSection.Visibility = _installer.IsAvailable ? Visibility.Visible : Visibility.Collapsed;
+        RegistrationWarning.Visibility = registered ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private async void Uninstall(object sender, RoutedEventArgs e)
+    {
+        if (_owner is null || _restartPending) return;
+        await _owner.RunAsync(PromptForUninstallAsync, "Could not uninstall Molly. Close DRG and try again.");
+    }
+
+    internal async Task PromptForUninstallAsync()
+    {
+        if (_owner is not { } owner || AppUpdateInstaller.Executable is not { } executable) return;
+        var dialog = new ContentDialog
+        {
+            XamlRoot = owner.XamlRoot,
+            Title = "Uninstall Molly?",
+            Content = "Close DRG first. Molly will restore the game executable and lobby name, remove its mod PAK, UE4SS files and in-game runtime, then remove this launcher.\n\n" +
+                executable + "\n\nYour profiles, downloads, saved credentials and game saves will stay on this PC.",
+            PrimaryButtonText = "Uninstall",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+        };
+        bool removing = false;
+        dialog.Closing += (_, e) => e.Cancel = removing;
+        dialog.PrimaryButtonClick += async (_, e) =>
+        {
+            var deferral = e.GetDeferral();
+            removing = true;
+            dialog.IsPrimaryButtonEnabled = false;
+            dialog.CloseButtonText = "";
+            dialog.Content = "Restoring Deep Rock Galactic…";
+            try
+            {
+                await PortableUninstaller.RemoveAsync(owner.ViewModel.UninstallAsync);
+            }
+            catch (Exception ex)
+            {
+                e.Cancel = true;
+                dialog.Title = "Molly is still installed";
+                dialog.Content = ex is InvalidOperationException or InvalidDataException ? ex.Message :
+                    "Close DRG and any other Molly windows. Check access to the game and launcher folders and try again.";
+                dialog.IsPrimaryButtonEnabled = true;
+                dialog.PrimaryButtonText = "Try again";
+                dialog.CloseButtonText = "Cancel";
+            }
+            finally
+            {
+                removing = false;
+                deferral.Complete();
+            }
+        };
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary && !PortableUninstaller.Requested)
+            Application.Current.Exit();
     }
 
     internal void RefreshControls(bool busy)
@@ -73,13 +143,11 @@ public sealed partial class SettingsView : UserControl
         }
         ClearUnusedCacheButton.IsEnabled = showStorage && _cacheUsage is { UnusedFiles: > 0 };
 
-        AppUpdateVersion.Text = _installer.InstalledVersion is { } version
-            ? $"Installed version {DisplayVersion(version)}"
-            : "App updates are available in the portable Molly release.";
         AppUpdateStatus.Text = _updateStatus ?? "";
         AppUpdateStatusRow.Visibility = _updateStatus is null ? Visibility.Collapsed : Visibility.Visible;
         AppUpdateStatusIcon.Visibility = _isUpToDate ? Visibility.Visible : Visibility.Collapsed;
         CheckAppUpdateButton.IsEnabled = !busy && _installer.IsAvailable && _activeCheck is null && !_restartPending;
+        UninstallButton.IsEnabled = !busy && !model.IsGameActionPending && !_restartPending;
         CheckAppUpdateButton.Content = (_activeCheck, _pendingUpdate, _isUpToDate) switch
         {
             (not null, _, _) => "Checking…",
@@ -191,7 +259,7 @@ public sealed partial class SettingsView : UserControl
                 {
                     XamlRoot = XamlRoot,
                     Title = "Patch Deep Rock Galactic?",
-                    Content = "Molly backs up the game executable and disables the built-in mod manager for Steam launches while a profile is applied. After a game update, open Molly with DRG closed to check compatibility and reapply the patch. Disable Molly mods before uninstalling Molly to restore the original.",
+                    Content = "Molly backs up the game executable and disables the built-in mod manager for Steam launches while a profile is applied. After a game update, open Molly with DRG closed to check compatibility and reapply the patch. Disabling mods or uninstalling the portable release restores the original.",
                     PrimaryButtonText = "Enable patch",
                     CloseButtonText = "Cancel",
                     DefaultButton = ContentDialogButton.Close,

@@ -8,5 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Molly.Core/Molly.Core.csproj" />
+    <ProjectReference Include="../Molly.Unreal/Molly.Unreal.csproj" />
   </ItemGroup>
 </Project>

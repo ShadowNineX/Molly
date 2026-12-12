@@ -28,5 +28,5 @@ public sealed class ModIoCredential
 
     public ModIoCredentialKind Kind { get; }
 
-    internal string Value { get; }
+    public string Value { get; }
 }
