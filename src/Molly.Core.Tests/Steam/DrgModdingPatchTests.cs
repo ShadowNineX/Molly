@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Molly.Core.Profiles;
 using Molly.Core.Steam;
 
 namespace Molly.Core.Tests.Steam;
@@ -37,6 +38,70 @@ public sealed class DrgModdingPatchTests : IDisposable
 
     private Task ApplyAsync(bool disable = true) =>
         _deployment.ApplyAsync(_installation, _staged, verifiedOnly: false, disable, Token);
+
+    private ModProfileCollection Applied => ModProfileCollection.CreateDefault() with
+    {
+        AppliedProfile = new AppliedModProfile(_installation.GamePakPath, "Mods")
+    };
+
+    [Fact]
+    public async Task LaunchRepairsMovedCheckOnceAndLeavesTheAppliedPakAlone()
+    {
+        await ApplyAsync();
+        long offset = DrgModdingPatch.VerifiedOffset(_installation)!.Value;
+        Assert.False(DrgLaunchRepair.NeedsCheck(Game, offset));
+        Assert.False(DrgLaunchRepair.CanRepair(Applied, _installation, _deployment));
+        var update = DrgModdingFixture.Build(7920, layout: 0x48);
+        await File.WriteAllBytesAsync(Game, update, Token);
+        Assert.True(DrgLaunchRepair.NeedsCheck(Game, offset));
+        Assert.True(DrgLaunchRepair.CanRepair(Applied, _installation, _deployment));
+        Assert.True(_deployment.PrepareGameLaunch(_installation, true));
+        Assert.Equal(update, File.ReadAllBytes(BackupFor(update)));
+        Assert.False(DrgLaunchRepair.NeedsCheck(Game, DrgModdingPatch.VerifiedOffset(_installation)!.Value));
+        Assert.True(NewDeployment(() => throw new Exception("Unnecessary rewrite")).PrepareGameLaunch(_installation, true));
+        Assert.Equal("first", File.ReadAllText(Pak));
+    }
+
+    [Fact]
+    public async Task SteamLibrarySlashesInSavedProfileMatchTheNormalizedInstallPath()
+    {
+        await ApplyAsync(disable: false);
+        var saved = _installation.GamePakPath.Replace(_root.FullName, _root.FullName.Replace('\\', '/'));
+        var profile = Applied with { AppliedProfile = new(saved, "Mods") };
+        Assert.True(DrgLaunchRepair.CanRepair(profile, _installation, _deployment));
+    }
+
+    [Fact]
+    public async Task LaunchHonorsOptOutAndIgnoresMissingOrForeignPaks()
+    {
+        await ApplyAsync(disable: false);
+        Assert.False(_deployment.PrepareGameLaunch(_installation, false));
+        Assert.False(DrgLaunchRepair.CanRepair(Applied with { DisableBuiltInModdingOnApply = false }, _installation, _deployment));
+        Assert.False(DrgLaunchRepair.CanRepair(Applied with { AppliedProfile = null }, _installation, _deployment));
+        Assert.False(DrgLaunchRepair.CanRepair(Applied with { AppliedProfile = new("other.pak", "Other") }, _installation, _deployment));
+        File.Delete(Pak);
+        Assert.False(DrgLaunchRepair.CanRepair(Applied, _installation, _deployment));
+        Assert.False(_deployment.PrepareGameLaunch(_installation, true));
+        File.WriteAllText(Pak, "other manager");
+        Assert.False(DrgLaunchRepair.CanRepair(Applied, _installation, _deployment));
+        Assert.False(_deployment.PrepareGameLaunch(_installation, true));
+        Assert.Equal(_stock, File.ReadAllBytes(Game));
+        Assert.False(File.Exists(Backup));
+    }
+
+    [Fact]
+    public async Task UnverifiedBuildOrConflictingBackupNeverQualifiesForAutomaticClose()
+    {
+        await ApplyAsync(disable: false);
+        File.WriteAllText(Backup, "other backup");
+        Assert.False(DrgLaunchRepair.CanRepair(Applied, _installation, _deployment));
+        var unknown = DrgModdingFixture.Build(duplicate: true);
+        File.WriteAllBytes(Game, unknown);
+        Assert.False(DrgLaunchRepair.CanRepair(Applied, _installation, _deployment));
+        Assert.Throws<InvalidOperationException>(() => _deployment.PrepareGameLaunch(_installation, true));
+        Assert.Equal(unknown, File.ReadAllBytes(Game));
+        Assert.Equal("other backup", File.ReadAllText(Backup));
+    }
 
     [Fact]
     public async Task SwitchProfilesThenDisableRestoresExactOriginalAndRemovesBackup()

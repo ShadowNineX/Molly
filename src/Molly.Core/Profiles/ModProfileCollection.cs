@@ -19,7 +19,7 @@ public sealed record ModProfileCollection(
     public bool LookupLobbyMods { get; init; }
 
     [JsonIgnore]
-    public bool UsesRuntime => ShowLobbyModList || LookupLobbyMods;
+    public bool UsesRuntime => DisableBuiltInModdingOnApply || ShowLobbyModList || LookupLobbyMods;
 
     [JsonIgnore]
     public SavedModProfile ActiveProfile => Profiles.Single(profile => profile.Id == ActiveProfileId);

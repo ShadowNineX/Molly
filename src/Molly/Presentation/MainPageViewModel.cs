@@ -171,6 +171,7 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
                 Status = IsGamePatched ? "Game patched. DRG’s built-in mod manager is disabled."
                     : "Game patch pending. Close DRG and apply mods again.";
             }
+            if (!IsGameRunning) await UpdateLaunchRepairAsync(installation);
         }
         catch (InvalidOperationException exception)
         {
@@ -179,6 +180,20 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
         {
             Status = "Could not verify the DRG patch. Close DRG and check the Steam game folder.";
+        }
+    }
+
+    private async Task UpdateLaunchRepairAsync(SteamInstallation installation)
+    {
+        if (AppUpdateInstaller.Executable is not { } launcher) return;
+        bool enable = IsGamePatched && _isApplied && DisableBuiltInModding;
+        try
+        {
+            await Task.Run(() => DrgLaunchRepair.Register(launcher, installation, enable));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            Status += " Could not register Steam launch repair. Launch DRG through Molly.";
         }
     }
 
@@ -199,6 +214,7 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         IsGamePatched = await Task.Run(() => _deployment.IsGamePatched(installation));
         Status = IsGamePatched ? "Game patched. DRG’s built-in mod manager is disabled."
             : disable ? "Molly will patch DRG when you apply mods." : "DRG’s built-in mod manager is available.";
+        await UpdateLaunchRepairAsync(installation);
     });
 
     public Task SetLobbyOptionsAsync(bool publish, bool lookup) => RunAsync(async () =>
@@ -397,6 +413,7 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
             Status = result.Warnings.Count == 0
                 ? $"Applied {result.ModCount} {modLabel} to Steam."
                 : $"Applied {result.ModCount} mods. {result.Warnings[0]}";
+            await UpdateLaunchRepairAsync(installation);
         }
         finally
         {
@@ -418,6 +435,7 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         }
 
         Status = "Removed Molly mods from DRG.";
+        await UpdateLaunchRepairAsync(installation);
     }
 
     internal Task UninstallAsync() => RunAsync(async () =>
@@ -466,6 +484,9 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
                 return;
             }
 
+            Status = "Checking the DRG patch…";
+            IsGamePatched = await Task.Run(() => _deployment.PrepareGameLaunch(installation, DisableBuiltInModding));
+            await UpdateLaunchRepairAsync(installation);
             installation.Launch();
             Status = "Asked Steam to launch DRG.";
         }

@@ -7,13 +7,28 @@ internal static class DrgModdingPatch
 {
     private sealed record Images(string Original, string Patched);
 
-    internal static bool IsPatched(SteamInstallation installation)
+    internal static bool IsPatched(SteamInstallation installation) => VerifiedOffset(installation) is not null;
+
+    internal static long? VerifiedOffset(SteamInstallation installation)
+    {
+        if (!IsGameLayout(installation)) return null;
+        using var file = Open(installation.GameExecutablePath);
+        if (file is null || DrgModdingCheck.Find(file) is not { Patched: true } check) return null;
+        FindOriginal(file, check);
+        return check.Offset;
+    }
+
+    // A changed file alone is never a reason to interrupt a game launch.
+    internal static bool CanRepair(SteamInstallation installation)
     {
         if (!IsGameLayout(installation)) return false;
         using var file = Open(installation.GameExecutablePath);
-        if (file is null || DrgModdingCheck.Find(file) is not { Patched: true } check) return false;
-        FindOriginal(file, check);
-        return true;
+        if (file is null || DrgModdingCheck.Find(file) is not { Patched: false } ||
+            (File.GetAttributes(file.Name) & FileAttributes.ReadOnly) != 0) return false;
+        file.Position = 0;
+        var digest = Convert.ToHexString(SHA256.HashData(file));
+        var backup = Backup(file.Name, digest);
+        return !File.Exists(backup) || Hash(backup) == digest;
     }
 
     private static string Backup(string game, string hash) => $"{game}.molly-{hash}.original";

@@ -26,6 +26,20 @@ public sealed class ModDeployment
 
     public bool IsGamePatched(SteamInstallation installation) => DrgModdingPatch.IsPatched(installation);
 
+    // Steam can update or verify the executable while Molly is already open.
+    public bool PrepareGameLaunch(SteamInstallation installation, bool disableBuiltInModding)
+    {
+        if (!disableBuiltInModding) return false;
+        var deployment = GetPaths(installation);
+        if (!File.Exists(deployment.Journal)) return false;
+        using var deploymentLock = AcquireLock(deployment);
+        if (!GetAppliedLobbyTag(deployment).HasValue) return false;
+
+        // Synchronize validates an existing patch and backup or verifies both sides of the swap.
+        DrgModdingPatch.Synchronize(installation, true, _ensureGameClosed);
+        return true;
+    }
+
     internal void EnsureGameClosed() => _ensureGameClosed();
 
     public bool SynchronizeGamePatch(SteamInstallation installation, bool disableBuiltInModding)

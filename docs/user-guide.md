@@ -9,7 +9,7 @@ Molly targets the Steam edition of Deep Rock Galactic on Windows x64.
 1. Open Molly with DRG closed. If Molly does not detect Steam automatically, select `FSD-WindowsNoEditor.pak` under **Settings → Steam installation**.
 2. Select **New profile**, then open **Add mods** to browse mod.io, paste links, or import a PAK or ZIP.
 3. Enable the mods you want. Check **Requires** for dependencies. Right-click a mod or open its **…** menu to change its version or priority. Reordering is available in **Load order** with the search cleared.
-4. Select **Apply mods**. You can close Molly and press **Play** in Steam, or use **Launch DRG** in Molly. Both start DRG through Steam with the last applied profile. **Launch DRG** leaves your mods, lobby name and game files untouched. **Stop game** requests a normal close.
+4. Select **Apply mods**. You can close Molly and press **Play** in Steam, or use **Launch DRG** in Molly. Both start DRG through Steam with the last applied profile. **Launch DRG** checks the game patch first. **Stop game** requests a normal close.
 
 On **Mods**, press **Ctrl+F** to search the current profile and **Esc** in the search box to clear the filter. **Select visible** selects only matching rows. Switching profiles clears the filter and selection.
 
@@ -77,7 +77,11 @@ Both Molly formats reference local archives by filename and, when available, a c
 
 **Apply mods** disables DRG’s built-in mod manager by default. Molly backs up the supported Steam executable and changes the game’s mod manager startup check. The **Game patched** check mark beside the applied profile confirms the change. Close Molly and launch directly from Steam. Molly never adds a launch flag or changes Steam’s saved options.
 
-**After Steam updates or verifies DRG**, open Molly once with the game closed. If your profile is still applied, Molly checks the new executable and reapplies the patch when it finds exactly one compatible startup check. The scanner runs inside Molly. You can close Molly as soon as **Game patched** appears.
+**Upgrading from 1.1.0 or earlier?** Close DRG, open the new portable Molly and select **Apply mods** once to install the startup check. If you move Molly, run it once from the new location with DRG closed.
+
+**After Steam updates or verifies DRG**, the next direct Steam launch may close and restart once. Molly’s UE4SS mod checks the patch at startup. If Steam replaced it, Molly verifies the applied PAK and game build, requests a normal close, waits for DRG to exit, repairs the patch and starts DRG through Steam. No background service runs between launches.
+
+If DRG still reports mods in `Content/Paks`, close it and open Molly. Check for **Game patched** before launching again. In **Options → Save Menu**, hover over **Load** to check that the warning is gone. There’s no need to change or delete saves.
 
 If Molly cannot verify the check, it leaves the executable alone. To apply mods without the patch, turn off **Settings → Disable DRG’s built-in mod manager**. This choice applies across profiles.
 
@@ -109,9 +113,9 @@ The list is informational. Guests install any required client mods themselves. L
 
 ### Automatic UE4SS setup
 
-With either lobby option enabled, **Apply mods** downloads [UE4SS 4.0.0](https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/v4.0.0) from GitHub on first use. Molly checks the download and caches it for offline use. The Release build uses the standard ZIP. No separate .NET installation is needed for the in-game mod.
+With the game patch or either lobby option enabled, **Apply mods** downloads [UE4SS 4.0.0](https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/v4.0.0) from GitHub on first use. Molly checks the download and caches it for offline use. The Release build uses the standard ZIP. No separate .NET installation is needed for the in-game mod.
 
-Molly installs UE4SS’s own `dwmapi.dll` loader and its `ue4ss` directory under DRG’s `FSD\Binaries\Win64`. Only the Molly mod is enabled. If another tool manages UE4SS or the same loader file, Molly stops before replacing it. Close DRG, turn both options off and reapply to use PAKs alone. **Disable Molly mods** also removes the files Molly installed. Logs, unrelated files and cached downloads can remain.
+Molly installs UE4SS’s own `dwmapi.dll` loader and its `ue4ss` directory under DRG’s `FSD\Binaries\Win64`. Only the Molly mod is enabled. If another tool manages UE4SS or the same loader file, Molly stops before replacing it. Close DRG, turn off the game patch and both lobby options, then reapply to use PAKs alone. **Disable Molly mods** also removes the files Molly installed. Logs, unrelated files and cached downloads can remain.
 
 ## Uninstall Molly
 

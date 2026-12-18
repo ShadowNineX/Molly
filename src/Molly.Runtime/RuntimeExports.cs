@@ -51,6 +51,7 @@ internal static class ModRuntime
     private static readonly Lock Gate = new();
     private static bool _pinned;
     private static bool _started;
+    private static bool _launchChecked;
     private static CancellationTokenSource? _titles;
     private static Task _server = Task.CompletedTask;
     private static string? _payload;
@@ -73,6 +74,13 @@ internal static class ModRuntime
             if (!File.Exists(path)) return false;
             var config = JsonSerializer.Deserialize(File.ReadAllBytes(path), DrgRuntimeJsonContext.Default.DrgRuntimeConfiguration);
             if (config is null) return false;
+
+            if (!_launchChecked)
+            {
+                _launchChecked = true;
+                try { DrgLaunchRepair.RequestIfNeeded(); }
+                catch (Exception exception) { Log("Launch check", exception); }
+            }
 
             if (config.LookupLobbyMods && config.LookupSession is { } session && config.ApiKeyProtected is { } key)
             {

@@ -2,13 +2,14 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 using Microsoft.Win32;
+using Molly.Core.Steam;
 
 namespace Molly.Presentation;
 
 // Only the self-contained release owns an Installed apps entry. The development MSIX is managed by Windows.
 internal static class PortableUninstaller
 {
-    private const string RegistryPath = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\ShadowNineX.Molly";
+    private const string RegistryPath = DrgLaunchRepair.RegistryPath;
     private const string Argument = "--uninstall";
     private static string Command(string executable) => $"\"{executable}\" {Argument}";
 

@@ -56,7 +56,7 @@
                         <TextBlock
                             x:Name="DisableBuiltInModdingHint"
                             Style="{StaticResource SecondaryTextStyle}"
-                            Text="Back up and patch the DRG executable while Molly mods are applied. Works directly from Steam with Molly closed. Turning this off or disabling Molly mods restores the original."
+                            Text="Back up and patch DRG while mods are applied. Apply mods to install UE4SS for automatic repair. After a Steam update, DRG may restart once. Turning this off restores the original executable."
                             TextWrapping="Wrap" />
                     </StackPanel>
                     <ToggleSwitch

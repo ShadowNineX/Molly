@@ -33,6 +33,27 @@ public partial class App : Application
     /// <param name="args">Details about the launch request and process.</param>
     protected override async void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
     {
+        if (Environment.GetCommandLineArgs() is [_, DrgLaunchRepair.Argument, ..] command)
+        {
+            try
+            {
+                if (AppUpdateInstaller.Executable is { } launcher && command is [_, _, var pid, var ticks] &&
+                    int.TryParse(pid, out int id) && long.TryParse(ticks, out long start))
+                    await DrgLaunchRepair.RepairAsync(MainPageViewModel.DataDirectory, launcher, id, start);
+            }
+            catch (Exception exception)
+            {
+                try
+                {
+                    File.AppendAllText(Path.Combine(MainPageViewModel.DataDirectory, "launch-repair.log"),
+                        $"{DateTimeOffset.UtcNow:O} Repair failed: {exception.GetType().Name}\r\n");
+                }
+                catch (Exception) { /* A logging failure must not restart the game. */ }
+            }
+            Exit();
+            return;
+        }
+
         if (await PortableUpdateWorker.TryHandleLaunchAsync()) return;
 
         MainWindow = CreateMainWindow();

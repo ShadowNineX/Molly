@@ -110,7 +110,9 @@ To check direct Steam launches, enable **Show mods in Steam lobbies**, apply a m
 
 Map, game state and server name changes schedule `molly_publish_lobby` on the game thread. Each event starts at most seven attempts over 16 seconds and success stops retries. Never call Steam from the title worker or initialize or shut down DRG’s Steamworks session. On [mod unload](https://docs.ue4ss.com/v4.0.0/lua-api/classes/mod.html), Lua blocks callbacks, cancels [delayed actions](https://docs.ue4ss.com/v4.0.0/lua-api/global-functions/delayedactions.html) and unregisters the name hook. `molly_shutdown` drops Steam references and cancels the pipe and HTTP work.
 
-**Launch DRG** delegates to Steam. Keep deployment checks, lobby name changes and game patching out of the launch path. Apply sets the prefix, packages the typed tooltip Blueprint patch, and installs UE4SS and Molly’s runtime when either lobby option is enabled. At startup with DRG closed, Molly checks the installed PAK and repairs the prefix if needed.
+**Launch DRG** checks the applied PAK and synchronizes the enabled game patch before delegating to Steam. Apply sets the prefix, packages the tooltip Blueprint, and installs UE4SS and Molly’s runtime when the game patch or either lobby option is enabled. At startup with DRG closed, Molly checks the installed PAK and repairs the prefix if needed.
+
+For direct Steam launches, [DrgLaunchRepair](../src/Molly.Core/Steam/DrgLaunchRepair.cs) records the verified offset and portable launcher's digest in Molly's per-user Installed apps entry. UE4SS checks the five bytes once per process. A mismatch starts a helper that verifies the process identity, applied profile, runtime, PAK and supported stock build. Only the first 25 seconds permit a normal close request. A two-minute cooldown limits retries. The helper waits for exit, rechecks the setting and PAK, repairs the game and launches it through Steam. Test with mixed separators in the saved Steam path, then hover over **Load** in the Save Menu without loading a save.
 
 The manager checks for external launches when its window activates. Its one-second timer only runs during a pending launch or stop request, for up to 15 seconds. The manager waits for Windows to signal game exit and releases the process handle when the page unloads.
 
@@ -134,12 +136,12 @@ The portable release registers its own quoted path with `--uninstall` in the cur
 
 Keep the development version in `src/Molly/Molly.csproj` and `src/Molly/Package.appxmanifest` in sync. The release tag sets the portable version. The .NET SDK includes the checked-out Git commit in the informational version. The release script verifies both values and **Settings → Molly updates** shows the version and first eight characters of the commit.
 
-Push a stable tag such as `v1.1.0` to start the [Molly release workflow](../.github/workflows/release.yml). It runs the .NET 11 tests and builds the unsigned, self-contained Windows x64 executable. A tag build uploads `Molly-win-x64.exe` to a draft and publishes it after GitHub reports the expected size and SHA-256 digest. To build without publishing, use **Actions → Molly release → Run workflow** and enter a version tag.
+Push a stable tag such as `v1.1.1` to start the [Molly release workflow](../.github/workflows/release.yml). It runs the .NET 11 tests and builds the unsigned, self-contained Windows x64 executable. A tag build uploads `Molly-win-x64.exe` to a draft and publishes it after GitHub reports the expected size and SHA-256 digest. To build without publishing, use **Actions → Molly release → Run workflow** and enter a version tag.
 
 To run the same release build locally:
 
 ```powershell
-./.github/scripts/Build-Release.ps1 -Tag v1.1.0 -OutputPath ./artifacts/release/Molly-win-x64.exe
+./.github/scripts/Build-Release.ps1 -Tag v1.1.1 -OutputPath ./artifacts/release/Molly-win-x64.exe
 ```
 
 The portable build checks GitHub Releases at startup and under **Settings → Molly updates**. **Update now** verifies the asset size and SHA-256 digest against the release on GitHub before replacing Molly and reopening it. If the replacement fails to start, Molly restores and reopens the previous executable. Windows may show a publisher warning because the executable is unsigned.
