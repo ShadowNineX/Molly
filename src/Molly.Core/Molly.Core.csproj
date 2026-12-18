@@ -7,7 +7,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="AdaskoTheBeAsT.YaraX.Interop.Core" Version="1.1.0" />
+    <PackageReference Include="AdaskoTheBeAsT.YaraX.Interop.Core" Version="2.0.0" />
     <PackageReference Include="AdaskoTheBeAsT.YaraX.Native.win-x64" Version="1.25.0" />
     <ProjectReference Include="../Molly.Unreal/Molly.Unreal.csproj" />
     <InternalsVisibleTo Include="Molly.Core.Tests" />
