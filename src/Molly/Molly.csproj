@@ -74,7 +74,7 @@
     <ProjectReference Include="..\Molly.Core\Molly.Core.csproj" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.3231" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
-    <PackageReference Include="Microsoft.Windows.SDK.BuildTools.WinApp" Version="0.8.0" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools.WinApp" Version="0.9.0" />
   </ItemGroup>
 
   <!-- WinApp also queries AssignTargetPaths on a no-build launch. Only publish for an actual build. -->
