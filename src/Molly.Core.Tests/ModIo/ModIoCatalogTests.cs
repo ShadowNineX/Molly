@@ -185,6 +185,20 @@ public sealed class ModIoCatalogTests
     }
 
     [Fact]
+    public async Task BrowseUsesASmallerServerPageLimitWhenTotalIsMissing()
+    {
+        using var handler = new CatalogHandler(_ => """
+            {"result_limit":1,"result_count":1,"result_offset":8,"data":[{"id":12,"name":"Mod","name_id":"mod"}]}
+            """);
+        using var client = CreateClient(handler);
+
+        var page = await client.BrowseAsync("", ModIoCatalogSort.MostDownloaded, 8, TestContext.Current.CancellationToken);
+
+        Assert.Equal(12, Assert.Single(page.Mods).Id);
+        Assert.Equal(9, page.NextOffset);
+    }
+
+    [Fact]
     public async Task BrowseStopsOnEmptyServerPageEvenIfTotalIsStale()
     {
         using var handler = new CatalogHandler(_ => """{"result_total":900,"data":[]}""");

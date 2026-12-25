@@ -213,6 +213,61 @@ public sealed class ProfileManagementTests : IDisposable
     }
 
     [Fact]
+    public async Task UnsavedEditsCannotReleaseSavedArchivesDuringCacheCleanup()
+    {
+        var store = new ProfileStore(_root.FullName);
+        var pinned = CachedMod(10, 1);
+        var unused = CachedMod(20, 1);
+        var profiles = ModProfileCollection.CreateDefault(new("Saved", null, [pinned]));
+        await store.SaveAsync(profiles, Cancellation);
+
+        profiles.ActiveProfile.Mods.Clear();
+        Assert.Equal(3, (await store.GetCacheUsageAsync()).UnusedFiles);
+        Assert.Equal(0, (await store.ClearUnusedCacheAsync(Cancellation)).UnusedFiles);
+        AssertCached(pinned, true);
+        AssertCached(unused, false);
+
+        await store.SaveAsync(profiles, Cancellation);
+        AssertCached(pinned, false);
+    }
+
+    [Fact]
+    public async Task FailedSaveCannotChangeWhichFilesCleanupProtects()
+    {
+        var store = new ProfileStore(_root.FullName);
+        var pinned = CachedFile($"local-{new string('a', 64)}.pak");
+        var profiles = ModProfileCollection.CreateDefault(new("Saved", null, [pinned]));
+        await store.SaveAsync(profiles, Cancellation);
+        var loaded = await store.LoadAsync(Cancellation);
+        loaded.Profiles.Clear();
+        await Assert.ThrowsAsync<InvalidDataException>(() => store.SaveAsync(loaded, Cancellation));
+
+        await store.ClearUnusedCacheAsync(Cancellation);
+
+        AssertCached(pinned, true);
+        Assert.Equal(pinned.Id, Assert.Single((await store.LoadAsync(Cancellation)).ActiveProfile.Mods).Id);
+    }
+
+    [Fact]
+    public async Task DeletingAnotherProfilePreservesSavedDependencyIdsAndArchives()
+    {
+        var store = new ProfileStore(_root.FullName);
+        var keep = ModProfileCollection.CreateDefault(new("Keep", null, [CachedMod(10, 1, 20)]));
+        var dependency = CachedMod(20, 2);
+        var profiles = AddProfile(keep, "Delete", [dependency]);
+        await store.SaveAsync(profiles, Cancellation);
+        var loaded = await store.LoadAsync(Cancellation);
+        loaded.Select(keep.ActiveProfileId).ActiveProfile.Mods[0].RequiredModIoIds![0] = 99;
+
+        var (remaining, _) = await store.DeleteActiveAsync(loaded.ActiveProfileId, Cancellation);
+
+        AssertCached(dependency, true);
+        Assert.Equal([20L], Assert.Single(remaining.ActiveProfile.Mods).RequiredModIoIds!);
+        var reopened = await store.LoadAsync(Cancellation);
+        Assert.Equal([20L], Assert.Single(reopened.ActiveProfile.Mods).RequiredModIoIds!);
+    }
+
+    [Fact]
     public async Task StaleWindowCannotDeleteNewlySharedFilesOrResurrectRemovedProfiles()
     {
         var mod = CachedMod(10, 1);

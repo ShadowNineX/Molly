@@ -128,12 +128,13 @@ public sealed partial class ModIoClient : IDisposable
     private async Task<ModIoCatalogPage> ReadCatalogPageAsync(ModIoQuery request, int offset, int catalogPageSize,
         HashSet<long>? ids, CancellationToken cancellationToken)
     {
-        var page = await GetPageAsync<ModIoModResponse>(request, cancellationToken).ConfigureAwait(false);
+        var page = await GetPageAsync<ModIoModResponse>(request, cancellationToken, offset).ConfigureAwait(false);
         var rows = page.Data;
         // The API offsets count all returned rows, including any Molly cannot display.
         var nextPosition = (long)offset + rows.Length;
+        var limit = Math.Min(catalogPageSize, page.ResultLimit ?? catalogPageSize);
         var hasMore = ids is null && rows.Length > 0 && nextPosition <= int.MaxValue &&
-            (page.ResultTotal is int total ? nextPosition < total : rows.Length >= catalogPageSize);
+            (page.ResultTotal is int total ? nextPosition < total : rows.Length >= limit);
         var mods = rows.Where(row => IsValidMod(row) && (ids is null || ids.Contains(row.Id))).Select(ToMod).ToArray();
         return new ModIoCatalogPage(Array.AsReadOnly(mods), hasMore ? (int)nextPosition : null);
     }
@@ -289,30 +290,41 @@ public sealed partial class ModIoClient : IDisposable
         return file;
     }
 
-    private async Task<(T[] Data, int? ResultTotal)> GetPageAsync<T>(ModIoQuery query, CancellationToken cancellationToken)
+    private async Task<(T[] Data, int? ResultTotal, int? ResultLimit)> GetPageAsync<T>(
+        ModIoQuery query, CancellationToken cancellationToken, int offset = 0)
     {
         var page = await GetAsync<ModIoPage<T>>(query, _credential, cancellationToken).ConfigureAwait(false);
-        return (page.Data ?? throw InvalidMetadata(), page.ResultTotal);
+        if (page.Data is not { } rows || page.ResultTotal < 0 || page.ResultLimit < rows.Length ||
+            (page.ResultOffset is int start && start != offset) ||
+            (page.ResultCount is int count && count != rows.Length))
+            throw InvalidMetadata();
+
+        return (rows, page.ResultTotal, page.ResultLimit);
     }
 
     private async IAsyncEnumerable<T?> ReadPagesAsync<T>(
         ModIoQuery query,
-        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken) where T : class
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken,
+        int maxResults = int.MaxValue) where T : class
     {
+        int pageSize = Math.Min(PageSize, maxResults);
         var offset = 0;
         int? total = null;
         while (true)
         {
-            var (rows, reportedTotal) = await GetPageAsync<T>(query.Page(PageSize, offset), cancellationToken)
+            var (rows, reportedTotal, limit) = await GetPageAsync<T>(query.Page(pageSize, offset), cancellationToken, offset)
                 .ConfigureAwait(false);
-            total = reportedTotal ?? total;
-            // A partial dependency list would silently drop required mods from the profile.
-            if (rows.Length == 0 && total > offset)
+            // A changing total can splice two different dependency lists into one profile.
+            total ??= reportedTotal;
+            long next = (long)offset + rows.Length;
+            if ((reportedTotal.HasValue && reportedTotal != total) || total > maxResults ||
+                next > int.MaxValue || next > total || (rows.Length == 0 && total > offset))
                 throw new ModIoException("mod.io returned an incomplete list. Try again.");
             foreach (var row in rows) yield return row;
 
-            offset += rows.Length;
-            if (total.HasValue ? offset >= total : rows.Length < PageSize) yield break;
+            offset = (int)next;
+            if (rows.Length == 0 || offset >= maxResults) yield break;
+            if (total.HasValue ? offset == total : rows.Length < Math.Min(pageSize, limit ?? pageSize)) yield break;
         }
     }
 

@@ -11,13 +11,7 @@ public static class ProfileDependencies
         foreach (var mod in selected) EnqueueRequirements(mod);
         if (pending.Count == 0) return;
 
-        var indices = new Dictionary<long, int>();
-        for (int i = 0; i < staged.Count; i++)
-        {
-            // Preserve first-match behavior in older profiles with duplicate mod.io IDs.
-            if (staged[i].ModIoId is long id) indices.TryAdd(id, i);
-        }
-
+        var indices = staged.DependencyIndices();
         while (pending.TryDequeue(out var id))
         {
             if (!indices.TryGetValue(id, out var index)) continue;
@@ -31,5 +25,19 @@ public static class ProfileDependencies
             foreach (var id in mod.RequiredModIoIds ?? [])
                 if (seen.Add(id)) pending.Enqueue(id);
         }
+    }
+
+    // Older profiles can contain several pins for one mod. Prefer the first enabled pin,
+    // falling back to load order only when none of the copies is enabled.
+    internal static Dictionary<long, int> DependencyIndices(this List<ProfileMod> mods)
+    {
+        var indices = new Dictionary<long, int>();
+        for (int i = 0; i < mods.Count; i++)
+        {
+            if (mods[i].ModIoId is not long id) continue;
+            if (!indices.TryGetValue(id, out int first) || (mods[i].Enabled && !mods[first].Enabled))
+                indices[id] = i;
+        }
+        return indices;
     }
 }

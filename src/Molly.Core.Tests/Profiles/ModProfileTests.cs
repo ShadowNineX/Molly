@@ -46,6 +46,46 @@ public sealed class ModProfileTests
     }
 
     [Fact]
+    public void SpareDependencyCanBeDisabledOrRemovedWhileAnEnabledCopyRemains()
+    {
+        var spare = Requirement with { Id = Guid.NewGuid(), ModIoFileId = 99 };
+        var profile = new ModProfile("Legacy", null, [Dependent, spare, Requirement]);
+
+        var disabled = profile.WithModEnabled(spare.Id, false);
+        disabled.EnsureEnabledDependencies();
+        Assert.False(disabled.Mods[1].Enabled);
+        Assert.True(disabled.Mods[2].Enabled);
+        Assert.Equal([Dependent, Requirement], disabled.WithoutMods([spare.Id]).Mods);
+        Assert.Equal([Dependent, spare], profile.WithoutMods([Requirement.Id]).Mods);
+        Assert.Equal([Dependent, spare, Requirement], profile.Mods);
+    }
+
+    [Fact]
+    public void EnablingADependentKeepsTheEnabledPinAndFollowsItsRequirements()
+    {
+        var old = Requirement with { Id = Guid.NewGuid(), Enabled = false, ModIoFileId = 1 };
+        var current = Requirement with { ModIoFileId = 2, RequiredModIoIds = [43] };
+        var child = new ProfileMod(Guid.NewGuid(), "Child", "child.pak", Enabled: false, ModIoId: 43);
+        var profile = new ModProfile("Legacy", null, [Dependent with { Enabled = false }, old, current, child]);
+
+        var enabled = profile.WithModEnabled(Dependent.Id, true);
+
+        Assert.Equal([Dependent, old, current, child with { Enabled = true }], enabled.Mods);
+        enabled.EnsureEnabledDependencies();
+    }
+
+    [Fact]
+    public void DisabledCopiesCannotReplaceTheLastEnabledDependency()
+    {
+        var spare = Requirement with { Id = Guid.NewGuid(), Enabled = false };
+        var profile = new ModProfile("Legacy", null, [Dependent, spare, Requirement]);
+
+        Assert.Throws<InvalidOperationException>(() => profile.WithModEnabled(Requirement.Id, false));
+        Assert.Throws<InvalidOperationException>(() => profile.WithoutMods([Requirement.Id]));
+        Assert.Throws<InvalidOperationException>(() => profile.WithoutMods([spare.Id, Requirement.Id]));
+    }
+
+    [Fact]
     public void EnabledRequiredModAllowsApply()
     {
         var profile = new ModProfile("Test", null, [Dependent, Requirement]);

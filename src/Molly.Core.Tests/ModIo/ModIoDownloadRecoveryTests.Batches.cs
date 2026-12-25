@@ -66,6 +66,51 @@ public sealed partial class ModIoDownloadRecoveryTests
     }
 
     [Fact]
+    public async Task BatchChecksIncludeMatchesOnLaterPages()
+    {
+        var offsets = new List<string?>();
+        using var handler = new Handler(request =>
+        {
+            var query = HttpUtility.ParseQueryString(request.RequestUri!.Query);
+            Assert.Equal("42,43", query["id-in"]);
+            offsets.Add(query["_offset"]);
+            return Json(offsets.Count switch
+            {
+                1 => """{"result_limit":1,"result_total":2,"data":[{"id":43,"name":"B","name_id":"b"}]}""",
+                2 => """{"result_offset":1,"result_total":2,"data":[{"id":42,"name":"A","name_id":"a"}]}""",
+                _ => throw new InvalidOperationException("Unexpected extra page.")
+            });
+        });
+        using var client = new ModIoClient(Credential, null, handler);
+        var token = TestContext.Current.CancellationToken;
+        var lookup = client.CreateBatchLookup([42, 43]);
+
+        Assert.Equal("A", (await lookup(42, token)).Name);
+        Assert.Equal("B", (await lookup(43, token)).Name);
+        Assert.Equal("A", (await client.GetModAsync(42, token)).Name);
+        Assert.Equal(["0", "1"], offsets);
+    }
+
+    [Fact]
+    public async Task IncompleteBatchDoesNotCacheTheFirstPage()
+    {
+        int calls = 0;
+        using var handler = new Handler(_ => Json(++calls switch
+        {
+            1 => """{"result_total":2,"data":[{"id":42,"name":"Partial","name_id":"a"}]}""",
+            2 => """{"result_total":2,"data":[]}""",
+            _ => Mod
+        }));
+        using var client = new ModIoClient(Credential, null, handler);
+        var token = TestContext.Current.CancellationToken;
+        var lookup = client.CreateBatchLookup([42, 43]);
+
+        await Assert.ThrowsAsync<ModIoException>(() => lookup(42, token));
+        Assert.Equal("Fixture", (await client.GetModAsync(42, token)).Name);
+        Assert.Equal(3, calls);
+    }
+
+    [Fact]
     public async Task BatchRequestsOnlyThePageContainingTheSelectedMod()
     {
         int calls = 0;
@@ -87,6 +132,7 @@ public sealed partial class ModIoDownloadRecoveryTests
     [Theory]
     [InlineData("{}")]
     [InlineData("""{"data":null}""")]
+    [InlineData("""{"result_total":3,"data":[{"id":42,"name":"A","name_id":"a"}]}""")]
     [InlineData("""{"data":[{"id":42,"name":"A","name_id":"a"},{"id":42,"name":"B","name_id":"b"}]}""")]
     public async Task InvalidBatchFailsOnceWithoutCachingPartialResults(string body)
     {

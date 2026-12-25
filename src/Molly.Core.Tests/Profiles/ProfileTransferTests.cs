@@ -106,6 +106,38 @@ public sealed class ProfileTransferTests
     }
 
     [Fact]
+    public void TransferUsesTheEnabledDependencyPinInEitherProfile()
+    {
+        var disabled = Requirement with { Id = Guid.NewGuid(), Enabled = false, ModIoFileId = 99 };
+        var (profiles, destination) = CreateProfiles([Dependent, disabled, Requirement]);
+        var copied = profiles.CopyModsTo(destination, [Dependent.Id]).Collection.Select(destination);
+        Assert.Equal([1L, 2L], copied.ActiveProfile.Mods.Select(mod => mod.ModIoFileId!.Value));
+
+        var target = profiles.Select(destination);
+        var withPins = target.WithBuildProfile(target.BuildProfile() with { Mods = [disabled, Requirement] });
+        var moved = withPins.Select(profiles.ActiveProfileId).MoveModsTo(destination, [Dependent.Id]);
+        var mods = moved.Collection.Select(destination).ActiveProfile.Mods;
+        Assert.Equal([disabled, Requirement], mods.Take(2));
+        Assert.Equal(Dependent.ModIoId, mods[2].ModIoId);
+    }
+
+    [Fact]
+    public void MovingASpareDependencyRequiresAnEnabledCopyInTheSource()
+    {
+        var spare = Requirement with { Id = Guid.NewGuid(), ModIoFileId = 99 };
+        var (profiles, destination) = CreateProfiles([Dependent, spare, Requirement]);
+
+        var moved = profiles.MoveModsTo(destination, [spare.Id]).Collection;
+        Assert.Equal([Dependent, Requirement], moved.ActiveProfile.Mods);
+        moved.BuildProfile().EnsureEnabledDependencies();
+        Assert.Equal(99, Assert.Single(moved.Select(destination).ActiveProfile.Mods).ModIoFileId);
+
+        var (disabled, other) = CreateProfiles([Dependent, spare, Requirement with { Enabled = false }]);
+        Assert.Throws<InvalidOperationException>(() => disabled.MoveModsTo(other, [spare.Id]));
+        Assert.Throws<InvalidOperationException>(() => profiles.MoveModsTo(destination, [spare.Id, Requirement.Id]));
+    }
+
+    [Fact]
     public void MovePreservesSourceDependencies()
     {
         var (profiles, destination) = CreateProfiles([Dependent, Requirement]);

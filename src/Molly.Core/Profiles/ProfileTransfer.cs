@@ -61,6 +61,8 @@ public static class ProfileTransfer
         var removedIds = selected.Where(mod => mod.ModIoId.HasValue)
             .Select(mod => mod.ModIoId.GetValueOrDefault())
             .ToHashSet();
+        foreach (var mod in remaining)
+            if (mod.Enabled && mod.ModIoId is long id) removedIds.Remove(id);
         var dependent = remaining.FirstOrDefault(mod => mod.Enabled &&
             mod.RequiredModIoIds?.Any(removedIds.Contains) == true);
         if (dependent is not null)
@@ -97,6 +99,8 @@ public static class ProfileTransfer
 
     private static void IncludeDependencies(List<ProfileMod> source, List<ProfileMod> destination, Queue<ProfileMod> pending)
     {
+        var sourceIndices = source.DependencyIndices();
+        var destinationIndices = destination.DependencyIndices();
         var visited = new Dictionary<Guid, bool>();
         while (pending.TryDequeue(out var mod))
         {
@@ -108,12 +112,12 @@ public static class ProfileTransfer
             visited[mod.Id] = mod.Enabled;
             foreach (var id in mod.RequiredModIoIds ?? [])
             {
-                var index = destination.FindIndex(item => item.ModIoId == id);
-                if (index < 0)
+                if (!destinationIndices.TryGetValue(id, out var index))
                 {
-                    var dependency = source.FirstOrDefault(item => item.ModIoId == id)
-                        ?? throw new InvalidOperationException($"{mod.Name} requires mod.io mod {id}. Add it to the active profile first.");
-                    var copied = dependency with { Enabled = mod.Enabled };
+                    if (!sourceIndices.TryGetValue(id, out var sourceIndex))
+                        throw new InvalidOperationException($"{mod.Name} requires mod.io mod {id}. Add it to the active profile first.");
+                    var copied = source[sourceIndex] with { Enabled = mod.Enabled };
+                    destinationIndices.Add(id, destination.Count);
                     destination.Add(copied);
                     pending.Enqueue(copied);
                     continue;

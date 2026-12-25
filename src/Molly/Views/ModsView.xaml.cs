@@ -104,7 +104,7 @@ public sealed partial class ModsView : UserControl
     {
         if (mod.RequiredModIoIds is not { Length: > 0 } ids) return null;
 
-        var names = ids.Distinct().Select(id => dependencies[id].FirstOrDefault() switch
+        var names = ids.Distinct().Select(id => dependencies[id].SortBy(ProfileModSort.EnabledFirst).FirstOrDefault() switch
         {
             { Enabled: true } required => required.Name,
             { } required => $"{required.Name} (disabled)",

@@ -43,6 +43,7 @@ public sealed record ModProfile(string Name, string? GamePakPath, List<ProfileMo
     public void EnsureModIsNotRequired(ProfileMod selected)
     {
         if (selected.ModIoId is not long id) return;
+        if (Mods.Any(mod => mod.Id != selected.Id && mod.Enabled && mod.ModIoId == id)) return;
 
         var dependent = Mods.FirstOrDefault(mod => mod.Id != selected.Id && mod.Enabled &&
             mod.RequiredModIoIds?.Contains(id) == true);

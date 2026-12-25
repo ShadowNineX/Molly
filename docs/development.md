@@ -58,7 +58,9 @@ var copy = profiles.WithBuildProfile(edited).CopyModsTo(destinationId, [modId]);
 await store.SaveAsync(copy.Collection, token);
 ```
 
-`CopyModsTo` and `MoveModsTo` use the same dependency checks as `ProfileTransfer.Transfer`. Only the move removes the selection from the source. Download planning calls `EnableKnownDependenciesFor` on a staged list. It edits that list in place and visits each required ID once, even when several mods share a dependency. Keep operations that write files, install updates or launch DRG explicit.
+`CopyModsTo` and `MoveModsTo` use the same dependency checks as `ProfileTransfer.Transfer`. Only the move removes the selection from the source. Download planning calls `EnableKnownDependenciesFor` on a staged list. It edits that list in place and visits each required ID once, even when several mods share a dependency. In older profiles with several versions of a dependency, Molly prefers the first enabled copy in load order. A spare copy can be disabled, moved or removed while another enabled copy remains.
+
+`ProfileStore` keeps a separate snapshot of the last loaded or saved library. Unsaved edits to profile lists, mod lists and dependency IDs cannot release cached files or change the profiles that survive a deletion. Keep operations that write files, install updates or launch DRG explicit.
 
 In the Unreal patchers, `asset.ImportPackage("/Script/Engine").Class("KismetStringLibrary").Function("Trim")` finds or creates each import on that asset. Preserve import order and use `function.RequireImports(...)` to record serialization dependencies once.
 
@@ -78,7 +80,7 @@ Profile metadata uses [ID filters](https://docs.mod.io/restapi/filtering) in gro
 
 The 30-second in-memory cache shares successful browse, mod and file-list results within one credential, with a limit of 256 entries and a text budget. Concurrent refreshes of the same search share one request. A successful refresh replaces the page and its mod details. A failed refresh leaves the previous page available until it expires. When different searches return the same mod, an older request cannot overwrite newer cached details.
 
-Dependency lists and signed download URLs stay outside this cache. An empty dependency array is valid. Missing data, invalid dependency IDs and pagination that stops before the reported total cause resolution to fail so an incomplete list cannot be saved.
+Dependency lists and signed download URLs stay outside this cache. An empty dependency array is valid. Missing data or invalid dependency IDs stop resolution. Molly checks page offsets and row counts when supplied and follows smaller server page limits even when the total is missing. Dependency, version and batch lookups reject inconsistent totals and premature empty pages. A failed lookup cannot publish a partial list.
 
 Downloads check the format of a supplied checksum before opening the binary URL. Archive publication and cleanup take the same per-archive lock. Publication restores the previous checksum if the archive cannot be replaced. A version pin protects both ZIP and PAK copies, including their checksums and thumbnails, until the last profile releases that version.
 

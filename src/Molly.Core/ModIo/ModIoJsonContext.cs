@@ -5,6 +5,9 @@ namespace Molly.Core.ModIo;
 internal sealed class ModIoPage<T>
 {
     public T[]? Data { get; init; }
+    public int? ResultOffset { get; init; }
+    public int? ResultCount { get; init; }
+    public int? ResultLimit { get; init; }
     public int? ResultTotal { get; init; }
 }
 

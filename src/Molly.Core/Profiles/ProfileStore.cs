@@ -25,7 +25,7 @@ public sealed class ProfileStore(string dataDirectory)
             Validate(collection);
             _revision = await RevisionAsync(library, cancellationToken);
             _current = collection;
-            return collection;
+            return Snapshot(collection);
         }
 
         _revision = [];
@@ -33,9 +33,19 @@ public sealed class ProfileStore(string dataDirectory)
         var legacy = source is null ? null : await ReadAsync<ModProfile>(source, cancellationToken);
         var migrated = ModProfileCollection.CreateDefault(legacy);
         if (legacy is not null) await SaveAsync(migrated, cancellationToken);
-        _current = migrated;
+        else _current = Snapshot(migrated);
         return migrated;
     }
+
+    // Keep the committed library independent of edits to the caller's lists and dependency arrays.
+    private static ModProfileCollection Snapshot(ModProfileCollection collection) => collection with
+    {
+        Profiles = collection.Profiles.Select(profile => profile with
+        {
+            Mods = profile.Mods.Select(mod => mod.RequiredModIoIds is { Length: > 0 } ids
+                ? mod with { RequiredModIoIds = [.. ids] } : mod).ToList()
+        }).ToList()
+    };
 
     // Only a missing file permits fallback. A locked or unreadable library must stay intact.
     private static FileStream? OpenIfPresent(string path)
@@ -101,6 +111,8 @@ public sealed class ProfileStore(string dataDirectory)
     public async Task<bool> SaveAsync(ModProfileCollection collection, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        Validate(collection);
+        collection = Snapshot(collection);
         using var writer = LockLibrary();
         var previous = _current?.ActiveProfile;
         await WriteAsync(collection, cancellationToken);
@@ -112,9 +124,8 @@ public sealed class ProfileStore(string dataDirectory)
     }
 
     private static bool SameArchives(SavedModProfile before, SavedModProfile after) =>
-        ReferenceEquals(before.Mods, after.Mods) ||
-        (before.Mods.Count == after.Mods.Count && before.Mods.Select(mod => mod.ArchivePath)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(after.Mods.Select(mod => mod.ArchivePath)));
+        before.Mods.Count == after.Mods.Count && before.Mods.Select(mod => mod.ArchivePath)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(after.Mods.Select(mod => mod.ArchivePath));
 
     public async Task<(ModProfileCollection Collection, bool CacheCleaned)> DeleteActiveAsync(
         Guid profileId, CancellationToken cancellationToken = default)
@@ -161,7 +172,6 @@ public sealed class ProfileStore(string dataDirectory)
 
     private async Task WriteAsync(ModProfileCollection collection, CancellationToken cancellationToken)
     {
-        Validate(collection);
         await CheckRevisionAsync(cancellationToken);
         var temporaryPath = _collectionPath + $".{Guid.NewGuid():N}.tmp";
         try

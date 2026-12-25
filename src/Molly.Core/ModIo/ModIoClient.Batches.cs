@@ -64,11 +64,11 @@ public sealed partial class ModIoClient
         }
         else
         {
-            var query = ModIoQuery.Mods.WithIds(ids).Page(ids.Length);
-            var page = await GetPageAsync<ModIoModResponse>(query, token).ConfigureAwait(false);
-            foreach (var row in page.Data)
+            var query = ModIoQuery.Mods.WithIds(ids);
+            await foreach (var row in ReadPagesAsync<ModIoModResponse>(query, token, maxResults: ids.Length)
+                .ConfigureAwait(false))
             {
-                if (!IsValidMod(row) || !ids.Contains(row.Id)) continue;
+                if (row is null || !IsValidMod(row) || !ids.Contains(row.Id)) continue;
                 if (!results.TryAdd(row.Id, ToMod(row))) throw InvalidMetadata();
             }
         }
