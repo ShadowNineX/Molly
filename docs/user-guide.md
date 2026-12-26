@@ -97,6 +97,8 @@ The in-game **Modding** tab shows the applied profile and its thumbnails. Make c
 
 ## Multiplayer
 
+New installs enable **Show mods in Steam lobbies** and **Look up lobby mod names** by default. Upgrades keep your existing choices. You can turn either option off in **Settings** and select **Apply mods** with DRG closed.
+
 ### See other players’ mods
 
 With DRG closed, enable **Look up lobby mod names** in **Settings** and select **Apply mods**. Save a mod.io API key before applying if you also want to look up public mods outside your profile. You can close Molly and launch DRG from Steam. Lookup works independently of sharing your own list, including with a Verified-only profile.

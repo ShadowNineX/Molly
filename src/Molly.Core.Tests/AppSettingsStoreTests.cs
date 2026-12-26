@@ -11,6 +11,43 @@ public sealed class AppSettingsStoreTests : IDisposable
     private string ProfilesPath => Path.Combine(_root.FullName, "profiles.json");
     private AppSettingsStore Open() => new(_root.FullName);
 
+    [Fact]
+    public async Task FreshInstallEnablesThePatchAndBothLobbyOptionsUntilTheUserChangesThem()
+    {
+        var store = Open();
+        var settings = await store.LoadAsync(Token);
+        Assert.True(settings.DisableBuiltInModdingOnApply);
+        Assert.True(settings.ShowLobbyModList);
+        Assert.True(settings.LookupLobbyMods);
+
+        var optedOut = settings with
+        {
+            DisableBuiltInModdingOnApply = false,
+            ShowLobbyModList = false,
+            LookupLobbyMods = false
+        };
+        await store.SaveAsync(optedOut, Token);
+        Assert.Equal(optedOut, await Open().LoadAsync(Token));
+    }
+
+    [Theory]
+    [InlineData("settings.json")]
+    [InlineData("profiles.json")]
+    [InlineData("profile.json")]
+    public async Task ExistingInstallsKeepDisabledAndOmittedLobbyOptions(string fileName)
+    {
+        var path = Path.Combine(_root.FullName, fileName);
+        const string json = """{"DisableBuiltInModdingOnApply":false,"ShowLobbyModList":false}""";
+        await File.WriteAllTextAsync(path, json, Token);
+
+        var settings = await Open().LoadAsync(Token);
+        Assert.False(settings.DisableBuiltInModdingOnApply);
+        Assert.False(settings.ShowLobbyModList);
+        Assert.False(settings.LookupLobbyMods);
+        Assert.Equal(json, await File.ReadAllTextAsync(path, Token));
+        Assert.Equal(settings, await Open().LoadAsync(Token));
+    }
+
     [Theory]
     [InlineData(WhatsNewFrequency.AfterUpdate)]
     [InlineData(WhatsNewFrequency.EveryLaunch)]

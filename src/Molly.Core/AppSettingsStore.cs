@@ -21,7 +21,8 @@ public sealed class AppSettingsStore(string dataDirectory)
         // Import the old top-level preferences before ProfileStore can convert a single profile.
         var legacy = await ReadAsync(Path.Combine(dataDirectory, "profiles.json"), cancellationToken)
             ?? await ReadAsync(Path.Combine(dataDirectory, "profile.json"), cancellationToken);
-        if (legacy is null) return new AppSettings();
+        // Only fresh installs opt in. Older files can omit either lobby preference.
+        if (legacy is null) return new AppSettings { ShowLobbyModList = true, LookupLobbyMods = true };
         await SaveAsync(legacy, cancellationToken);
         MigratedLegacySettings = true;
         return legacy;

@@ -2,6 +2,11 @@
 
 Versions without a date are unreleased.
 
+## [1.1.3] - 2026-12-26
+
+- On new installs, Molly now shows your mod.io list when you host a [MODDED] Steam lobby and looks up mod names when you browse lobbies. You can turn either option off in Settings.
+- Molly still disables DRG’s built-in mod manager by default when you apply mods. Upgrades preserve your choices for all three settings, including those saved in older profiles.
+
 ## [1.1.2] - 2026-12-26
 
 - What’s new opens inside Molly after each update. Read older releases or choose when it opens under Settings → Molly updates.

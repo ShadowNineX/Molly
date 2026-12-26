@@ -99,9 +99,10 @@ public sealed class WhatsNewTests
     [Fact]
     public void EmbeddedChangelogIncludesEveryReleaseThroughTheRequestedVersion()
     {
-        var notes = WhatsNew.ForVersion(new Version(1, 1, 2));
+        var notes = WhatsNew.ForVersion(new Version(1, 1, 3));
         Assert.NotNull(notes);
-        Assert.Equal(["1.1.2", "1.1.1", "1.1.0", "1.0.9", "1.0.8", "1.0.7", "1.0.6",
+        Assert.Equal("1.1.3", Assert.Single(notes.VisibleReleases(false)).VersionNumber);
+        Assert.Equal(["1.1.3", "1.1.2", "1.1.1", "1.1.0", "1.0.9", "1.0.8", "1.0.7", "1.0.6",
             "1.0.5", "1.0.4", "1.0.3", "1.0.2", "1.0.1", "1.0.0"], notes.Releases.Select(r => r.VersionNumber));
         Assert.All(notes.Releases, release => Assert.NotEmpty(release.Changes));
         var first = WhatsNew.ForVersion(new Version(1, 0, 0, 0));

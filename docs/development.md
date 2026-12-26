@@ -142,12 +142,12 @@ Keep the development version in `src/Molly/Molly.csproj` and `src/Molly/Package.
 
 Before tagging, update [CHANGELOG.md](../CHANGELOG.md). Keep the newest release first, use a heading such as `## [1.1.1] - 2026-12-19` and write one plain `- ` bullet per change. Leave the date off a pending release until it ships. The in-app **What’s new** dialog fetches this file at the executable’s full Git commit and falls back to the embedded copy. It opens at the installed version and reveals earlier sections on request. The pre-install update prompt still uses GitHub release notes.
 
-Push a stable tag such as `v1.1.2` to start the [Molly release workflow](../.github/workflows/release.yml). It runs the .NET 11 tests and builds the unsigned, self-contained Windows x64 executable. A tag build uploads `Molly-win-x64.exe` to a draft and publishes it after GitHub reports the expected size and SHA-256 digest. To build without publishing, use **Actions → Molly release → Run workflow** and enter a version tag.
+Push a stable tag such as `v1.1.3` to start the [Molly release workflow](../.github/workflows/release.yml). It runs the .NET 11 tests and builds the unsigned, self-contained Windows x64 executable. A tag build uploads `Molly-win-x64.exe` to a draft and publishes it after GitHub reports the expected size and SHA-256 digest. To build without publishing, use **Actions → Molly release → Run workflow** and enter a version tag.
 
 To run the same release build locally:
 
 ```powershell
-./.github/scripts/Build-Release.ps1 -Tag v1.1.2 -OutputPath ./artifacts/release/Molly-win-x64.exe
+./.github/scripts/Build-Release.ps1 -Tag v1.1.3 -OutputPath ./artifacts/release/Molly-win-x64.exe
 ```
 
 The portable build checks GitHub Releases at startup and under **Settings → Molly updates**. **Update now** verifies the asset size and SHA-256 digest against the release on GitHub before replacing Molly and reopening it. If the replacement fails to start, Molly restores and reopens the previous executable. Windows may show a publisher warning because the executable is unsigned.
