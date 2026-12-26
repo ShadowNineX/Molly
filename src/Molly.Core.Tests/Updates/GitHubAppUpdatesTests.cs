@@ -13,6 +13,91 @@ public sealed class GitHubAppUpdatesTests
     private static readonly byte[] Package = "fixture package"u8.ToArray();
     private static readonly string Digest = Convert.ToHexString(SHA256.HashData(Package));
 
+    [Theory]
+    [InlineData(40)]
+    [InlineData(64)]
+    public async Task ChangelogUsesTheFullBuildCommitAndReadsOnlyThatSnapshot(int length)
+    {
+        string commit = new('a', length);
+        int requests = 0;
+        using var http = Client(request =>
+        {
+            requests++;
+            Assert.Equal(HttpMethod.Get, request.Method);
+            Assert.Equal($"https://raw.githubusercontent.com/ShadowNineX/Molly/{commit}/CHANGELOG.md", request.RequestUri?.AbsoluteUri);
+            Assert.Null(request.Headers.Authorization);
+            Assert.NotEmpty(request.Headers.UserAgent);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("## [1.1.2]\n- Future\n## [1.1.1]\n- Remote change\n## [1.1.0]\n- Older change")
+            };
+        });
+
+        var notes = await new GitHubAppUpdates(http).GetWhatsNewAsync(new Version(1, 1, 1, 0), $"1.1.1+{commit}",
+            TestContext.Current.CancellationToken);
+
+        Assert.NotNull(notes);
+        Assert.Equal("Remote change", Assert.Single(Assert.Single(notes.VisibleReleases(false)).Changes));
+        Assert.Equal("Older change", Assert.Single(notes.VisibleReleases(true)[1].Changes));
+        Assert.Equal(1, requests);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("1.1.1")]
+    [InlineData("1.1.1+main")]
+    [InlineData("1.1.1+ce522389")]
+    [InlineData("1.1.1+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/")]
+    public async Task MissingOrInvalidCommitReadsLocalChangelogWithoutNetwork(string? informationalVersion)
+    {
+        int requests = 0;
+        using var http = Client(_ => { requests++; return new HttpResponseMessage(HttpStatusCode.NotFound); });
+        var notes = await new GitHubAppUpdates(http).GetWhatsNewAsync(new Version(1, 1, 1), informationalVersion,
+            TestContext.Current.CancellationToken);
+        Assert.NotNull(notes);
+        Assert.Equal("1.1.1", Assert.Single(notes.VisibleReleases(false)).VersionNumber);
+        Assert.Equal(0, requests);
+    }
+
+    [Theory]
+    [InlineData("offline")]
+    [InlineData("missing")]
+    [InlineData("timeout")]
+    [InlineData("wrong-version")]
+    [InlineData("oversized")]
+    [InlineData("redirect")]
+    public async Task UnavailableRemoteChangelogFallsBackToBundledVersion(string failure)
+    {
+        using var http = Client(_ => failure switch
+        {
+            "offline" => throw new HttpRequestException(),
+            "timeout" => throw new TaskCanceledException(),
+            "missing" => new HttpResponseMessage(HttpStatusCode.NotFound),
+            "redirect" => new HttpResponseMessage(HttpStatusCode.Found),
+            "oversized" => new HttpResponseMessage(HttpStatusCode.OK)
+                { Content = new StringContent("## [1.1.1]\n- " + new string('x', 1024 * 1024)) },
+            _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("## [1.1.2]\n- Future") }
+        });
+        var version = new Version(1, 1, 1);
+        var notes = await new GitHubAppUpdates(http).GetWhatsNewAsync(version, $"1.1.1+{new string('b', 40)}",
+            TestContext.Current.CancellationToken);
+        Assert.NotNull(notes);
+        Assert.Equal(WhatsNew.ForVersion(version)!.Releases[0].Changes, notes.Releases[0].Changes);
+    }
+
+    [Fact]
+    public async Task ClosingTheDialogCancelsChangelogLoading()
+    {
+        using var closed = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        using var http = Client(_ =>
+        {
+            closed.Cancel();
+            throw new TaskCanceledException();
+        });
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new GitHubAppUpdates(http)
+            .GetWhatsNewAsync(new Version(1, 1, 1), $"1.1.1+{new string('b', 40)}", closed.Token));
+    }
+
     [Fact]
     public async Task LatestPublishedReleaseSelectsTheMatchingArchitecture()
     {

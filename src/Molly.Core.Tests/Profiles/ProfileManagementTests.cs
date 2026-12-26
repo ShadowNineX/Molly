@@ -188,9 +188,11 @@ public sealed class ProfileManagementTests : IDisposable
         var original = Path.Combine(_root.FullName, file);
         await File.WriteAllTextAsync(original, "original", Cancellation);
         var outside = new ProfileMod(Guid.NewGuid(), "External archive", original);
-        var originalProfile = ModProfileCollection.CreateDefault(new ModProfile("Original", "stock.pak",
+        var settings = new AppSettingsStore(_root.FullName);
+        await settings.SaveAsync(new AppSettings { DisableBuiltInModdingOnApply = false, GamePakPath = "stock.pak" }, Cancellation);
+        var originalProfile = ModProfileCollection.CreateDefault(new ModProfile("Original", null,
             [cached, other, outside, outside with { Id = Guid.NewGuid(), ArchivePath = Path.Combine(Cache.FullName, "..", file) }]))
-            with { AppliedProfile = new AppliedModProfile("stock.pak", "Original"), DisableBuiltInModdingOnApply = false };
+            with { AppliedProfile = new AppliedModProfile("stock.pak", "Original") };
         var copy = originalProfile.Create("Duplicate", copyCurrent: true);
         await store.SaveAsync(copy, Cancellation);
 
@@ -208,8 +210,9 @@ public sealed class ProfileManagementTests : IDisposable
         Assert.Equal("Default profile", Assert.Single(reopened.Profiles).Name);
         Assert.Empty(reopened.ActiveProfile.Mods);
         Assert.Equal(originalProfile.AppliedProfile, reopened.AppliedProfile);
-        Assert.False(reopened.DisableBuiltInModdingOnApply);
-        Assert.Equal("stock.pak", reopened.GamePakPath);
+        var preferences = await settings.LoadAsync(Cancellation);
+        Assert.False(preferences.DisableBuiltInModdingOnApply);
+        Assert.Equal("stock.pak", preferences.GamePakPath);
     }
 
     [Fact]

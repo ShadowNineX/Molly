@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ContentDialog
+    x:Class="Molly.Views.WhatsNewDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:updates="using:Molly.Core.Updates"
+    Title="What’s new in Molly"
+    SecondaryButtonClick="ToggleOlderVersions"
+    SecondaryButtonStyle="{StaticResource MollyButtonStyle}"
+    CloseButtonStyle="{StaticResource MollyAccentButtonStyle}"
+    CloseButtonText="Got it"
+    CornerRadius="{ThemeResource OverlayCornerRadius}"
+    DefaultButton="Close">
+    <Grid x:Name="Body" MinHeight="64">
+        <TextBlock x:Name="Status" VerticalAlignment="Center" HorizontalAlignment="Center"
+            AutomationProperties.LiveSetting="Polite" Style="{StaticResource SecondaryTextStyle}"
+            Text="Loading changelog…" TextWrapping="Wrap" />
+        <ScrollViewer x:Name="NotesScroller" AutomationProperties.Name="Changelog"
+            HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
+            IsTabStop="True" Visibility="Collapsed">
+            <ItemsControl x:Name="Releases" Margin="0,0,20,8">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel Spacing="24" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="updates:ChangelogEntry">
+                        <StackPanel Spacing="10">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock AutomationProperties.HeadingLevel="Level2"
+                                    Foreground="{ThemeResource MollyAccentBrush}"
+                                    Style="{StaticResource SectionHeadingStyle}" TextWrapping="Wrap"
+                                    Text="{x:Bind Title}" />
+                                <TextBlock Grid.Column="1" VerticalAlignment="Center"
+                                    Style="{StaticResource SecondaryTextStyle}" Text="{x:Bind Date}" />
+                            </Grid>
+                            <ItemsControl ItemsSource="{x:Bind Changes}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Spacing="8" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="x:String">
+                                        <Grid ColumnSpacing="10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock AutomationProperties.AccessibilityView="Raw"
+                                                Foreground="{ThemeResource MollySecondaryBrush}" Text="•" />
+                                            <TextBlock Grid.Column="1" Foreground="{ThemeResource MollyTextBrush}"
+                                                IsTextSelectionEnabled="True" Text="{x:Bind}" TextWrapping="Wrap" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+    </Grid>
+</ContentDialog>

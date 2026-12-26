@@ -15,7 +15,9 @@ On **Mods**, press **Ctrl+F** to search the current profile and **Esc** in the s
 
 The category badge uses blue for **Verified**, green for **Approved**, and yellow for **Sandbox**. Molly shows these labels on the Mods page, in Browse, and in mod details. A local archive or a mod without a known category has no badge.
 
-Open **Settings → Molly updates** to check your version and Git commit. You can select and copy the text for bug reports. Hover over the version to see the full commit hash.
+The first time you open Molly after an update, **What’s new** shows the changes in your installed version. Select **Load older versions** to scroll through earlier releases or **Got it** to return to your profile.
+
+Open **Settings → Molly updates** to read **What’s new** again. Under **Show what’s new**, choose **After each update** (the default), **Every launch**, or **Never**. You can also select and copy the version and full Git commit for bug reports. Molly reads the [changelog](../CHANGELOG.md) from that commit on GitHub and includes a copy for offline use.
 
 ## Manage profiles
 
@@ -44,9 +46,11 @@ Open **Settings → Mod storage** to see how much space Molly uses and how much 
 
 When you remove or update a mod, Molly drops the old cached version once no profile needs it. When a profile’s archive list changes, Molly also checks for abandoned mod.io downloads and partial files older than 24 hours. If dependencies are unresolved, Molly keeps potentially needed downloads during this wider cleanup. Fresh partial downloads, unrelated files, and original imports stay in place.
 
-## Recover a profile library
+## App settings and profiles
 
-If Molly can’t load your profiles, it pauses editing and shows the profile folder. Close any program locking the file and select **Try again**. If the file is damaged, copy it somewhere safe before repairing it or restoring a backup. Molly reads `profiles.json` first and only uses the older `profile.json` when `profiles.json` is missing.
+Molly keeps your Steam path, patch and lobby preferences, popup schedule and last opened version in `%LocalAppData%\Molly\settings.json`. Your mod profiles and their load orders stay in `profiles.json`. When upgrading, Molly imports the old preferences automatically. An existing settings file takes priority. The older `profile.json` is only used when `profiles.json` is missing.
+
+If Molly can’t load your profiles or settings, it pauses editing and shows the data folder. Close any program locking the file and select **Try again**. If a file is damaged, copy it somewhere safe before repairing it or restoring a backup.
 
 ## mod.io credentials
 

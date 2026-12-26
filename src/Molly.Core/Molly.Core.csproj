@@ -14,5 +14,6 @@
     <InternalsVisibleTo Include="Molly.Smoke" />
     <InternalsVisibleTo Include="Molly.Runtime" />
     <EmbeddedResource Include="Steam/Molly.lua" LogicalName="Molly.Steam.Molly.lua" />
+    <EmbeddedResource Include="../../CHANGELOG.md" LogicalName="Molly.CHANGELOG.md" />
   </ItemGroup>
 </Project>

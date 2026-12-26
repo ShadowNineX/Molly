@@ -8,13 +8,15 @@ namespace Molly.Presentation;
 internal sealed class AppUpdateInstaller(GitHubAppUpdates releases)
 {
     private static readonly Assembly AppAssembly = typeof(AppUpdateInstaller).Assembly;
-    private static readonly Version? AppVersion = AppAssembly.GetName().Version;
+    internal static readonly Version AppVersion = AppAssembly.GetName().Version!;
+    private static readonly string? BuildVersion = AppAssembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+    internal static readonly string? GitCommit = GitHubAppUpdates.GitCommit(BuildVersion);
     internal static readonly string? Executable = FindPortableExecutable();
 
     private readonly SemaphoreSlim _installation = new(1, 1);
     private bool _restartPending;
 
-    public bool IsAvailable => Executable is not null && AppVersion is not null;
+    public bool IsAvailable => Executable is not null;
     public Version? InstalledVersion => IsAvailable ? AppVersion : null;
 
     private static string ArchitectureName => RuntimeInformation.ProcessArchitecture switch
@@ -24,6 +26,9 @@ internal sealed class AppUpdateInstaller(GitHubAppUpdates releases)
         Architecture.Arm64 => "arm64",
         _ => throw new PlatformNotSupportedException("Molly cannot update this process architecture."),
     };
+
+    internal Task<WhatsNew?> GetWhatsNewAsync(CancellationToken cancellationToken) =>
+        releases.GetWhatsNewAsync(AppVersion, BuildVersion, cancellationToken);
 
     public async Task<AppUpdateCheck?> CheckAsync(CancellationToken cancellationToken = default)
     {

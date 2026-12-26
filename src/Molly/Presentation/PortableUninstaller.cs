@@ -16,12 +16,15 @@ internal static class PortableUninstaller
     internal static bool Requested => AppUpdateInstaller.Executable is not null &&
         Environment.GetCommandLineArgs() is [_, Argument];
 
-    internal static bool Register()
+    internal static bool Register(out Version? previousVersion)
     {
+        previousVersion = null;
         if (AppUpdateInstaller.Executable is not { } executable) return true;
         try
         {
             using var entry = Registry.CurrentUser.CreateSubKey(RegistryPath);
+            // Releases before the in-app notes already recorded their version here.
+            Version.TryParse(entry.GetValue("DisplayVersion") as string, out previousVersion);
             entry.SetValue("DisplayName", "Molly");
             entry.SetValue("DisplayIcon", $"\"{executable}\",0");
             entry.SetValue("DisplayVersion", typeof(PortableUninstaller).Assembly.GetName().Version!.ToString(3));

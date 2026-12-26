@@ -9,18 +9,10 @@ public sealed record SavedModProfile(Guid Id, string Name, List<ProfileMod> Mods
 public sealed record AppliedModProfile(string GamePakPath, string Name);
 
 public sealed record ModProfileCollection(
-    string? GamePakPath,
     Guid ActiveProfileId,
     List<SavedModProfile> Profiles,
     AppliedModProfile? AppliedProfile = null)
 {
-    public bool DisableBuiltInModdingOnApply { get; init; } = true;
-    public bool ShowLobbyModList { get; init; }
-    public bool LookupLobbyMods { get; init; }
-
-    [JsonIgnore]
-    public bool UsesRuntime => DisableBuiltInModdingOnApply || ShowLobbyModList || LookupLobbyMods;
-
     [JsonIgnore]
     public SavedModProfile ActiveProfile => Profiles.Single(profile => profile.Id == ActiveProfileId);
 
@@ -28,16 +20,16 @@ public sealed record ModProfileCollection(
     {
         var profile = previous ?? ModProfile.CreateDefault();
         var first = new SavedModProfile(Guid.NewGuid(), profile.Name, profile.Mods);
-        return new ModProfileCollection(profile.GamePakPath, first.Id, [first]);
+        return new ModProfileCollection(first.Id, [first]);
     }
 
-    public ModProfile BuildProfile() => new(ActiveProfile.Name, GamePakPath, ActiveProfile.Mods);
+    public ModProfile BuildProfile() => new(ActiveProfile.Name, null, ActiveProfile.Mods);
 
     public ModProfileCollection WithBuildProfile(ModProfile profile)
     {
         var replacement = ActiveProfile with { Name = profile.Name, Mods = profile.Mods };
         var profiles = Profiles.Select(item => item.Id == replacement.Id ? replacement : item).ToList();
-        return this with { GamePakPath = profile.GamePakPath, Profiles = profiles };
+        return this with { Profiles = profiles };
     }
 
     public ModProfileCollection Select(Guid profileId)

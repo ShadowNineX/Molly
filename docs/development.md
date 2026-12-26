@@ -62,6 +62,8 @@ await store.SaveAsync(copy.Collection, token);
 
 `ProfileStore` keeps a separate snapshot of the last loaded or saved library. Unsaved edits to profile lists, mod lists and dependency IDs cannot release cached files or change the profiles that survive a deletion. Keep operations that write files, install updates or launch DRG explicit.
 
+Load `AppSettingsStore` before `ProfileStore` on startup, uninstall and launch repair. If `settings.json` is missing, it imports global preferences from the root of `profiles.json`, falling back to `profile.json` for single-profile installs. The original library stays intact until its next normal save. The applied profile retains the path it was deployed to so cleanup can still find a previous Steam installation. Credentials remain in Windows-protected storage.
+
 In the Unreal patchers, `asset.ImportPackage("/Script/Engine").Class("KismetStringLibrary").Function("Trim")` finds or creates each import on that asset. Preserve import order and use `function.RequireImports(...)` to record serialization dependencies once.
 
 ## Smoke tests and Steam verification
@@ -136,14 +138,16 @@ The portable release registers its own quoted path with `--uninstall` in the cur
 
 ## Package a release
 
-Keep the development version in `src/Molly/Molly.csproj` and `src/Molly/Package.appxmanifest` in sync. The release tag sets the portable version. The .NET SDK includes the checked-out Git commit in the informational version. The release script verifies both values and **Settings → Molly updates** shows the version and first eight characters of the commit.
+Keep the development version in `src/Molly/Molly.csproj` and `src/Molly/Package.appxmanifest` in sync. The release tag sets the portable version. The .NET SDK includes the checked-out Git commit in the informational version. The release script verifies both values and **Settings → Molly updates** shows the version and full commit.
 
-Push a stable tag such as `v1.1.1` to start the [Molly release workflow](../.github/workflows/release.yml). It runs the .NET 11 tests and builds the unsigned, self-contained Windows x64 executable. A tag build uploads `Molly-win-x64.exe` to a draft and publishes it after GitHub reports the expected size and SHA-256 digest. To build without publishing, use **Actions → Molly release → Run workflow** and enter a version tag.
+Before tagging, update [CHANGELOG.md](../CHANGELOG.md). Keep the newest release first, use a heading such as `## [1.1.1] - 2026-12-19` and write one plain `- ` bullet per change. Leave the date off a pending release until it ships. The in-app **What’s new** dialog fetches this file at the executable’s full Git commit and falls back to the embedded copy. It opens at the installed version and reveals earlier sections on request. The pre-install update prompt still uses GitHub release notes.
+
+Push a stable tag such as `v1.1.2` to start the [Molly release workflow](../.github/workflows/release.yml). It runs the .NET 11 tests and builds the unsigned, self-contained Windows x64 executable. A tag build uploads `Molly-win-x64.exe` to a draft and publishes it after GitHub reports the expected size and SHA-256 digest. To build without publishing, use **Actions → Molly release → Run workflow** and enter a version tag.
 
 To run the same release build locally:
 
 ```powershell
-./.github/scripts/Build-Release.ps1 -Tag v1.1.1 -OutputPath ./artifacts/release/Molly-win-x64.exe
+./.github/scripts/Build-Release.ps1 -Tag v1.1.2 -OutputPath ./artifacts/release/Molly-win-x64.exe
 ```
 
 The portable build checks GitHub Releases at startup and under **Settings → Molly updates**. **Update now** verifies the asset size and SHA-256 digest against the release on GitHub before replacing Molly and reopening it. If the replacement fails to start, Molly restores and reopens the previous executable. Windows may show a publisher warning because the executable is unsigned.

@@ -8,33 +8,6 @@ public sealed class ProfileStoreTests : IDisposable
 {
     private readonly DirectoryInfo _dataDirectory = Directory.CreateTempSubdirectory("molly-profile-tests-");
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task PatchDefaultsOnIndependentlyOfLegacyLaunchFlagsAndHonorsOptOut(bool oldFlag)
-    {
-        var cancellation = TestContext.Current.CancellationToken;
-        var store = new ProfileStore(_dataDirectory.FullName);
-        Assert.True((await store.LoadAsync(cancellation)).DisableBuiltInModdingOnApply);
-        var id = Guid.NewGuid();
-        var legacy = $$"""
-            {"ActiveProfileId":"{{id}}","DisableBuiltInModding":{{JsonSerializer.Serialize(oldFlag)}},"Profiles":[{"Id":"{{id}}","Name":"Existing","Mods":[]}]}
-            """;
-        await File.WriteAllTextAsync(Path.Combine(_dataDirectory.FullName, "profiles.json"), legacy, cancellation);
-        var existing = await store.LoadAsync(cancellation);
-        Assert.True(existing.DisableBuiltInModdingOnApply);
-
-        var optedOut = existing with { DisableBuiltInModdingOnApply = false };
-        await store.SaveAsync(optedOut.Create("Second", copyCurrent: false), cancellation);
-        var reopened = new ProfileStore(_dataDirectory.FullName);
-        var saved = await reopened.LoadAsync(cancellation);
-        Assert.False(saved.DisableBuiltInModdingOnApply);
-        Assert.False(saved.Select(id).DisableBuiltInModdingOnApply);
-
-        await reopened.SaveAsync(saved with { DisableBuiltInModdingOnApply = true }, cancellation);
-        Assert.True((await store.LoadAsync(cancellation)).DisableBuiltInModdingOnApply);
-    }
-
     [Fact]
     public void CreateRejectsDuplicateProfileNamesAfterTrimming()
     {
@@ -55,10 +28,11 @@ public sealed class ProfileStoreTests : IDisposable
         await File.WriteAllTextAsync(legacyPath, JsonSerializer.Serialize(legacy), cancellation);
         var store = new ProfileStore(_dataDirectory.FullName);
 
+        var settings = await new AppSettingsStore(_dataDirectory.FullName).LoadAsync(cancellation);
         var migrated = await store.LoadAsync(cancellation);
         var reopened = await store.LoadAsync(cancellation);
 
-        Assert.Equal(legacy.GamePakPath, migrated.GamePakPath);
+        Assert.Equal(legacy.GamePakPath, settings.GamePakPath);
         Assert.Equal(legacy.Name, migrated.ActiveProfile.Name);
         var entry = Assert.Single(migrated.ActiveProfile.Mods);
         Assert.Equal(mod.Id, entry.Id);

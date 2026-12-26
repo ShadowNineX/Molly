@@ -14,23 +14,24 @@ public sealed class GameCleanup(string dataDirectory, ModDeployment deployment, 
             cancellationToken);
 
     public Task UninstallAsync(ModProfileCollection collection, SteamInstallation? discovered,
-        CancellationToken cancellationToken = default) => Task.Run(async () =>
+        CancellationToken cancellationToken = default, string? selectedGamePakPath = null) => Task.Run(async () =>
     {
         deployment.EnsureGameClosed();
-        foreach (var installation in FindDeployments(collection, discovered))
+        foreach (var installation in FindDeployments(collection, discovered, selectedGamePakPath))
         {
             cancellationToken.ThrowIfCancellationRequested();
             await RemoveAsync(installation, cancellationToken);
         }
     }, cancellationToken);
 
-    private List<SteamInstallation> FindDeployments(ModProfileCollection collection, SteamInstallation? discovered)
+    private List<SteamInstallation> FindDeployments(ModProfileCollection collection, SteamInstallation? discovered,
+        string? selectedGamePakPath)
     {
         // Old journals contain just the hash of the target path. Try every known location,
         // including the last applied profile if the user later selected another Steam library.
         var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         var candidates = new HashSet<string>(comparer);
-        foreach (var path in new[] { collection.AppliedProfile?.GamePakPath, collection.GamePakPath, discovered?.GamePakPath })
+        foreach (var path in new[] { collection.AppliedProfile?.GamePakPath, selectedGamePakPath, discovered?.GamePakPath })
         {
             if (path is not null && Path.IsPathFullyQualified(path) &&
                 Path.GetFileName(path).Equals(SteamInstallation.GamePakName, StringComparison.OrdinalIgnoreCase))

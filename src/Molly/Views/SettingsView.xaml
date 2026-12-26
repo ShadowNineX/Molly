@@ -226,7 +226,16 @@
                             Style="{StaticResource SecondaryTextStyle}"
                             TextWrapping="Wrap" />
                     </Grid>
-                    <Button x:Name="CheckAppUpdateButton" Click="CheckAppUpdate" Content="Check for updates" IsEnabled="False" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button x:Name="CheckAppUpdateButton" Click="CheckAppUpdate" Content="Check for updates" IsEnabled="False" />
+                        <Button x:Name="WhatsNewButton" Click="ShowWhatsNew" Content="What’s new" />
+                    </StackPanel>
+                    <ComboBox x:Name="WhatsNewSchedule" Header="Show what’s new"
+                        MinWidth="200" SelectionChanged="OnWhatsNewScheduleChanged">
+                        <ComboBoxItem Content="After each update" />
+                        <ComboBoxItem Content="Every launch" />
+                        <ComboBoxItem Content="Never" />
+                    </ComboBox>
                 </StackPanel>
 
                 <StackPanel x:Name="UninstallSection" Spacing="8" Visibility="Collapsed">

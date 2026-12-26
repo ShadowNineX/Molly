@@ -5,6 +5,7 @@ using System.Net;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Molly.Core;
 using Molly.Core.Integration;
 using Molly.Core.ModIo;
 using Molly.Core.Profiles;
@@ -20,6 +21,8 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
     private static readonly string CacheDirectory = Path.Combine(DataDirectory, "Archives");
     private readonly CredentialStore _credentials;
     private readonly ModIoClientFactory _modIo;
+    private readonly AppSettingsStore _settingsStore;
+    private AppSettings _settings = new();
     private readonly ProfileStore _profiles;
     private readonly ModDeployment _deployment;
     private readonly DrgRuntimeDeployment _runtime;
@@ -39,11 +42,12 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
     private bool _isBusy;
     private bool _cacheCleanupIncomplete;
 
-    internal MainPageViewModel(CredentialStore credentials, ModIoClientFactory modIo,
+    internal MainPageViewModel(CredentialStore credentials, ModIoClientFactory modIo, AppSettingsStore settingsStore,
         ProfileStore profiles, ModDeployment deployment, DrgRuntimeDeployment runtime, Ue4ssDeployment ue4ss)
     {
         _credentials = credentials;
         _modIo = modIo;
+        _settingsStore = settingsStore;
         _profiles = profiles;
         _deployment = deployment;
         _runtime = runtime;
@@ -61,10 +65,12 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         string.Equals(InstallationPath, applied.GamePakPath, StringComparison.OrdinalIgnoreCase) ? applied.Name : string.Empty;
     public string InstallationPath => _installation?.GamePakPath ?? string.Empty;
     public bool HasInstallation => _installation is not null;
-    public bool DisableBuiltInModding => _collection.DisableBuiltInModdingOnApply;
+    public bool DisableBuiltInModding => _settings.DisableBuiltInModdingOnApply;
     public bool IsGamePatched { get; private set; }
-    public bool ShowLobbyModList => _collection.ShowLobbyModList;
-    public bool LookupLobbyMods => _collection.LookupLobbyMods;
+    public bool ShowLobbyModList => _settings.ShowLobbyModList;
+    public bool LookupLobbyMods => _settings.LookupLobbyMods;
+    public WhatsNewFrequency ShowWhatsNew => _settings.ShowWhatsNew;
+    internal bool ShowNotesOnStartup { get; private set; }
     internal bool IsInitialized { get; private set; }
     public bool HasOAuthToken => _credentials.Contains(ModIoCredentialKind.OAuthToken);
     public bool HasApiKey => _credentials.Contains(ModIoCredentialKind.ApiKey);
@@ -88,17 +94,18 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         private set { _isBusy = value; Notify(); }
     }
 
-    public Task InitializeAsync() => RunAsync(async () =>
+    public Task InitializeAsync(Version? previousVersion) => RunAsync(async () =>
     {
         if (IsInitialized) return;
 
+        _settings = await _settingsStore.LoadAsync();
         var collection = await _profiles.LoadAsync();
         UpdateCollection(collection);
         Status = "Checking the Steam installation…";
         try
         {
-            _installation = await Task.Run(() => File.Exists(collection.GamePakPath)
-                ? SteamInstallation.FromPakPath(collection.GamePakPath!)
+            _installation = await Task.Run(() => File.Exists(_settings.GamePakPath)
+                ? SteamInstallation.FromPakPath(_settings.GamePakPath!)
                 : SteamInstallation.Discover());
             RefreshGameState();
             if (_installation is { } installation)
@@ -121,6 +128,20 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         }
 
         await CheckGamePatchAsync();
+        if (!PortableUpdateWorker.Recovered)
+        {
+            var (settings, showNotes) = _settings.OnLaunch(AppUpdateInstaller.AppVersion,
+                previousVersion, PortableUpdateWorker.Updated || _settingsStore.MigratedLegacySettings);
+            try
+            {
+                if (settings != _settings) await SaveSettingsAsync(settings);
+                ShowNotesOnStartup = showNotes;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                Status += " Molly couldn’t save the startup settings.";
+            }
+        }
         IsInitialized = true;
     });
 
@@ -139,7 +160,7 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
             return _deployment.IsApplied(installation);
         });
 
-        await SaveProfileAsync(CurrentProfile with { GamePakPath = installation.GamePakPath });
+        await SaveSettingsAsync(_settings with { GamePakPath = installation.GamePakPath });
         StopWatchingGame();
         _installation = installation;
         _isApplied = isApplied;
@@ -204,7 +225,7 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         bool changed = await Task.Run(() => _deployment.SynchronizeGamePatch(installation, disable));
         try
         {
-            await SaveCollectionAsync(_collection with { DisableBuiltInModdingOnApply = disable });
+            await SaveSettingsAsync(_settings with { DisableBuiltInModdingOnApply = disable });
         }
         catch
         {
@@ -220,9 +241,14 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
     public Task SetLobbyOptionsAsync(bool publish, bool lookup) => RunAsync(async () =>
     {
         SteamInstallation.EnsureGameClosed();
-        var updated = _collection with { ShowLobbyModList = publish, LookupLobbyMods = lookup };
-        await SaveCollectionAsync(updated);
+        await SaveSettingsAsync(_settings with { ShowLobbyModList = publish, LookupLobbyMods = lookup });
         Status = "Apply your profile again to update the lobby features.";
+    });
+
+    public Task SetWhatsNewFrequencyAsync(WhatsNewFrequency frequency) => RunAsync(async () =>
+    {
+        await SaveSettingsAsync(_settings with { ShowWhatsNew = frequency });
+        Status = "Saved your preference for what’s new.";
     });
 
     public Task SelectProfileAsync(Guid profileId) => RunAsync(async () =>
@@ -391,7 +417,7 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
                 LookupSession = apiKey is null ? null : Guid.NewGuid()
             };
             var result = await Task.Run(() => builder.Build(installation.GamePakPath, snapshot, archive));
-            bool useRuntime = _collection.UsesRuntime;
+            bool useRuntime = _settings.UsesRuntime;
             bool disableBuiltInModding = DisableBuiltInModding;
             Status = useRuntime ? "Preparing UE4SS 4.0.0 and applying mods…" : "Applying the verified PAK…";
             if (useRuntime) _runtime.EnsureCanApply(installation);
@@ -443,9 +469,10 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         SteamInstallation.EnsureGameClosed();
         Status = "Restoring Deep Rock Galactic…";
         // An Installed apps launch bypasses normal startup, including patch repair and network checks.
+        var settings = IsInitialized ? _settings : await _settingsStore.LoadAsync();
         var collection = IsInitialized ? _collection : await _profiles.LoadAsync();
         var discovered = await Task.Run(SteamInstallation.Discover);
-        await _cleanup.UninstallAsync(collection, discovered);
+        await _cleanup.UninstallAsync(collection, discovered, selectedGamePakPath: settings.GamePakPath);
         _isApplied = false;
         IsGamePatched = false;
         if (collection.AppliedProfile is not null)
@@ -833,6 +860,16 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
 
     private Task SaveProfileAsync(ModProfile profile) => SaveCollectionAsync(_collection.WithBuildProfile(profile));
 
+    private async Task SaveSettingsAsync(AppSettings settings)
+    {
+        await _settingsStore.SaveAsync(settings);
+        _settings = settings;
+        Notify(nameof(DisableBuiltInModding));
+        Notify(nameof(ShowLobbyModList));
+        Notify(nameof(LookupLobbyMods));
+        Notify(nameof(ShowWhatsNew));
+    }
+
     private async Task SaveCollectionAsync(ModProfileCollection collection)
     {
         if (!IsInitialized) throw new InvalidOperationException("Load the saved profiles before making changes.");
@@ -862,9 +899,6 @@ public sealed partial class MainPageViewModel : INotifyPropertyChanged
         }
         Notify(nameof(ActiveProfileId));
         Notify(nameof(ActiveProfileName));
-        Notify(nameof(DisableBuiltInModding));
-        Notify(nameof(ShowLobbyModList));
-        Notify(nameof(LookupLobbyMods));
         Notify(nameof(AppliedProfileName));
     }
 

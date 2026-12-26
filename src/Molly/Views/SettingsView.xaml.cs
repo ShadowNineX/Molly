@@ -1,6 +1,6 @@
-using System.Reflection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Molly.Core;
 using Molly.Core.ModIo;
 using Molly.Core.Profiles;
 using Molly.Core.Steam;
@@ -35,16 +35,9 @@ public sealed partial class SettingsView : UserControl
     {
         _owner = owner;
         _installer = installer;
-        var assembly = typeof(SettingsView).Assembly;
-        var version = assembly.GetName().Version!;
-        // The SDK appends the source commit to the informational version in Git builds.
-        var metadata = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+', 2);
-        AppUpdateVersion.Text = $"Version {DisplayVersion(version)}";
-        if (metadata is [_, { Length: 40 or 64 } commit] && commit.All(char.IsAsciiHexDigit))
-        {
-            AppUpdateVersion.Text += $"  ·  Git commit {commit[..8]}";
-            ToolTipService.SetToolTip(AppUpdateVersion, commit);
-        }
+        AppUpdateVersion.Text = $"Version {DisplayVersion(AppUpdateInstaller.AppVersion)}";
+        if (AppUpdateInstaller.GitCommit is { } commit)
+            AppUpdateVersion.Text += $"  ·  Git commit {commit}";
         if (!installer.IsAvailable) _updateStatus = "App updates are available in the portable Molly release.";
     }
 
@@ -147,6 +140,9 @@ public sealed partial class SettingsView : UserControl
         AppUpdateStatusRow.Visibility = _updateStatus is null ? Visibility.Collapsed : Visibility.Visible;
         AppUpdateStatusIcon.Visibility = _isUpToDate ? Visibility.Visible : Visibility.Collapsed;
         CheckAppUpdateButton.IsEnabled = !busy && _installer.IsAvailable && _activeCheck is null && !_restartPending;
+        WhatsNewButton.IsEnabled = !busy && !_restartPending;
+        WhatsNewSchedule.IsEnabled = !busy && !_restartPending;
+        if (!busy) WhatsNewSchedule.SelectedIndex = (int)model.ShowWhatsNew;
         UninstallButton.IsEnabled = !busy && !model.IsGameActionPending && !_restartPending;
         CheckAppUpdateButton.Content = (_activeCheck, _pendingUpdate, _isUpToDate) switch
         {
@@ -208,7 +204,7 @@ public sealed partial class SettingsView : UserControl
 
     internal async Task CheckAppUpdateOnStartupAsync()
     {
-        if (_startupCheckStarted || !_installer.IsAvailable)
+        if (_startupCheckStarted || _owner is not { CanShowDialog: true, XamlRoot: { } root } owner)
         {
             return;
         }
@@ -217,11 +213,32 @@ public sealed partial class SettingsView : UserControl
         if (PortableUpdateWorker.Recovered)
         {
             _updateStatus = "Molly kept your previous version after an update failed.";
-            _owner?.RefreshControls();
+            owner.RefreshControls();
             return;
         }
 
-        await CheckForUpdateAsync(automatically: true);
+        if (owner.ViewModel.ShowNotesOnStartup) await ShowWhatsNewAsync(owner, root);
+
+        if (owner.IsLoaded) await CheckForUpdateAsync(automatically: true);
+    }
+
+    private async void ShowWhatsNew(object sender, RoutedEventArgs e)
+    {
+        if (_owner is { CanShowDialog: true, XamlRoot: { } root } owner && !_restartPending)
+            await ShowWhatsNewAsync(owner, root);
+    }
+
+    private Task ShowWhatsNewAsync(MainPage owner, XamlRoot root) =>
+        owner.RunAsync(() => new WhatsNewDialog(root).ShowNotesAsync(_installer.GetWhatsNewAsync),
+            "Molly could not show what’s new. Try again in Settings.");
+
+    private async void OnWhatsNewScheduleChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_owner is not { CanShowDialog: true } owner || _restartPending) return;
+        var frequency = (WhatsNewFrequency)WhatsNewSchedule.SelectedIndex;
+        if (!Enum.IsDefined(frequency) || frequency == owner.ViewModel.ShowWhatsNew) return;
+        await owner.RunAsync(() => owner.ViewModel.SetWhatsNewFrequencyAsync(frequency),
+            "Molly could not save your preference. Check access to settings.json.");
     }
 
     internal Task ShowPendingAppUpdateAsync() => ShowUpdateDialogAsync(automatically: true);
@@ -275,7 +292,7 @@ public sealed partial class SettingsView : UserControl
             {
                 owner.ViewError = exception.Message;
             }
-        }, "Molly could not change the game patch. Close DRG and check access to the Steam and profiles folders.");
+        }, "Molly could not change the game patch. Close DRG and check access to the Steam folder and settings.json.");
     }
 
     private async void OnLobbyModListToggled(object sender, RoutedEventArgs e)
@@ -286,7 +303,7 @@ public sealed partial class SettingsView : UserControl
         bool lookup = ReferenceEquals(sender, LookupLobbyModsSwitch) ? LookupLobbyModsSwitch.IsOn : model.LookupLobbyMods;
         if (publish == model.ShowLobbyModList && lookup == model.LookupLobbyMods) return;
         await owner.RunAsync(() => model.SetLobbyOptionsAsync(publish, lookup),
-            "Molly could not update lobby settings. Close DRG and check your Windows app settings.");
+            "Molly could not update lobby settings. Close DRG and check access to settings.json.");
     }
 
     private void OnCredentialChanged(object sender, RoutedEventArgs e) => _owner?.RefreshControls();

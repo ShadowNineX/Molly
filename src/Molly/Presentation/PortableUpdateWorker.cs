@@ -18,6 +18,7 @@ internal static class PortableUpdateWorker
     private static readonly TimeSpan RestartTimeout = TimeSpan.FromSeconds(90);
 
     internal static bool Recovered => Environment.GetCommandLineArgs().ElementAtOrDefault(1) == RecoveredArgument;
+    internal static bool Updated => Environment.GetCommandLineArgs().ElementAtOrDefault(1) == ReadyArgument;
 
     internal static string CreateStagingDirectory(string installedExecutable)
     {

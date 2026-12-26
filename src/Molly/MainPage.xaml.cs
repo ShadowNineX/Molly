@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.Windows.Storage.Pickers;
+using Molly.Core;
 using Molly.Core.ModIo;
 using Molly.Core.Profiles;
 using Molly.Presentation;
@@ -15,6 +16,7 @@ public sealed partial class MainPage : Page
 {
     private bool _pageLoaded;
     private bool _handlingAction;
+    private Version? _previousVersion;
     private DispatcherQueueTimer? _gameStateTimer;
     private UserControl? _activeSection;
 
@@ -46,7 +48,7 @@ public sealed partial class MainPage : Page
             return;
         }
 
-        Settings.SetRegistrationStatus(PortableUninstaller.Register());
+        Settings.SetRegistrationStatus(PortableUninstaller.Register(out _previousVersion));
         ViewModel.PropertyChanged += OnViewModelChanged;
         if (App.MainWindow is { } window) window.Activated += OnWindowActivated;
         UpdateViewport(Shell.ActualWidth, Shell.ActualHeight);
@@ -64,14 +66,14 @@ public sealed partial class MainPage : Page
             ProfileRecovery.Visibility = Visibility.Collapsed;
             try
             {
-                await ViewModel.InitializeAsync();
+                await ViewModel.InitializeAsync(_previousVersion);
             }
             catch (Exception exception)
             {
-                ViewError = "Editing is paused to protect your saved profiles.";
+                ViewError = "Editing is paused to protect your saved profiles and settings.";
                 RecoveryHint.Text = exception is InvalidDataException
-                    ? "The profile file is damaged. Back it up, then repair it or restore a working copy in this folder."
-                    : "Check that you can read the profile folder and close any program using the profile file.";
+                    ? "Back up profiles.json and settings.json, then repair the damaged file or restore a working copy in this folder."
+                    : "Check that you can read this folder and close any program using the profiles or settings file.";
                 ProfileFolder.Text = MainPageViewModel.DataDirectory;
                 ProfileRecovery.Visibility = Visibility.Visible;
                 RefreshControls();
@@ -285,7 +287,7 @@ public sealed partial class MainPage : Page
         {
             ViewError = exception.Message;
         }
-        catch (ProfileLibraryChangedException exception)
+        catch (Exception exception) when (exception is ProfileLibraryChangedException or AppSettingsChangedException)
         {
             ViewError = exception.Message;
         }

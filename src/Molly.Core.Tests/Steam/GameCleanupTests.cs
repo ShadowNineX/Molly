@@ -63,12 +63,8 @@ public sealed class GameCleanupTests : IDisposable
         var discovered = await DeployAsync("discovered");
         var previous = await DeployAsync("previous");
         foreach (var game in new[] { applied, selected, discovered }) SetRecordedPath(game, null);
-        var profiles = Profiles with
-        {
-            AppliedProfile = new AppliedModProfile(applied.GamePakPath, "old"),
-            GamePakPath = selected.GamePakPath
-        };
-        await _cleanup.UninstallAsync(profiles, discovered, Token);
+        var profiles = Profiles with { AppliedProfile = new AppliedModProfile(applied.GamePakPath, "old") };
+        await _cleanup.UninstallAsync(profiles, discovered, Token, selected.GamePakPath);
         foreach (var game in new[] { applied, selected, discovered, previous }) AssertRestored(game);
     }
 

@@ -76,14 +76,14 @@ public static class DrgLaunchRepair
         });
     }
 
-    private static bool RepairEnabled(ModProfileCollection profiles, SteamInstallation installation) =>
-        profiles.DisableBuiltInModdingOnApply && profiles.AppliedProfile is { } applied &&
+    private static bool RepairEnabled(ModProfileCollection profiles, AppSettings settings, SteamInstallation installation) =>
+        settings.DisableBuiltInModdingOnApply && profiles.AppliedProfile is { } applied &&
         Path.GetFullPath(installation.GamePakPath).Equals(Path.GetFullPath(applied.GamePakPath),
             StringComparison.OrdinalIgnoreCase);
 
-    internal static bool CanRepair(ModProfileCollection profiles, SteamInstallation installation,
+    internal static bool CanRepair(ModProfileCollection profiles, AppSettings settings, SteamInstallation installation,
         ModDeployment deployment) =>
-        RepairEnabled(profiles, installation) && deployment.IsApplied(installation) &&
+        RepairEnabled(profiles, settings, installation) && deployment.IsApplied(installation) &&
         DrgModdingPatch.CanRepair(installation);
 
     [SupportedOSPlatform("windows")]
@@ -94,9 +94,12 @@ public static class DrgLaunchRepair
         var start = game.StartTime.ToUniversalTime();
         if (start.Ticks != startTicks || !IsFresh(start, DateTime.UtcNow)) return;
 
+        var preferences = new AppSettingsStore(dataDirectory);
+        var settings = await preferences.LoadAsync().ConfigureAwait(false);
+        if (!settings.DisableBuiltInModdingOnApply) return;
         var store = new ProfileStore(dataDirectory);
         var profiles = await store.LoadAsync().ConfigureAwait(false);
-        if (profiles.AppliedProfile is not { } applied || !profiles.DisableBuiltInModdingOnApply) return;
+        if (profiles.AppliedProfile is not { } applied) return;
         var installation = SteamInstallation.FromPakPath(applied.GamePakPath);
         var deployment = new ModDeployment(dataDirectory);
         using var entry = Registry.CurrentUser.OpenSubKey(RegistryPath, writable: true);
@@ -104,7 +107,7 @@ public static class DrgLaunchRepair
             !registered.Equals(installation.GameExecutablePath, StringComparison.OrdinalIgnoreCase) ||
             !registered.Equals(game.MainModule?.FileName, StringComparison.OrdinalIgnoreCase) ||
             !new DrgRuntimeDeployment(dataDirectory).IsInstalled(installation) ||
-            !CanRepair(profiles, installation, deployment)) return;
+            !CanRepair(profiles, settings, installation, deployment)) return;
 
         // UE4SS can start before the window exists. Never force-terminate the game or
         // send a close request to an older session, a replacement PID, or a second window.
@@ -121,7 +124,8 @@ public static class DrgLaunchRepair
         await game.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
 
         profiles = await store.LoadAsync().ConfigureAwait(false);
-        if (!RepairEnabled(profiles, installation)) return;
+        settings = await preferences.LoadAsync().ConfigureAwait(false);
+        if (!RepairEnabled(profiles, settings, installation)) return;
         SteamInstallation.EnsureGameClosed();
         if (!deployment.PrepareGameLaunch(installation, true)) return;
         Register(launcher, installation, true);

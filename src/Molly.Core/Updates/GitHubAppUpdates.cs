@@ -12,6 +12,41 @@ public sealed class GitHubAppUpdates(HttpClient httpClient)
     private const long MaximumReleaseSize = 1024 * 1024;
     private static readonly Uri LatestRelease = new($"https://api.github.com/repos/{Repository}/releases/latest");
 
+    public static string? GitCommit(string? informationalVersion) =>
+        informationalVersion?.Split('+', 2) is [_, { Length: 40 or 64 } commit] && commit.All(char.IsAsciiHexDigit)
+            ? commit : null;
+
+    public async Task<WhatsNew?> GetWhatsNewAsync(Version installedVersion, string? informationalVersion,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (GitCommit(informationalVersion) is { } commit)
+        {
+            // A branch or tag can move after the executable was built. Only read this build's commit.
+            var uri = new Uri($"https://raw.githubusercontent.com/{Repository}/{commit}/CHANGELOG.md");
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(4));
+            try
+            {
+                using var request = GitHubReleaseAsset.Get(uri);
+                using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+                if (response.StatusCode == HttpStatusCode.OK)
+                {
+                    await response.Content.LoadIntoBufferAsync(MaximumReleaseSize, timeout.Token);
+                    var markdown = await response.Content.ReadAsStringAsync(timeout.Token);
+                    if (WhatsNew.Parse(markdown, installedVersion) is { } notes) return notes;
+                }
+            }
+            catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException or InvalidOperationException)
+            {
+                // Offline, timed out or malformed response. The portable app carries the same file.
+            }
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return WhatsNew.ForVersion(installedVersion);
+    }
+
     public async Task<AppUpdateRelease?> GetLatestAsync(
         Version installedVersion,
         string architecture,

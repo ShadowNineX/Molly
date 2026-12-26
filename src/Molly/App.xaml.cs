@@ -67,7 +67,7 @@ public partial class App : Application
         var credentials = new CredentialStore(Path.Combine(directory, "Credentials"));
         var modIo = new ModIoClientFactory(credentials.ReadAsync);
         var github = new HttpClient(ApiTransport.CreateHandler()) { Timeout = TimeSpan.FromSeconds(30) };
-        var model = new MainPageViewModel(credentials, modIo, new ProfileStore(directory), new ModDeployment(directory),
+        var model = new MainPageViewModel(credentials, modIo, new AppSettingsStore(directory), new ProfileStore(directory), new ModDeployment(directory),
             new DrgRuntimeDeployment(directory), new Ue4ssDeployment(directory, github));
 
         var installer = new AppUpdateInstaller(new GitHubAppUpdates(github));

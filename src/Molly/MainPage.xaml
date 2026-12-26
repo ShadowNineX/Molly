@@ -103,7 +103,7 @@
                 <TextBlock
                     AutomationProperties.HeadingLevel="Level1"
                     Style="{StaticResource SectionHeadingStyle}"
-                    Text="Molly couldn’t load your profiles"
+                    Text="Molly couldn’t load your profiles or settings"
                     TextWrapping="Wrap" />
                 <TextBlock x:Name="RecoveryHint" Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap" />
                 <TextBlock x:Name="ProfileFolder" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
