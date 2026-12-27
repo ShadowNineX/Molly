@@ -39,6 +39,7 @@ public sealed class CatalogEntry(ModIoMod remote) : INotifyPropertyChanged
     public Visibility InProfileVisibility => _inProfile ? Visibility.Visible : Visibility.Collapsed;
     public string InProfileLabel => $"{Name} is in this profile";
     public string DownloadAction => _canRetryDownload ? "Retry download" : "Download";
+    internal string ShortDownloadAction => _canRetryDownload ? "Retry" : "Download";
     public string DownloadLabel => _canRetryDownload ? $"Retry download for {Name}" : $"Download {Name}";
     public string DownloadTooltip => _canRetryDownload ? "Try this download again" : "Download the latest Windows version";
 

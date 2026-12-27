@@ -105,10 +105,8 @@ public sealed partial class CatalogView : UserControl
 
         var searching = _catalogRequest is not null;
         var needsKey = !hasCredentials || _catalogAuthRejected;
-        CatalogSectionTitle.Text = $"{entries.Count} {(entries.Count == 1 ? "mod" : "mods")}";
-        CatalogSectionTitle.Visibility = ShowWhen(_catalogLoaded && entries.Count > 0);
-        CatalogCredentialsButton.Visibility = ShowWhen(needsKey);
-        CatalogCredentialsButton.IsEnabled = !busy;
+        CatalogSectionTitle.Text = $"{entries.Count:N0} {(entries.Count == 1 ? "mod" : "mods")} loaded";
+        CatalogSectionTitle.Visibility = ShowWhen(!needsKey && _catalogLoaded && entries.Count > 0);
         RefreshCatalogFeedback(searching, needsKey, entries.Count);
         RefreshCatalogActions(busy, searching, needsKey);
 
@@ -125,7 +123,7 @@ public sealed partial class CatalogView : UserControl
         {
             true => _rateLimitMessage ?? (_loadingNextPage ? "Loading more mods…" : "Loading mods…"),
             false when needsKey => string.Empty,
-            false when _nextPageFailed => "Could not load the next mods.",
+            false when _nextPageFailed => "Couldn’t load more mods. Check your connection and try again.",
             false when _catalogFailed && entryCount > 0 => "Could not refresh mod.io. Showing saved results.",
             _ => string.Empty,
         };
@@ -148,6 +146,8 @@ public sealed partial class CatalogView : UserControl
 
     private void RefreshCatalogActions(bool busy, bool searching, bool needsKey)
     {
+        CatalogCredentialsButton.Visibility = ShowWhen(needsKey);
+        CatalogCredentialsButton.IsEnabled = !busy;
         RetrySearchButton.Visibility = ShowWhen(!needsKey && _catalogFailed);
         RetrySearchButton.IsEnabled = !busy && !searching;
         ClearCatalogButton.Visibility = ShowWhen(!needsKey && (!_catalogFailed || CatalogSearchInput.Text.Length > 0));
@@ -157,11 +157,9 @@ public sealed partial class CatalogView : UserControl
         RetryCatalogPageButton.IsEnabled = !busy && !searching;
         SearchButton.IsEnabled = !busy;
         CatalogSearchInput.IsEnabled = !busy;
-        CatalogSortSelector.IsEnabled = !busy && !needsKey;
-        AllCategoriesButton.IsEnabled = !busy && !needsKey;
-        VerifiedCategoryButton.IsEnabled = !busy && !needsKey;
-        ApprovedCategoryButton.IsEnabled = !busy && !needsKey;
-        SandboxCategoryButton.IsEnabled = !busy && !needsKey;
+        CatalogSortSelector.Visibility = CategoryScroller.Visibility = ShowWhen(!needsKey);
+        CatalogSortSelector.IsEnabled = !busy;
+        CategoryScroller.IsEnabled = !busy;
         CatalogList.Visibility = ShowWhen(!needsKey);
         CatalogList.IsEnabled = !busy;
     }
@@ -169,11 +167,15 @@ public sealed partial class CatalogView : UserControl
     internal void UpdateViewport(double width, double gutter, bool shortViewport)
     {
         MainPage.ApplySectionLayout(CatalogTitle, CatalogContent, gutter, shortViewport);
+        CatalogSearchInput.PlaceholderText = width < 480 ? "Search or use id:123,456" : "Search mods or enter IDs like id:123,456";
         CatalogEmptyState.Padding = new Thickness(0, shortViewport ? 8 : 14, 12, 14);
         bool stackSort = width is > 0 and < 610;
         Grid.SetRow(CatalogSortSelector, stackSort ? 1 : 0);
         Grid.SetColumn(CatalogSortSelector, stackSort ? 0 : 2);
         Grid.SetColumnSpan(CatalogSortSelector, stackSort ? 3 : 1);
+        Grid.SetRow(CategoryScroller, stackSort ? 1 : 0);
+        Grid.SetColumn(CategoryScroller, stackSort ? 0 : 1);
+        Grid.SetColumnSpan(CategoryScroller, stackSort ? 2 : 1);
     }
 
     internal void FocusSearch() => CatalogSearchInput.Focus(FocusState.Programmatic);
@@ -481,7 +483,7 @@ public sealed partial class CatalogView : UserControl
 
         await owner.RunAsync(async () =>
         {
-            var dialog = new ModDetailsDialog(entry, owner.ViewModel.HasOAuthToken) { XamlRoot = XamlRoot };
+            var dialog = new ModDetailsDialog(entry, owner.ViewModel.HasOAuthToken, XamlRoot);
             var action = await dialog.ShowAsync();
             if (action == ContentDialogResult.Secondary)
             {

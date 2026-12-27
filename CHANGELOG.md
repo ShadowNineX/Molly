@@ -2,6 +2,14 @@
 
 Versions without a date are unreleased.
 
+## [1.1.4] - 2026-12-27
+
+- In narrow windows, Mods keeps names, selection counts and game controls visible. Open a mod’s … menu to remove it.
+- Molly now asks before removing a single mod and shows the mod and profile names. Cancel is the default for both single and bulk removal.
+- Compare profiles gives profile names more room and puts both profiles’ details below each mod in narrow windows.
+- Browse mod.io shows how many mods have loaded. If loading more fails, Retry appears beside the error and leaves the results visible.
+- Settings explains when to reapply lobby changes. Dialogs have consistent rounded corners, and keyboard users can scroll mod details and update notes.
+
 ## [1.1.3] - 2026-12-26
 
 - On new installs, Molly now shows your mod.io list when you host a [MODDED] Steam lobby and looks up mod names when you browse lobbies. You can turn either option off in Settings.

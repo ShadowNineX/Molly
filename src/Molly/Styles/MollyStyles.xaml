@@ -17,6 +17,12 @@
     <Style TargetType="Button" BasedOn="{StaticResource MollyButtonStyle}" />
     <Style TargetType="ToggleButton" BasedOn="{StaticResource MollyToggleButtonStyle}" />
     <Style TargetType="HyperlinkButton" BasedOn="{StaticResource MollyHyperlinkButtonStyle}" />
+    <Style TargetType="ContentDialog" BasedOn="{StaticResource DefaultContentDialogStyle}">
+        <Setter Property="CornerRadius" Value="{ThemeResource OverlayCornerRadius}" />
+        <Setter Property="PrimaryButtonStyle" Value="{StaticResource MollyButtonStyle}" />
+        <Setter Property="SecondaryButtonStyle" Value="{StaticResource MollyButtonStyle}" />
+        <Setter Property="CloseButtonStyle" Value="{StaticResource MollyButtonStyle}" />
+    </Style>
     <Style x:Key="TitleNavigationButtonStyle" TargetType="ToggleButton" BasedOn="{StaticResource MollyToggleButtonStyle}">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderBrush" Value="Transparent" />

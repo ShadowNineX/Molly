@@ -30,8 +30,28 @@ public sealed partial class ProfileComparisonDialog : ContentDialog
 
     private void SizeToWindow()
     {
-        Layout.Width = Math.Clamp(XamlRoot.Size.Width - 96, 260, 784);
+        Layout.Width = Math.Clamp(XamlRoot.Size.Width - 76, 240, 784);
         Layout.Height = Math.Clamp(XamlRoot.Size.Height - 220, 210, 510);
+    }
+
+    // Keep the profile pickers aligned with the two values below each mod.
+    private void OnComparisonSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        var grid = (Grid)sender;
+        if (grid.Children is not [StackPanel mod, FrameworkElement left, FrameworkElement right]) return;
+
+        bool compact = Layout.Width < 560;
+        grid.ColumnDefinitions[0].Width = compact ? new GridLength(0) : new GridLength(2, GridUnitType.Star);
+        grid.RowSpacing = compact ? 6 : 0;
+        grid.ColumnSpacing = compact ? 6 : 12;
+        Grid.SetColumnSpan(mod, compact ? 3 : 1);
+        Grid.SetRow(left, compact ? 1 : 0);
+        Grid.SetRow(right, compact ? 1 : 0);
+        if (mod == ModHeader)
+        {
+            ModHeading.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+            LeftProfile.MinHeight = RightProfile.MinHeight = compact ? 50 : 32;
+        }
     }
 
     private void OnProfileChanged(object sender, SelectionChangedEventArgs e)
@@ -53,6 +73,8 @@ public sealed partial class ProfileComparisonDialog : ContentDialog
     {
         if (LeftProfile.SelectedItem is not SavedModProfile left || RightProfile.SelectedItem is not SavedModProfile right) return;
         _rows = left.CompareWith(right);
+        ToolTipService.SetToolTip(LeftProfile, left.Name);
+        ToolTipService.SetToolTip(RightProfile, right.Name);
         int leftOnly = _rows.Count(row => row.Right is null);
         int rightOnly = _rows.Count(row => row.Left is null);
         int shared = _rows.Count - leftOnly - rightOnly;
@@ -79,7 +101,7 @@ public sealed partial class ProfileComparisonDialog : ContentDialog
         var visible = _rows.FilterBy(filter, Search.Text).OrderBy(row => row.Left?.Name ?? row.Right!.Name,
             StringComparer.CurrentCultureIgnoreCase).Select(row => new ProfileComparisonRow(row)).ToArray();
         Results.ItemsSource = visible;
-        MatchCount.Text = $"{visible.Length} of {_rows.Count} shown";
+        MatchCount.Text = $"{visible.Length} of {_rows.Count} {(_rows.Count == 1 ? "mod" : "mods")} shown";
         EmptyMessage.Visibility = visible.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         EmptyMessage.Text = (_rows.Count, string.IsNullOrWhiteSpace(Search.Text), filter) switch
         {

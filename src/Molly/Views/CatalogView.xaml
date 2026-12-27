@@ -100,15 +100,28 @@
                     Style="{StaticResource SectionHeadingStyle}"
                     Text="Mods"
                     VerticalAlignment="Center" />
-                <TextBlock
-                    x:Name="CatalogFeedback"
-                    Grid.Row="1"
-                    Grid.ColumnSpan="2"
-                    AutomationProperties.LiveSetting="Polite"
-                    Style="{StaticResource SecondaryTextStyle}"
-                    TextWrapping="Wrap" />
+                <Grid Grid.Row="2" Grid.ColumnSpan="2" ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock
+                        x:Name="CatalogFeedback"
+                        VerticalAlignment="Center"
+                        AutomationProperties.LiveSetting="Polite"
+                        Style="{StaticResource SecondaryTextStyle}"
+                        TextWrapping="Wrap" />
+                    <Button
+                        x:Name="RetryCatalogPageButton"
+                        Grid.Column="1"
+                        AutomationProperties.Name="Retry loading more mods"
+                        Click="RetryCatalogPage"
+                        Content="Retry"
+                        Visibility="Collapsed" />
+                </Grid>
                 <ScrollViewer
-                    Grid.Row="2"
+                    x:Name="CategoryScroller"
+                    Grid.Row="1"
                     Grid.ColumnSpan="2"
                     HorizontalScrollBarVisibility="Auto"
                     HorizontalScrollMode="Auto"
@@ -195,7 +208,8 @@
                                         FontWeight="SemiBold"
                                         Foreground="{ThemeResource MollyTextBrush}"
                                         Text="{x:Bind Name}"
-                                        TextTrimming="CharacterEllipsis" />
+                                        TextTrimming="CharacterEllipsis"
+                                        ToolTipService.ToolTip="{x:Bind Name}" />
                                     <Grid ColumnSpacing="6">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
@@ -265,42 +279,38 @@
                     </GridView.ItemTemplate>
                 </GridView>
 
-                <StackPanel
+                <ScrollViewer
                     x:Name="CatalogEmptyState"
-                    MaxWidth="510"
-                    Padding="0,14,12,14"
-                    HorizontalAlignment="Left"
-                    VerticalAlignment="Top"
-                    Spacing="9"
+                    HorizontalScrollBarVisibility="Disabled"
+                    VerticalScrollBarVisibility="Auto"
                     Visibility="Collapsed">
-                    <TextBlock
-                        x:Name="CatalogEmptyTitle"
-                        Style="{StaticResource SectionHeadingStyle}"
-                        Text="Connect to mod.io" />
-                    <TextBlock
-                        x:Name="CatalogEmptyHint"
-                        Style="{StaticResource SecondaryTextStyle}"
-                        Text="Enter an API key to browse and search mods."
-                        TextWrapping="Wrap" />
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Button
-                            x:Name="RetrySearchButton"
-                            Click="SearchCatalog"
-                            Content="Retry search"
-                            Style="{StaticResource MollyAccentButtonStyle}"
-                            Visibility="Collapsed" />
-                        <Button x:Name="ClearCatalogButton" Click="ClearCatalogSearch" Content="Clear search" />
-                        <Button
-                            x:Name="CatalogCredentialsButton"
-                            Click="EnterCatalogApiKey"
-                            Content="Enter API key"
-                            Style="{StaticResource MollyAccentButtonStyle}" />
+                    <StackPanel MaxWidth="510" HorizontalAlignment="Left" Spacing="9">
+                        <TextBlock
+                            x:Name="CatalogEmptyTitle"
+                            Style="{StaticResource SectionHeadingStyle}"
+                            Text="Connect to mod.io" />
+                        <TextBlock
+                            x:Name="CatalogEmptyHint"
+                            Style="{StaticResource SecondaryTextStyle}"
+                            Text="Enter an API key to browse and search mods."
+                            TextWrapping="Wrap" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button
+                                x:Name="RetrySearchButton"
+                                Click="SearchCatalog"
+                                Content="Retry search"
+                                Style="{StaticResource MollyAccentButtonStyle}"
+                                Visibility="Collapsed" />
+                            <Button x:Name="ClearCatalogButton" Click="ClearCatalogSearch" Content="Clear search" />
+                            <Button
+                                x:Name="CatalogCredentialsButton"
+                                Click="EnterCatalogApiKey"
+                                Content="Enter API key"
+                                Style="{StaticResource MollyAccentButtonStyle}" />
+                        </StackPanel>
                     </StackPanel>
-                </StackPanel>
+                </ScrollViewer>
             </Grid>
-            <Button x:Name="RetryCatalogPageButton" Grid.Row="2" Margin="0,0,14,12"
-                VerticalAlignment="Bottom" HorizontalAlignment="Right"
-                Click="RetryCatalogPage" Content="Retry loading mods" Visibility="Collapsed" />
         </Grid>
     </Grid>
 </UserControl>

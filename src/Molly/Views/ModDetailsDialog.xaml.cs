@@ -11,11 +11,14 @@ public sealed partial class ModDetailsDialog : ContentDialog
     private readonly IReadOnlyList<ModIoScreenshot> _screenshots;
     private int _screenshotIndex;
 
-    public ModDetailsDialog(CatalogEntry entry, bool hasOAuthToken)
+    public ModDetailsDialog(CatalogEntry entry, bool hasOAuthToken, XamlRoot root)
     {
         InitializeComponent();
+        XamlRoot = root;
         Title = entry.Name;
-        PrimaryButtonText = entry.CanDownload ? entry.DownloadAction : string.Empty;
+        UpdateActions();
+        Opened += (_, _) => root.Changed += OnRootChanged;
+        Closed += (_, _) => root.Changed -= OnRootChanged;
         DescriptionText.Text = entry.Description;
 
         if (!entry.CanDownload || !hasOAuthToken)
@@ -51,6 +54,16 @@ public sealed partial class ModDetailsDialog : ContentDialog
         if (MediaLinks.Children.Count > 0) MediaLinks.Visibility = Visibility.Visible;
 
         ShowMetadata(entry, mod);
+
+        void OnRootChanged(XamlRoot sender, XamlRootChangedEventArgs args) => UpdateActions();
+
+        void UpdateActions()
+        {
+            bool compact = root.Size.Width < 440;
+            string download = compact ? entry.ShortDownloadAction : entry.DownloadAction;
+            PrimaryButtonText = entry.CanDownload ? download : string.Empty;
+            SecondaryButtonText = compact ? "mod.io" : "View on mod.io";
+        }
     }
 
     private void ShowMetadata(CatalogEntry entry, ModIoMod mod)

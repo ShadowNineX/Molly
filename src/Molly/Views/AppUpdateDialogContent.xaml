@@ -35,6 +35,7 @@
                 <ScrollViewer
                     x:Name="NotesScroller"
                     AutomationProperties.Name="Release notes"
+                    IsTabStop="True"
                     HorizontalScrollBarVisibility="Disabled"
                     VerticalScrollBarVisibility="Auto">
                     <TextBlock
@@ -52,7 +53,7 @@
         </StackPanel>
 
         <StackPanel x:Name="DownloadState" Spacing="6" Visibility="Collapsed">
-            <TextBlock x:Name="DownloadStatus" TextWrapping="Wrap" />
+            <TextBlock x:Name="DownloadStatus" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
             <ProgressBar
                 x:Name="DownloadProgress"
                 AutomationProperties.Name="Update download progress" />

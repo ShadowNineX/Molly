@@ -56,7 +56,7 @@
                         <TextBlock
                             x:Name="DisableBuiltInModdingHint"
                             Style="{StaticResource SecondaryTextStyle}"
-                            Text="Back up and patch DRG while mods are applied. Apply mods to install UE4SS for automatic repair. After a Steam update, DRG may restart once. Turning this off restores the original executable."
+                            Text="When you apply mods, Molly backs up DRG, patches it and installs UE4SS for automatic repair. DRG may restart once after a Steam update. Turn this off to restore the original executable."
                             TextWrapping="Wrap" />
                     </StackPanel>
                     <ToggleSwitch
@@ -88,7 +88,7 @@
                         <TextBlock
                             x:Name="LobbyModListHint"
                             Style="{StaticResource SecondaryTextStyle}"
-                            Text="Show your mod.io list when you host a [MODDED] lobby. Apply mods to install UE4SS 4.0.0 and Molly’s in-game mod automatically. The first download requires internet access."
+                            Text="Share your mod.io list with other players when you host a [MODDED] lobby."
                             TextWrapping="Wrap" />
                     </StackPanel>
                     <ToggleSwitch
@@ -103,8 +103,6 @@
                         Toggled="OnLobbyModListToggled" />
                 </Grid>
 
-                <Border Height="1" Background="{ThemeResource MollyRuleBrush}" />
-
                 <Grid ColumnSpacing="16">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -114,13 +112,19 @@
                         <TextBlock x:Name="LookupLobbyModsLabel" AutomationProperties.HeadingLevel="Level2"
                             Style="{StaticResource SectionHeadingStyle}" Text="Look up lobby mod names" TextWrapping="Wrap" />
                         <TextBlock x:Name="LookupLobbyModsHint" Style="{StaticResource SecondaryTextStyle}" TextWrapping="Wrap"
-                            Text="Show mod names when you hover over a server. Apply mods to install UE4SS and Molly’s in-game mod automatically. Save a mod.io API key and reapply to look up unknown IDs." />
+                            Text="See mod names when you hover over a server. Save a mod.io API key and reapply mods to look up unknown IDs." />
                     </StackPanel>
                     <ToggleSwitch x:Name="LookupLobbyModsSwitch" Grid.Column="1" MinWidth="0" VerticalAlignment="Center"
                         AutomationProperties.HelpText="{Binding Text, ElementName=LookupLobbyModsHint}"
                         AutomationProperties.LabeledBy="{Binding ElementName=LookupLobbyModsLabel}"
                         OffContent="" OnContent="" Toggled="OnLobbyModListToggled" />
                 </Grid>
+                <TextBlock
+                    Style="{StaticResource SecondaryTextStyle}"
+                    TextWrapping="Wrap">
+                    After changing either lobby setting, select <Run FontWeight="SemiBold" Text="Apply mods" /> with DRG closed.
+                    Molly installs UE4SS 4.0.0 and its in-game mod automatically when needed. The first download requires internet access.
+                </TextBlock>
 
                 <Border Height="1" Background="{ThemeResource MollyRuleBrush}" />
 

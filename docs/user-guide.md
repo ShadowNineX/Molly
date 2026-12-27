@@ -93,7 +93,9 @@ Turning the switch off, selecting **Disable Molly mods**, or applying a profile 
 
 ## The in-game Modding tab
 
-The in-game **Modding** tab shows the applied profile and its thumbnails. Make changes in Molly with the game closed. Use the trash button to remove one mod from the profile, or check rows and choose **Remove selected**. Applying a profile with no enabled mods removes Molly’s PAK and restores the original Modding tab. **Disable Molly mods** does the same while keeping your profile selections.
+The in-game **Modding** tab shows the applied profile and its thumbnails. Make changes in Molly with the game closed. To remove one mod, open its **…** menu and choose **Remove from profile**. Wider windows also show a trash button. For multiple mods, check the rows and choose **Remove selected** (**Remove** in narrow windows). Confirm the profile and selection before removing mods.
+
+Applying a profile with no enabled mods removes Molly’s PAK and restores the original Modding tab. **Disable Molly mods** does the same while keeping your profile selections.
 
 ## Multiplayer
 

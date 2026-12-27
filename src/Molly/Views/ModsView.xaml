@@ -104,8 +104,8 @@
                 ToolTipService.ToolTip="Add mods">
                 <StackPanel Orientation="Horizontal" Spacing="7">
                     <FontIcon FontSize="14" Glyph="&#xE710;" />
-                    <TextBlock x:Name="AddModsLabel" Text="Add mods" />
-                    <FontIcon x:Name="AddModsChevron" FontSize="10" Glyph="&#xE70D;" />
+                    <TextBlock Text="Add mods" />
+                    <FontIcon FontSize="10" Glyph="&#xE70D;" />
                 </StackPanel>
                 <Button.Flyout>
                     <Flyout x:Name="AddModsFlyout" Placement="BottomEdgeAlignedRight">
@@ -228,103 +228,140 @@
                         </ListView.Resources>
                         <ListView.ItemTemplate>
                             <DataTemplate x:DataType="presentation:ProfileModRow">
-                                <Grid Padding="16,6,10,6" Background="Transparent" ColumnSpacing="10" ContextRequested="ShowModContextMenu">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <Grid Width="80" Height="45" VerticalAlignment="Center">
-                                        <Border Background="{ThemeResource MollyCanvasBrush}" CornerRadius="6">
-                                            <FontIcon FontSize="17" Foreground="{ThemeResource MollySecondaryBrush}" Glyph="&#xE8B9;" />
-                                        </Border>
-                                        <Border CornerRadius="6">
-                                            <Border.Background>
-                                                <ImageBrush Stretch="UniformToFill">
-                                                    <ImageBrush.ImageSource>
-                                                        <BitmapImage DecodePixelWidth="192" UriSource="{x:Bind ThumbnailUri}" />
-                                                    </ImageBrush.ImageSource>
-                                                </ImageBrush>
-                                            </Border.Background>
-                                        </Border>
+                                <UserControl IsTabStop="False" SizeChanged="OnModRowSizeChanged">
+                                    <Grid x:Name="ModRow" Padding="16,6,10,6" Background="Transparent" ColumnSpacing="10" ContextRequested="ShowModContextMenu">
+                                        <VisualStateManager.VisualStateGroups>
+                                            <VisualStateGroup>
+                                                <VisualState x:Name="WideRow" />
+                                                <VisualState x:Name="CompactRow">
+                                                    <VisualState.Setters>
+                                                        <Setter Target="ModRow.Padding" Value="16,8,8,8" />
+                                                        <Setter Target="ModRow.ColumnSpacing" Value="4" />
+                                                        <Setter Target="ModRow.RowSpacing" Value="4" />
+                                                        <Setter Target="Thumbnail.Visibility" Value="Collapsed" />
+                                                        <Setter Target="RemoveButton.Visibility" Value="Collapsed" />
+                                                        <Setter Target="ModInfo.(Grid.Column)" Value="0" />
+                                                        <Setter Target="ModInfo.(Grid.ColumnSpan)" Value="4" />
+                                                        <Setter Target="ModName.TextWrapping" Value="Wrap" />
+                                                        <Setter Target="ModName.MaxLines" Value="2" />
+                                                        <Setter Target="Metadata.(Grid.Row)" Value="1" />
+                                                        <Setter Target="Metadata.(Grid.Column)" Value="0" />
+                                                        <Setter Target="Metadata.(Grid.ColumnSpan)" Value="3" />
+                                                        <Setter Target="Metadata.Orientation" Value="Horizontal" />
+                                                        <Setter Target="Metadata.HorizontalAlignment" Value="Left" />
+                                                        <Setter Target="Metadata.MaxWidth" Value="230" />
+                                                        <Setter Target="Metadata.Spacing" Value="8" />
+                                                        <Setter Target="RetryButton.(Grid.Row)" Value="1" />
+                                                        <Setter Target="RetryButton.(Grid.ColumnSpan)" Value="3" />
+                                                        <Setter Target="RetryButton.HorizontalAlignment" Value="Right" />
+                                                    </VisualState.Setters>
+                                                </VisualState>
+                                            </VisualStateGroup>
+                                        </VisualStateManager.VisualStateGroups>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid x:Name="Thumbnail" Width="80" Height="45" VerticalAlignment="Center">
+                                            <Border Background="{ThemeResource MollyCanvasBrush}" CornerRadius="6">
+                                                <FontIcon FontSize="17" Foreground="{ThemeResource MollySecondaryBrush}" Glyph="&#xE8B9;" />
+                                            </Border>
+                                            <Border CornerRadius="6">
+                                                <Border.Background>
+                                                    <ImageBrush Stretch="UniformToFill">
+                                                        <ImageBrush.ImageSource>
+                                                            <BitmapImage DecodePixelWidth="192" UriSource="{x:Bind ThumbnailUri}" />
+                                                        </ImageBrush.ImageSource>
+                                                    </ImageBrush>
+                                                </Border.Background>
+                                            </Border>
+                                        </Grid>
+                                        <StackPanel x:Name="ModInfo" Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                            <TextBlock
+                                                x:Name="ModName"
+                                                FontWeight="SemiBold"
+                                                Foreground="{ThemeResource MollyTextBrush}"
+                                                Text="{x:Bind Mod.Name}"
+                                                TextTrimming="CharacterEllipsis"
+                                                ToolTipService.ToolTip="{x:Bind Mod.Name}" />
+                                            <TextBlock
+                                                Style="{StaticResource SecondaryTextStyle}"
+                                                Text="{x:Bind Summary}"
+                                                TextTrimming="CharacterEllipsis"
+                                                ToolTipService.ToolTip="{x:Bind Summary}"
+                                                Visibility="{x:Bind SummaryVisibility}" />
+                                            <TextBlock
+                                                Style="{StaticResource SecondaryTextStyle}"
+                                                Text="{x:Bind Requirements}"
+                                                TextTrimming="CharacterEllipsis"
+                                                ToolTipService.ToolTip="{x:Bind Requirements}"
+                                                Visibility="{x:Bind RequirementsVisibility}" />
+                                        </StackPanel>
+                                        <StackPanel x:Name="Metadata" Grid.Column="2" MaxWidth="120" VerticalAlignment="Center" Spacing="2">
+                                            <views:ApprovalBadge HorizontalAlignment="Right" Category="{x:Bind ApprovalCategory}" />
+                                            <TextBlock HorizontalAlignment="Right" VerticalAlignment="Center" MaxWidth="120"
+                                                Style="{StaticResource SecondaryTextStyle}"
+                                                Text="{x:Bind VersionLabel}"
+                                                TextTrimming="CharacterEllipsis"
+                                                ToolTipService.ToolTip="{x:Bind VersionLabel}" />
+                                        </StackPanel>
+                                        <Button
+                                            x:Name="RetryButton"
+                                            Grid.Column="3"
+                                            VerticalAlignment="Center"
+                                            AutomationProperties.Name="{x:Bind RetryLabel}"
+                                            Click="RetryModDownload"
+                                            Content="Retry"
+                                            ToolTipService.ToolTip="{x:Bind RetryLabel}"
+                                            Visibility="{x:Bind RetryVisibility}" />
+                                        <ToggleSwitch
+                                            Grid.Column="4"
+                                            MinWidth="0"
+                                            VerticalAlignment="Center"
+                                            AutomationProperties.Name="{x:Bind Mod.Name}"
+                                            IsOn="{x:Bind Mod.Enabled}"
+                                            OffContent=""
+                                            OnContent=""
+                                            Toggled="OnModToggled" />
+                                        <StackPanel Grid.Column="5" VerticalAlignment="Center" Orientation="Horizontal" Spacing="6">
+                                            <Button
+                                                x:Name="RemoveButton"
+                                                MinHeight="32"
+                                                AutomationProperties.Name="{x:Bind RemoveLabel}"
+                                                Click="RemoveMod"
+                                                ToolTipService.ToolTip="{x:Bind RemoveLabel}">
+                                                <FontIcon FontSize="14" Glyph="&#xE74D;" />
+                                            </Button>
+                                            <Button
+                                                MinHeight="32"
+                                                AutomationProperties.Name="{x:Bind ActionsLabel}"
+                                                Click="ShowModActions"
+                                                ToolTipService.ToolTip="{x:Bind ActionsLabel}">
+                                                <FontIcon FontSize="14" Glyph="&#xE712;" />
+                                            </Button>
+                                        </StackPanel>
                                     </Grid>
-                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                                        <TextBlock
-                                            FontWeight="SemiBold"
-                                            Foreground="{ThemeResource MollyTextBrush}"
-                                            Text="{x:Bind Mod.Name}"
-                                            TextTrimming="CharacterEllipsis"
-                                            ToolTipService.ToolTip="{x:Bind Mod.Name}" />
-                                        <TextBlock
-                                            Style="{StaticResource SecondaryTextStyle}"
-                                            Text="{x:Bind Summary}"
-                                            TextTrimming="CharacterEllipsis"
-                                            ToolTipService.ToolTip="{x:Bind Summary}"
-                                            Visibility="{x:Bind SummaryVisibility}" />
-                                        <TextBlock
-                                            Style="{StaticResource SecondaryTextStyle}"
-                                            Text="{x:Bind Requirements}"
-                                            TextTrimming="CharacterEllipsis"
-                                            ToolTipService.ToolTip="{x:Bind Requirements}"
-                                            Visibility="{x:Bind RequirementsVisibility}" />
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="2" MaxWidth="120" VerticalAlignment="Center" Spacing="2">
-                                        <views:ApprovalBadge HorizontalAlignment="Right" Category="{x:Bind ApprovalCategory}" />
-                                        <TextBlock HorizontalAlignment="Right"
-                                            Style="{StaticResource SecondaryTextStyle}"
-                                            Text="{x:Bind VersionLabel}"
-                                            TextTrimming="CharacterEllipsis"
-                                            ToolTipService.ToolTip="{x:Bind VersionLabel}" />
-                                    </StackPanel>
-                                    <Button
-                                        Grid.Column="3"
-                                        VerticalAlignment="Center"
-                                        AutomationProperties.Name="{x:Bind RetryLabel}"
-                                        Click="RetryModDownload"
-                                        Content="Retry"
-                                        ToolTipService.ToolTip="{x:Bind RetryLabel}"
-                                        Visibility="{x:Bind RetryVisibility}" />
-                                    <ToggleSwitch
-                                        Grid.Column="4"
-                                        MinWidth="0"
-                                        VerticalAlignment="Center"
-                                        AutomationProperties.Name="{x:Bind Mod.Name}"
-                                        IsOn="{x:Bind Mod.Enabled}"
-                                        OffContent=""
-                                        OnContent=""
-                                        Toggled="OnModToggled" />
-                                    <StackPanel Grid.Column="5" VerticalAlignment="Center" Orientation="Horizontal" Spacing="6">
-                                        <Button
-                                            MinHeight="32"
-                                            AutomationProperties.Name="{x:Bind RemoveLabel}"
-                                            Click="RemoveMod"
-                                            ToolTipService.ToolTip="{x:Bind RemoveLabel}">
-                                            <FontIcon FontSize="14" Glyph="&#xE74D;" />
-                                        </Button>
-                                        <Button
-                                            MinHeight="32"
-                                            AutomationProperties.Name="{x:Bind ActionsLabel}"
-                                            Click="ShowModActions"
-                                            ToolTipService.ToolTip="{x:Bind ActionsLabel}">
-                                            <FontIcon FontSize="14" Glyph="&#xE712;" />
-                                        </Button>
-                                    </StackPanel>
-                                </Grid>
+                                </UserControl>
                             </DataTemplate>
                         </ListView.ItemTemplate>
                     </ListView>
 
                     <StackPanel
                         x:Name="ProfileEmptyState"
-                        Padding="24"
+                        Padding="12"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center"
                         Spacing="8">
                         <TextBlock Style="{StaticResource SectionHeadingStyle}" Text="No mods in this profile" />
-                        <Button Click="ShowCatalog" Content="Browse mod.io" />
+                        <Button HorizontalAlignment="Center" Click="ShowCatalog" Content="Browse mod.io" />
                     </StackPanel>
                     <StackPanel
                         x:Name="ProfileNoMatchesState"
@@ -344,6 +381,10 @@
                         BorderThickness="0,1,0,0"
                         Visibility="Collapsed">
                         <Grid ColumnSpacing="8">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
@@ -353,10 +394,10 @@
                                 VerticalAlignment="Center"
                                 AutomationProperties.LiveSetting="Polite"
                                 Style="{StaticResource SecondaryTextStyle}" />
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
-                                <Button x:Name="SelectAllModsButton" Click="SelectAllMods" Content="Select all" ToolTipService.ToolTip="Select all visible mods" />
-                                <Button x:Name="ClearSelectionButton" Click="ClearModSelection" Content="Clear" AutomationProperties.Name="Clear selection" />
-                                <Button x:Name="RemoveSelectedButton" Click="RemoveSelectedMods" Content="Remove selected" />
+                            <StackPanel x:Name="SelectionActions" Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                                <Button x:Name="SelectAllModsButton" Padding="8,4" Click="SelectAllMods" Content="Select all" ToolTipService.ToolTip="Select all visible mods" />
+                                <Button x:Name="ClearSelectionButton" Padding="8,4" Click="ClearModSelection" Content="Clear" AutomationProperties.Name="Clear selection" />
+                                <Button x:Name="RemoveSelectedButton" Padding="8,4" Click="RemoveSelectedMods" Content="Remove selected" AutomationProperties.Name="Remove selected mods" />
                             </StackPanel>
                         </Grid>
                     </Border>
@@ -405,6 +446,8 @@
             <StackPanel x:Name="ProfileActions" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="8">
                 <Button
                     x:Name="DisableButton"
+                    AutomationProperties.Name="Disable Molly mods"
+                    ToolTipService.ToolTip="Disable Molly mods"
                     Click="DisableProfile"
                     Content="Disable Molly mods"
                     IsEnabled="False"
@@ -416,7 +459,7 @@
                     IsEnabled="False"
                     Style="{StaticResource MollyAccentButtonStyle}">
                     <StackPanel Orientation="Horizontal" Spacing="8">
-                        <FontIcon FontSize="14" Glyph="&#xE73E;" />
+                        <FontIcon x:Name="ApplyIcon" FontSize="14" Glyph="&#xE73E;" />
                         <TextBlock Text="Apply mods" />
                     </StackPanel>
                 </Button>

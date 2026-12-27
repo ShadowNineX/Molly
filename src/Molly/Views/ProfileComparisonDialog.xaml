@@ -13,7 +13,8 @@
     <ContentDialog.Resources>
         <x:Double x:Key="ContentDialogMaxWidth">860</x:Double>
         <DataTemplate x:Key="ProfileName" x:DataType="profiles:SavedModProfile">
-            <TextBlock Text="{x:Bind Name}" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Name}" />
+            <TextBlock Text="{x:Bind Name}" TextWrapping="WrapWholeWords" MaxLines="2"
+                TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Name}" />
         </DataTemplate>
         <DataTemplate x:Key="ComparisonCell" x:DataType="presentation:ComparisonCell">
             <Grid VerticalAlignment="Center">
@@ -36,7 +37,7 @@
         <Grid ColumnSpacing="10">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="3*" />
-                <ColumnDefinition Width="2*" />
+                <ColumnDefinition Width="2*" MinWidth="144" />
             </Grid.ColumnDefinitions>
             <TextBox x:Name="Search" PlaceholderText="Search mods" AutomationProperties.Name="Search compared mods"
                 TextChanged="OnSearchChanged" />
@@ -49,14 +50,18 @@
                 <ComboBoxItem x:Name="AllMods" />
             </ComboBox>
         </Grid>
-        <Grid Grid.Row="1" Padding="12,0,16,0" ColumnSpacing="12">
+        <Grid Grid.Row="1" Padding="12,0,16,0" ColumnSpacing="12" SizeChanged="OnComparisonSizeChanged">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="2*" />
                 <ColumnDefinition Width="1.5*" />
                 <ColumnDefinition Width="1.5*" />
             </Grid.ColumnDefinitions>
-            <StackPanel VerticalAlignment="Center" Spacing="4">
-                <TextBlock Text="Mod" FontWeight="SemiBold" />
+            <StackPanel x:Name="ModHeader" VerticalAlignment="Center" Spacing="4">
+                <TextBlock x:Name="ModHeading" Text="Mod" FontWeight="SemiBold" />
                 <TextBlock x:Name="MatchCount" Style="{StaticResource SecondaryTextStyle}"
                     AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
             </StackPanel>
@@ -78,8 +83,12 @@
                     ItemContainerStyle="{StaticResource MollyListItemStyle}">
                     <ListView.ItemTemplate>
                         <DataTemplate x:DataType="presentation:ProfileComparisonRow">
-                            <Grid Padding="11,8,15,8" ColumnSpacing="12" BorderThickness="0,0,0,1"
+                            <Grid Padding="11,8,15,8" ColumnSpacing="12" BorderThickness="0,0,0,1" SizeChanged="OnComparisonSizeChanged"
                                 BorderBrush="{ThemeResource MollyRuleBrush}">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="2*" />
                                     <ColumnDefinition Width="1.5*" />

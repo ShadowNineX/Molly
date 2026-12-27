@@ -12,7 +12,8 @@
     PrimaryButtonText="Download"
     SecondaryButtonStyle="{StaticResource MollyButtonStyle}"
     SecondaryButtonText="View on mod.io">
-    <ScrollViewer MaxHeight="420" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+    <ScrollViewer MaxHeight="420" AutomationProperties.Name="Mod details" IsTabStop="True"
+        HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel Spacing="12" Padding="0,0,8,2">
             <Border
                 x:Name="ThumbnailFrame"

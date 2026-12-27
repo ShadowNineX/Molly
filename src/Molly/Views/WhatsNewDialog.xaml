@@ -18,7 +18,7 @@
         <ScrollViewer x:Name="NotesScroller" AutomationProperties.Name="Changelog"
             HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
             IsTabStop="True" Visibility="Collapsed">
-            <ItemsControl x:Name="Releases" Margin="0,0,20,8">
+            <ItemsControl x:Name="Releases" Margin="4,0,20,8">
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
                         <StackPanel Spacing="24" />

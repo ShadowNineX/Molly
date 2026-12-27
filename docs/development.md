@@ -70,6 +70,8 @@ In the Unreal patchers, `asset.ImportPackage("/Script/Engine").Class("KismetStri
 
 For UI regression checks, use a disposable profile folder. Confirm that an unreadable library blocks editing, retrying leaves its bytes unchanged, and restoring a valid copy enables **Try again** to reopen the library. Filter a profile, select visible rows, then switch profiles and check that selection and search reset. With a simulated catalog, fail a new query and verify that **Retry search** reruns it without showing the previous query’s cards.
 
+Resize the same window from 960 to 360 effective pixels wide and back with two mods selected. Check that mod names, selection count, retry and game actions remain visible. Cancel both single and bulk removal and verify the profile stays unchanged. In **Compare profiles**, swap the profiles and filter the results at both widths. In **Browse mod.io**, simulate a failed second page and check that **Retry** stays beside the error without covering a card.
+
 In the disposable library, use **Manage profile** to rename and duplicate a profile. Verify that canceling deletion leaves the library and cache unchanged. Delete the duplicate, then the original, checking that another profile still has its shared dependencies and disabled mods. Deleting the final profile should leave an empty default profile. Under **Settings → Mod storage**, check that clearing an unused download updates the displayed size and preserves files still in use.
 
 `App.CreateMainWindow` wires the profile store, deployment service, credentials, mod.io client factory and GitHub updater through constructor injection. Use the same `ModIoClientFactory` for the lifetime of the app. Each operation opens a disposable client with current credentials. Both services use separate HTTP pools with automatic redirects and cookies disabled. Build filters and pagination with `ModIoQuery` and add credentials only when sending a request.
@@ -142,12 +144,12 @@ Keep the development version in `src/Molly/Molly.csproj` and `src/Molly/Package.
 
 Before tagging, update [CHANGELOG.md](../CHANGELOG.md). Keep the newest release first, use a heading such as `## [1.1.1] - 2026-12-19` and write one plain `- ` bullet per change. Leave the date off a pending release until it ships. The in-app **What’s new** dialog fetches this file at the executable’s full Git commit and falls back to the embedded copy. It opens at the installed version and reveals earlier sections on request. The pre-install update prompt still uses GitHub release notes.
 
-Push a stable tag such as `v1.1.3` to start the [Molly release workflow](../.github/workflows/release.yml). It runs the .NET 11 tests and builds the unsigned, self-contained Windows x64 executable. A tag build uploads `Molly-win-x64.exe` to a draft and publishes it after GitHub reports the expected size and SHA-256 digest. To build without publishing, use **Actions → Molly release → Run workflow** and enter a version tag.
+Push a stable tag such as `v1.1.4` to start the [Molly release workflow](../.github/workflows/release.yml). It runs the .NET 11 tests and builds the unsigned, self-contained Windows x64 executable. A tag build uploads `Molly-win-x64.exe` to a draft and publishes it after GitHub reports the expected size and SHA-256 digest. To build without publishing, use **Actions → Molly release → Run workflow** and enter a version tag.
 
 To run the same release build locally:
 
 ```powershell
-./.github/scripts/Build-Release.ps1 -Tag v1.1.3 -OutputPath ./artifacts/release/Molly-win-x64.exe
+./.github/scripts/Build-Release.ps1 -Tag v1.1.4 -OutputPath ./artifacts/release/Molly-win-x64.exe
 ```
 
 The portable build checks GitHub Releases at startup and under **Settings → Molly updates**. **Update now** verifies the asset size and SHA-256 digest against the release on GitHub before replacing Molly and reopening it. If the replacement fails to start, Molly restores and reopens the previous executable. Windows may show a publisher warning because the executable is unsigned.

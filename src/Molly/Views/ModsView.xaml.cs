@@ -113,6 +113,9 @@ public sealed partial class ModsView : UserControl
         return "Requires " + string.Join(" · ", names);
     }
 
+    private void OnModRowSizeChanged(object sender, SizeChangedEventArgs e) =>
+        VisualStateManager.GoToState((UserControl)sender, e.NewSize.Width < 550 ? "CompactRow" : "WideRow", false);
+
     private void ShowModActions(object sender, RoutedEventArgs e)
     {
         if (_owner is not { CanShowDialog: true } ||
@@ -154,7 +157,7 @@ public sealed partial class ModsView : UserControl
         AddAction("Copy to profile…", "\uE8C8", () => TransferModAsync(mod, move: false), canTransfer);
         AddAction("Move to profile…", "\uE8DE", () => TransferModAsync(mod, move: true), canTransfer);
         menu.Items.Add(new MenuFlyoutSeparator());
-        AddAction("Remove from profile", "\uE74D", () => RemoveModsAsync([mod.Id]));
+        AddAction("Remove from profile…", "\uE74D", () => RemoveModsAsync([mod]));
         return menu;
 
         void AddAction(string label, string glyph, Func<Task> action, bool enabled = true)
@@ -326,7 +329,7 @@ public sealed partial class ModsView : UserControl
     {
         if (sender is Button { DataContext: ProfileModRow row })
         {
-            await RemoveModsAsync([row.Mod.Id]);
+            await RemoveModsAsync([row.Mod]);
         }
     }
 
@@ -341,35 +344,37 @@ public sealed partial class ModsView : UserControl
 
     private async void RemoveSelectedMods(object sender, RoutedEventArgs e)
     {
-        var modIds = ProfileList.SelectedItems.Cast<ProfileModRow>().Select(row => row.Mod.Id).ToArray();
-        if (modIds.Length > 0) await RemoveModsAsync(modIds, confirm: true);
+        var mods = ProfileList.SelectedItems.Cast<ProfileModRow>().Select(row => row.Mod).ToArray();
+        if (mods.Length > 0) await RemoveModsAsync(mods);
     }
 
-    private Task RemoveModsAsync(Guid[] modIds, bool confirm = false) =>
+    private static ContentDialog CreateRemovalDialog(XamlRoot root, string profileName, ProfileMod[] mods)
+    {
+        string target = mods.Length == 1 ? $"“{mods[0].Name}”" : $"{mods.Length} selected mods";
+        return new ContentDialog
+        {
+            XamlRoot = root,
+            Title = mods.Length == 1 ? "Remove mod?" : "Remove selected mods?",
+            Content = new TextBlock
+            {
+                Text = $"Remove {target} from “{profileName}”? Apply the profile to update the game.",
+                TextWrapping = TextWrapping.Wrap,
+            },
+            PrimaryButtonText = "Remove",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+        };
+    }
+
+    private Task RemoveModsAsync(ProfileMod[] mods) =>
         _owner!.RunAsync(async () =>
         {
-            if (confirm)
-            {
-                string label = modIds.Length == 1 ? "mod" : "mods";
-                var dialog = new ContentDialog
-                {
-                    XamlRoot = XamlRoot,
-                    Title = "Remove selected mods?",
-                    Content = new TextBlock
-                    {
-                        Text = $"Remove {modIds.Length} {label} from {ViewModel.ActiveProfileName}? Apply the profile to update the game.",
-                        TextWrapping = TextWrapping.Wrap,
-                    },
-                    PrimaryButtonText = "Remove selected",
-                    CloseButtonText = "Cancel",
-                    DefaultButton = ContentDialogButton.Close,
-                };
-                if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
-            }
+            var dialog = CreateRemovalDialog(XamlRoot, ViewModel.ActiveProfileName, mods);
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
 
             try
             {
-                await ViewModel.RemoveAsync(modIds);
+                await ViewModel.RemoveAsync(mods.Select(mod => mod.Id).ToArray());
             }
             catch (InvalidOperationException exception)
             {
@@ -713,12 +718,17 @@ public sealed partial class ModsView : UserControl
         Grid.SetRow(ProfileHeadline, stackProfile ? 1 : 0);
         Grid.SetColumn(ProfileHeadline, stackProfile ? 0 : 1);
         Grid.SetColumnSpan(ProfileHeadline, stackProfile ? 3 : 1);
-        SetToolbarLayout(ProfileActions, width < 710);
+        SetToolbarLayout(ProfileActions, width < 860);
+        bool compact = width < 460;
+        SetToolbarLayout(SelectionActions, width < 360);
+        ModSelectionBar.Padding = compact ? new Thickness(6) : new Thickness(12, 8, 12, 8);
+        ModSelectionCount.Margin = new Thickness(0, 0, 0, width < 360 ? 4 : 0);
+        RemoveSelectedButton.Content = compact ? "Remove" : "Remove selected";
+        DisableButton.Content = compact ? "Disable" : "Disable Molly mods";
+        ApplyIcon.Visibility = GameActionIcon.Visibility = ShowWhen(!compact);
         ReviewModUpdatesLabel.Visibility = ShowWhen(width >= 730);
-        AddModsLabel.Visibility = ShowWhen(width >= 560);
-        AddModsChevron.Visibility = AddModsLabel.Visibility;
-        Grid.SetColumnSpan(ProfileSearchInput, width < 420 ? 3 : 1);
-        int toolRow = width < 420 ? 1 : 0;
+        Grid.SetColumnSpan(ProfileSearchInput, width < 360 ? 3 : 1);
+        int toolRow = width < 360 ? 1 : 0;
         Grid.SetRow(ProfileSortSelector, toolRow);
         Grid.SetRow(ReviewModUpdatesButton, toolRow);
     }
