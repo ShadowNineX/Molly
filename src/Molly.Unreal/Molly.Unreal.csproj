@@ -7,7 +7,7 @@
 
   <ItemGroup>
     <PackageReference Include="UAssetAPI" Version="1.1.0" />
-    <PackageReference Include="CUE4Parse" Version="1.2.2.202612" />
+    <PackageReference Include="CUE4Parse" Version="1.2.2.202701" />
     <InternalsVisibleTo Include="Molly.Unreal.Tests" />
     <InternalsVisibleTo Include="Molly.Smoke" />
   </ItemGroup>
